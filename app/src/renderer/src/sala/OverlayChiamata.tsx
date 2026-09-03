@@ -220,6 +220,7 @@ export default function OverlayChiamata({
   esci: () => void
 }): React.JSX.Element {
   const [visibile, setVisibile] = useState(true)
+  const pannello = useRef<HTMLDivElement>(null)
   const [aperto, setAperto] = useState<
     'microfono' | 'ascolto' | 'camera' | 'condivisioni' | 'audio' | 'registra' | null
   >(
@@ -320,6 +321,38 @@ export default function OverlayChiamata({
       annulla()
     }
   }, [])
+
+  /**
+   * Un clic da un'altra parte chiude la tendina aperta.
+   *
+   * Senza, una volta aperta la tendina del microfono restava li' finche' non
+   * si tornava a premere la stessa freccetta - e nessuno se lo ricorda: si
+   * clicca altrove, la tendina non se ne va, e ci si trova un pannello
+   * appoggiato sopra alla chiamata che sembra bloccato.
+   *
+   * Due eccezioni, ed e' quello che rende il conto giusto. Il pannello stesso,
+   * ovvio - dentro ci sono elenchi e cursori da usare. E le freccette che
+   * aprono: `mousedown` chiude, ma subito dopo arriva il `click` della
+   * freccetta, che alterna e la riaprirebbe. Il risultato sarebbe una tendina
+   * impossibile da chiudere dal suo stesso pulsante - lo stesso difetto gia'
+   * risolto nel menu dello spazio, e con lo stesso rimedio: al pulsante
+   * l'ultima parola, perche' e' lui che sa se sta aprendo o chiudendo.
+   *
+   * `mousedown` e non `click` perche' e' quello che si sente prima: la tendina
+   * se ne va appena il dito preme, non quando lo si stacca.
+   */
+  useEffect(() => {
+    if (aperto === null) return
+    const fuori = (e: MouseEvent): void => {
+      const bersaglio = e.target
+      if (!(bersaglio instanceof Node)) return
+      if (pannello.current?.contains(bersaglio)) return
+      if (bersaglio instanceof Element && bersaglio.closest('[data-freccia-menu]')) return
+      setAperto(null)
+    }
+    document.addEventListener('mousedown', fuori, true)
+    return () => document.removeEventListener('mousedown', fuori, true)
+  }, [aperto])
 
   // Se si ferma l'ultima condivisione mentre il pannello e' aperto, chiudiamo
   // anche il pannello. Altrimenti restava il riquadro con la sola frase sulla
@@ -558,7 +591,10 @@ export default function OverlayChiamata({
       </div>
 
       {aperto !== null && (
-        <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center sm:bottom-24">
+        <div
+          ref={pannello}
+          className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center sm:bottom-24"
+        >
         {aperto === 'microfono' && (
           <MenuMicrofono
             impostazioni={impostazioni}
@@ -957,6 +993,7 @@ function ConFreccia({
       {children}
       {apri && (
         <button
+          data-freccia-menu
           onClick={apri}
           title={etichetta}
           aria-label={etichetta}

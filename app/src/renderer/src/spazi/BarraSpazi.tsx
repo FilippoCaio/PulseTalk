@@ -234,6 +234,7 @@ export default function BarraSpazi({
             per cambiare stato o per guardarsi il nome, e aprire un pannello a
             tutta pagina per quello e' un salto sproporzionato. */}
         <button
+          data-apre-profilo
           onClick={apriProfilo}
           title={utente.nome}
           className="relative h-10 w-10 shrink-0 rounded-full ring-2 ring-transparent transition-all hover:ring-vivo"
@@ -332,8 +333,20 @@ export default function BarraSpazi({
           La fila prende lo stesso stacco del gruppo di sinistra, otto pixel:
           senza raccordi da far entrare non c'e' piu' nessuna misura da
           rispettare, e l'unica che resta ragionevole e' quella che gia' usa il
-          resto della barra. */}
-      <div className="barra-spazi flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto pr-2">
+          resto della barra.
+
+          I sei pixel di `pl-1.5` invece non sono estetica: sono lo spazio in
+          cui vive l'anello del cursore. La fila scorre, e una scatola che
+          scorre ritaglia cio' che le esce - anche di lato, anche sul bordo da
+          cui non si scorre. L'anello e' un `ring-4`, cioe' quattro pixel
+          **fuori** dall'icona: sul primo server cadevano oltre il bordo della
+          fila e venivano tagliati, quindi l'evidenziazione si vedeva su tre
+          lati e sul quarto no. Quattro sarebbero esattamente quelli che gli
+          servono, e per questo ne mettiamo sei: un ritaglio che cade sullo
+          stesso pixel del bordo dipende da come il browser arrotonda, e a
+          schermo non intero arrotonda diverso. Due pixel di margine tolgono la
+          domanda. A destra ce ne sono gia' otto. */}
+      <div className="barra-spazi flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto pr-2 pl-1.5">
         {spazi.map((spazio) => {
           const daLeggere = spazio.canali.reduce((somma, c) => somma + c.nonLetti, 0)
           const attivo = spazio.id === aperto

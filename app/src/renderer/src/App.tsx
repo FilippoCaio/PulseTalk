@@ -1450,12 +1450,32 @@ export default function App(): React.JSX.Element {
         }}
         apriAmici={() => setMostraAmici(true)}
         richieste={amicizie?.ricevute.length ?? 0}
-        apriProfilo={() => setMostraProfilo(true)}
+        // Alterna, non apre soltanto: il ritratto e' l'unico modo di far
+        // comparire quel pannello, quindi e' anche il posto in cui la mano
+        // torna per farlo sparire. Il pannello ignora i clic su questo
+        // pulsante proprio per lasciargli l'ultima parola - vedi
+        // `data-apre-profilo` in PopupProfilo.
+        apriProfilo={() => setMostraProfilo((c) => !c)}
         apriImpostazioni={() => {
           setSezioneImpostazioni(null)
           setMostraImpostazioni(true)
         }}
+        /**
+         * Anche i diretti alternano: premuto una seconda volta si torna dov'e-
+         * ravamo.
+         *
+         * "Dov'eravamo" e' gli spazi, ed e' l'unico altro posto che questa
+         * vista conosce - `vista` vale 'spazi' oppure 'diretti'. Non serve
+         * ricordarsi niente: lo spazio e il canale aperti restano nei loro
+         * stati mentre si sta nei diretti, quindi tornare a 'spazi' rimette
+         * esattamente la schermata di prima, non una schermata vuota.
+         *
+         * Il pulsante era l'unico dei quattro a non poter tornare indietro da
+         * solo: entrati nei diretti si usciva scegliendo un server, e con un
+         * server solo - o nessuno - non si usciva affatto.
+         */
         apriDiretti={() => {
+          if (vista === 'diretti') return setVista('spazi')
           setVista('diretti')
           setMenuSpazioAperto(false)
           setNavigazioneMobileAperta(true)

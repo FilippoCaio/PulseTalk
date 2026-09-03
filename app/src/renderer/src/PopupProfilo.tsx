@@ -89,7 +89,15 @@ export default function PopupProfilo({
       if (e.key === 'Escape') chiudi()
     }
     const fuori = (e: MouseEvent): void => {
-      if (!scatola.current?.contains(e.target as Node)) chiudi()
+      const bersaglio = e.target
+      if (scatola.current?.contains(bersaglio as Node)) return
+      // Il ritratto nella barra e' parte di questo pannello anche se nel DOM
+      // ne e' lontano: da li' lo si apre e da li' lo si richiude. Se contasse
+      // come clic esterno, il `mousedown` chiuderebbe e il `click` subito dopo
+      // riaprirebbe - un pannello che dal suo stesso pulsante non si chiude
+      // mai. L'ultima parola al pulsante, che sa se sta aprendo o chiudendo.
+      if (bersaglio instanceof Element && bersaglio.closest('[data-apre-profilo]')) return
+      chiudi()
     }
     window.addEventListener('keydown', tasto)
     // In cattura: senza, il clic sul pulsante che ha aperto il pannello
