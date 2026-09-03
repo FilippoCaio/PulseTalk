@@ -24,6 +24,7 @@ import { Avviso } from '../ui'
 import OverlayChiamata from './OverlayChiamata'
 import BarraRegistrazione from './Registrazione'
 import MenuRiquadro from './MenuRiquadro'
+import { usaTrascinamento } from './usaTrascinamento'
 import Chat from '../chat/Chat'
 import type { usaChat } from '../lib/usaChat'
 import Riquadro from './Riquadro'
@@ -210,8 +211,6 @@ export default function Sala({
    * mezzo e spostare tutti.
    */
   const [ordine, setOrdine] = useState<string[]>([])
-  const [trascinato, setTrascinato] = useState<string | null>(null)
-  const [sopra, setSopra] = useState<string | null>(null)
 
   const radice = useRef<HTMLDivElement>(null)
   const [contenitore, spazio] = usaMisura<HTMLDivElement>()
@@ -273,75 +272,42 @@ export default function Sala({
     setOrdine(nuovo)
   }
 
-  /** Le quattro proprieta' che rendono trascinabile un involucro di riquadro. */
-  const trascinamento = (
-    id: string
-  ): {
-    draggable: true
-    onDragStart: (evento: React.DragEvent) => void
-    onDragEnd: () => void
-    onDragOver: (evento: React.DragEvent) => void
-    onDrop: (evento: React.DragEvent) => void
-    className: string
-  } => ({
-    draggable: true,
-    onDragStart: (evento) => {
-      // Un comando premuto dentro al riquadro non deve trascinare il riquadro.
-      //
-      // Il caso che lo tradiva e' il cursore del volume: in Chromium, premere
-      // la manopola di un <input type="range"> dentro a un elemento
-      // `draggable` fa partire il trascinamento del contenitore invece di
-      // muovere il cursore. Il riquadro se ne andava dietro al mouse e il
-      // volume non cambiava di un decibel.
-      if ((evento.target as HTMLElement).closest('input, button, select, textarea, [role="menu"]')) {
-        evento.preventDefault()
-        return
-      }
+  /**
+   * Il trascinamento, che non e' piu' quello del browser.
+   *
+   * `draggable` costava quattro righe e regalava un difetto non rimovibile:
+   * l'immagine che segue il cursore la disegna Chromium, e la disegna
+   * semitrasparente, mentre l'originale resta fermo al suo posto. Su un video
+   * in movimento e' il peggiore dei risultati - si smette di vedere proprio la
+   * cosa che si sta decidendo dove mettere - e non c'e' CSS che lo cambi:
+   * `setDragImage` accetta un altro elemento, non un'altra opacita'.
+   *
+   * Adesso il riquadro si muove davvero, opaco e sopra agli altri, e al
+   * rilascio scambia di posto con quello piu' vicino: tutti e due ci arrivano
+   * con una transizione invece di saltarci. Come, sta in `usaTrascinamento`.
+   */
+  const { trascinato, bersaglio, presa } = usaTrascinamento({
+    ordine: riquadri.map((r) => r.id),
+    scambia
+  })
 
-      evento.dataTransfer.effectAllowed = 'move'
-      // Firefox non fa partire nessun trascinamento senza dati dentro.
-      evento.dataTransfer.setData('text/plain', id)
-      setTrascinato(id)
-    },
-    onDragEnd: () => {
-      setTrascinato(null)
-      setSopra(null)
-    },
-    onDragOver: (evento) => {
-      if (!trascinato || trascinato === id) return
-      // Senza questa riga il rilascio non avviene: il valore predefinito di
-      // dragover e' "qui non si puo' lasciare niente".
-      evento.preventDefault()
-      evento.dataTransfer.dropEffect = 'move'
-      if (sopra !== id) setSopra(id)
-    },
-    onDrop: (evento) => {
-      evento.preventDefault()
-      const da = trascinato ?? evento.dataTransfer.getData('text/plain')
-      if (da) scambia(da, id)
-      setTrascinato(null)
-      setSopra(null)
-    },
-    // Il riquadro che si sta trascinando resta opaco.
-    //
-    // Prima si smorzava al 40%, che e' la convenzione dei trascinamenti di
-    // file: li' l'oggetto e' un'icona ferma, e sbiadirlo dice "questo lo stai
-    // spostando". Qui l'oggetto e' un video in movimento — una faccia che
-    // parla, uno schermo su cui qualcuno sta lavorando — e smorzarlo vuol dire
-    // smettere di poterlo guardare proprio nel momento in cui si sta decidendo
-    // dove metterlo. Il segno c'e' lo stesso, ma e' un contorno tratteggiato
-    // intorno: si distingue dal contorno pieno di dove si sta per lasciare, e
-    // non toglie un pixel di immagine.
-    className: `${
-      trascinato === id
-        ? 'outline outline-2 outline-dashed -outline-offset-2 outline-testo-3 rounded-xl'
-        : ''
-    } ${
-      sopra === id && trascinato !== id
+  /**
+   * Il segno di cosa si sta trascinando, e di dove si finirebbe lasciando.
+   *
+   * Il trascinato non si smorza. Sbiadire l'oggetto e' la convenzione dei
+   * trascinamenti di file, dove l'oggetto e' un'icona ferma; qui e' una faccia
+   * che parla o uno schermo su cui qualcuno sta lavorando, e smorzarlo vuol
+   * dire smettere di poterlo guardare nel momento in cui si sta decidendo dove
+   * metterlo. Il segno c'e' lo stesso ed e' un contorno tratteggiato: si
+   * distingue dal contorno pieno di dove si sta per lasciare, e non toglie un
+   * pixel di immagine.
+   */
+  const segnoTrascinamento = (id: string): string =>
+    trascinato === id
+      ? 'outline outline-2 outline-dashed -outline-offset-2 outline-testo-3 rounded-xl'
+      : bersaglio === id && trascinato !== null
         ? 'outline outline-2 -outline-offset-2 outline-vivo rounded-xl'
         : ''
-    }`
-  })
 
   /** L'identita' sulla SFU e' `u<id>`: e' l'unica chiave su cui i due mondi combaciano. */
   const fotoDi = (identita: string): string | null =>
@@ -927,11 +893,11 @@ export default function Sala({
                   {striscia.length > 0 && !soloGrande && (
                     <div className={`flex shrink-0 gap-2 p-px ${STRISCIA[aggancio]}`}>
                       {striscia.map((riquadro) => {
-                        const { className, ...trascina } = trascinamento(riquadro.id)
+                        const trascina = presa(riquadro.id)
+                        const className = segnoTrascinamento(riquadro.id)
                         return (
                           <div
                             key={riquadro.id}
-                            data-riquadro={riquadro.id}
                             {...trascina}
                             className={`aspect-video shrink-0 ${
                               aggancio === 'sotto' || aggancio === 'sopra' ? 'h-full' : 'w-full'
@@ -1062,11 +1028,11 @@ export default function Sala({
                       </div>
                     )}
                     {griglia.map((riquadro) => {
-                      const { className, ...trascina } = trascinamento(riquadro.id)
+                      const trascina = presa(riquadro.id)
+                      const className = segnoTrascinamento(riquadro.id)
                       return (
                         <div
                           key={riquadro.id}
-                          data-riquadro={riquadro.id}
                           {...trascina}
                           className={`${className} overflow-hidden`}
                         >
