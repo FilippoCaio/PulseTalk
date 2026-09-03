@@ -659,25 +659,31 @@ textarea {
 }
 
 /*
- * ...e nemmeno il proprio fianco sinistro.
+ * IL FIANCO SINISTRO TORNA, e con lui l'angolo che mancava.
  *
- * Li' la riga c'e' gia': e' il bordo destro della colonna, che sale fin sotto
- * alla barra. Disegnarne un secondo un pixel piu' in la' sembrava la cosa
- * giusta - il contorno della linguetta e' il contorno della linguetta - e non
- * lo era: due righe da un pixel in due elementi diversi cadono su due pixel
- * fisici diversi appena lo schermo non e' al 100%, e a 150% si vede un gradino
- * proprio nel punto in cui le due dovrebbero essere la stessa linea. Nessuna
- * misura in CSS lo aggiusta, perche' il salto nasce dopo, quando il browser
- * arrotonda.
+ * Era stato spento - `border-left-color: transparent` - per non disegnare una
+ * seconda riga accanto al bordo della colonna. Il difetto che ha lasciato non
+ * si vede finche' non lo si cerca, e poi non si smette piu': un bordo con
+ * l'angolo arrotondato, Chromium lo divide in diagonale fra il colore di sopra
+ * e quello di fianco, quindi meta' della curva in alto a sinistra veniva
+ * dipinta di trasparente. Il contorno della linguetta aperta risultava intero
+ * a destra e mozzato a sinistra - un segno storto attorno al server scelto,
+ * che e' esattamente la cosa che non deve avere un segno di "sei qui".
  *
- * Con una riga sola il problema non esiste: il fianco della linguetta e' il
- * bordo della colonna, e sopra continua come cambio di colore fra il fondo
- * della barra e quello della linguetta - che e' la stessa coppia di colori che
- * si vede sotto.
+ * La seconda riga la evita `-ml-px` sulla prima linguetta, non lo spegnimento
+ * del bordo: con quel pixel di anticipo il fianco cade **sopra** al bordo
+ * della colonna invece che accanto. Misurato con le larghezze vere - il
+ * gruppo di sinistra e la colonna sono tutti e due 240 - i due bordi occupano
+ * lo stesso rettangolo, da 239 a 240, e lo scarto e' zero: essendo lo stesso
+ * rettangolo arrotondano uguale a qualunque scala dello schermo, che era il
+ * timore per cui il bordo era stato tolto.
+ *
+ * `-ml-px` era gia' stato provato e tolto, ed e' giusto sapere perche' allora
+ * non funzionava: con il bordo trasparente quel pixel lasciava passare il
+ * fondo scuro della linguetta, che si spalmava sulla riga. Adesso lo copre il
+ * bordo, che e' opaco e dello stesso colore della riga. Le due cose vanno
+ * insieme o non vanno: bordo acceso **e** anticipo di un pixel.
  */
-.linguetta-tab-prima {
-  border-left-color: transparent;
-}
 
 .linguetta-tab::after {
   right: -8px;

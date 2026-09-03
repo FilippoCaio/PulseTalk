@@ -309,14 +309,19 @@ export default function BarraSpazi({
           Funziona perche' sotto agli spazi comincia esattamente la schermata
           della chiamata, che e' di quel colore: e' la stessa geometria del
           separatore qui sopra, guardata dall'altro lato. */}
-      {/* La fila comincia esattamente dove finisce la colonna qui sotto, e
-          nemmeno un pixel prima.
+      {/* La fila comincia dove finisce la colonna qui sotto, e la prima
+          linguetta si prende un pixel di anticipo per far cadere il proprio
+          fianco *sopra* al bordo della colonna invece che accanto. L'anticipo
+          sta sulla linguetta e non su questo contenitore: cosi' riguarda solo
+          il fianco che deve combaciare, e tutto il resto della fila resta
+          dov'e'.
 
-          C'era un `-ml-px`, e serviva a far cadere il bordo sinistro della
-          prima linguetta *sopra* al bordo della colonna. Da quando quel bordo
-          non si disegna piu' - la riga la fa la colonna, una sola - quel pixel
-          di anticipo e' diventato un pixel di fondo scuro spalmato sopra alla
-          riga: la copriva invece di cominciare dopo. */}
+          C'e' stato un momento in cui l'anticipo era qui e faceva danno, e
+          vale la pena ricordare perche': allora il bordo sinistro della prima
+          linguetta era trasparente, quindi quel pixel non lo copriva nessuno e
+          ci passava il fondo scuro, spalmandosi sulla riga. Adesso il bordo
+          c'e' ed e' opaco, dello stesso colore della riga. Le due cose vanno
+          insieme o non vanno. */}
       {/* Due pixel fra una linguetta e l'altra, e non e' una misura di gusto:
           e' quella che serve al raccordo per starci.
 
@@ -382,7 +387,24 @@ export default function BarraSpazi({
                  allargare una rispetto all'altra, la stessa scritta accanto ai
                  tasti della barra della chiamata. A sei sembravano piu' strette
                  dell'icona che contengono, ed e' esattamente quello che erano. */
+              /* Il pixel di anticipo della prima linguetta, e sta qui e non
+                 sotto ad `attivo` apposta.
+
+                 Serve a far cadere il suo fianco sinistro **sopra** al bordo
+                 della colonna invece che accanto: senza, sarebbero due righe
+                 da un pixel affiancate, cioe' una riga spessa il doppio
+                 proprio nel punto in cui deve sembrarne una sola. Con
+                 l'anticipo i due bordi occupano lo stesso rettangolo - da 239
+                 a 240, misurato - e arrotondano uguale a ogni scala dello
+                 schermo.
+
+                 Vale anche da spenta, e non e' una svista: se lo prendesse
+                 solo la linguetta aperta, tutta la fila scivolerebbe di un
+                 pixel a ogni cambio di spazio. Da spenta il bordo e'
+                 trasparente e non si vede niente, ma la fila sta ferma. */
               className={`group relative mt-1.5 flex h-[calc(100%-0.375rem)] shrink-0 items-center justify-center rounded-t-[18px] border border-b-0 px-1.5 pb-1.5 transition-colors ${
+                indice === 0 ? '-ml-px ' : ''
+              }${
                 attivo
                   ? `linguetta-tab border-bordo bg-fondo ${
                       // La prima non ha il raccordo a sinistra: li' non c'e'
