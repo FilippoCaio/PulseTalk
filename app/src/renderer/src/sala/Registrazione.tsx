@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { catturaLaChiamata } from '../lib/catturaChiamata'
 import type { Bersaglio, Registratore } from '../lib/usaRegistrazione'
+import { Conferma } from '../ui'
 import type { Riquadro } from '../lib/usaSessione'
 import { ponte } from '../ponte'
 import { SchermoCondividi, Utenti } from '../icone'
@@ -192,6 +193,47 @@ export default function BarraRegistrazione({
 }): React.JSX.Element | null {
   const altri = registratore.mia ? [] : registratore.registrano
 
+  /*
+   * L'attesa e il rifiuto, prima di tutto il resto.
+   *
+   * Sono i due momenti in cui non si sta registrando niente e sta succedendo
+   * qualcosa: la barra dice sempre "cosa sta succedendo alla registrazione", e
+   * questi due sono la parte che prima non aveva nessun posto dove stare - chi
+   * premeva e nessuno rispondeva vedeva un pulsante che non faceva niente.
+   */
+  if (registratore.rifiuto) {
+    return (
+      <div className="pointer-events-auto w-full">
+        <div className="flex items-center gap-2 rounded-xl border border-attenzione/50 bg-fondo-2/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur">
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-attenzione">
+            {registratore.rifiuto} La registrazione non e’ partita.
+          </span>
+          <button
+            onClick={registratore.scordaRifiuto}
+            className="shrink-0 rounded-lg px-2 py-1 text-xs text-testo-2 transition-colors hover:bg-fondo-3 hover:text-testo"
+          >
+            Ho capito
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (registratore.inAttesa) {
+    return (
+      <div className="pointer-events-auto w-full">
+        <div className="flex items-center gap-2 rounded-xl border border-bordo bg-fondo-2/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur">
+          <span className="respiro flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+            <Pallino colore="var(--color-testo-3)" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-testo-2">
+            Aspetto il permesso di chi stai per registrare…
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   if (!registratore.mia && altri.length === 0) return null
 
   const laChiamata = registratore.mia
@@ -328,4 +370,43 @@ function durata(secondi: number): string {
   const m = Math.floor(secondi / 60)
   const s = secondi % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+
+/**
+ * La finestra che compare a chi viene chiamato in causa.
+ *
+ * Sta qui e non dentro al pannello della registrazione, e la differenza conta:
+ * il pannello si apre a richiesta, e una domanda che aspetta dentro a un
+ * cassetto non e' una domanda. Questa si mette davanti, perche' dall'altra
+ * parte c'e' qualcuno fermo che aspetta.
+ *
+ * Chiudere senza scegliere - Escape, un clic fuori - vale NO. E' l'unica
+ * risposta giusta per un permesso: chi non ha detto di si' non ha detto di
+ * si', e il silenzio non e' un consenso.
+ */
+export function ChiedePermesso({
+  registratore
+}: {
+  registratore: Registratore
+}): React.JSX.Element | null {
+  const d = registratore.domanda
+  if (!d) return null
+
+  return (
+    <Conferma
+      titolo="Ti vogliono registrare"
+      testo={
+        <>
+          <b className="text-testo">{d.da}</b> vuole registrare {d.nome}. Il file resta sul suo
+          computer, non passa dal server, e la registrazione si ferma se ritiri il permesso.
+          <br />
+          <span className="text-testo-3">Vale per questa volta sola.</span>
+        </>
+      }
+      azione="Permetti"
+      conferma={() => registratore.rispondiDomanda(true)}
+      chiudi={() => registratore.rispondiDomanda(false)}
+    />
+  )
 }

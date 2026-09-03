@@ -22,7 +22,7 @@ import { ponte } from '../ponte'
 import { Chiudi, Matita, Pausa, Play, Riavvolgi, SchermoCondividi, SchermoStop } from '../icone'
 import { Avviso } from '../ui'
 import OverlayChiamata from './OverlayChiamata'
-import BarraRegistrazione from './Registrazione'
+import BarraRegistrazione, { ChiedePermesso } from './Registrazione'
 import MenuRiquadro from './MenuRiquadro'
 import { usaTrascinamento } from './usaTrascinamento'
 import Chat from '../chat/Chat'
@@ -739,6 +739,10 @@ export default function Sala({
           />
         )}
         <BarraRegistrazione registratore={registratore} />
+        {/* La domanda di chi vuole registrarti, davanti a tutto. Non dentro al
+            pannello della registrazione: quello si apre a richiesta, e una
+            domanda che aspetta dentro a un cassetto non e' una domanda. */}
+        <ChiedePermesso registratore={registratore} />
       </div>
       {/* L'intestazione non e' piu' una fascia fissa: nome del canale,
           riascolto e chat sono passati nella barra alta dell'overlay, che

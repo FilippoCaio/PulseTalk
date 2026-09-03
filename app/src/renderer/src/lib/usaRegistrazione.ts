@@ -92,6 +92,55 @@ const CONSENSO = 'rec-consenso'
 const ATTIVA = 'rec-attiva'
 const COSA = 'rec-cosa'
 
+/**
+ * La domanda e la risposta, e sono due attributi e non uno.
+ *
+ * `rec-consenso` esisteva gia' e resta: e' una posizione che si tiene per
+ * tutta la permanenza in stanza - «la mia voce ci puo' stare» - e serve alla
+ * regola del server, quella che vuole il si' di tutti prima di lasciar
+ * registrare qualunque cosa.
+ *
+ * Questi due sono un'altra cosa: una domanda su UNA registrazione precisa,
+ * fatta a chi quella registrazione riguarda. Chi chiede scrive `rec-domanda`
+ * con dentro chi sta chiamando in causa e cosa vuole registrare; chi e'
+ * chiamato in causa risponde con `rec-risposta`. Il permesso vale per quella
+ * volta e non per sempre - e' esattamente cio' che uno intende dicendo di si'
+ * a «posso registrare il tuo schermo?» - e per questo la risposta porta dentro
+ * il numero della domanda: senza, un si' di dieci minuti fa varrebbe per una
+ * domanda che nessuno ha ancora letto.
+ */
+const DOMANDA = 'rec-domanda'
+const RISPOSTA = 'rec-risposta'
+
+/** Cosa viaggia dentro a `rec-domanda`. */
+interface Domanda {
+  /** Il numero di questa domanda: distingue una richiesta dalla successiva. */
+  n: number
+  /** Le identita' a cui si sta chiedendo. */
+  chi: string[]
+  /** Come chiamare cio' che si vuole registrare, per scriverlo nella finestra. */
+  nome: string
+}
+
+/** Cosa viaggia dentro a `rec-risposta`. */
+interface Risposta {
+  n: number
+  si: boolean
+}
+
+function leggi<T>(grezzo: string | undefined): T | null {
+  if (!grezzo) return null
+  try {
+    return JSON.parse(grezzo) as T
+  } catch {
+    // Un attributo illeggibile e' un attributo che non c'e'. Non e' un caso da
+    // gestire: e' roba scritta da un'altra versione dell'applicazione, e
+    // fermarsi su di essa vorrebbe dire che una versione vecchia in stanza
+    // rompe la registrazione a tutti.
+    return null
+  }
+}
+
 /** La chiamata cosi' com'e' sullo schermo, oppure una condivisione sola. */
 export type CosaSiRegistra = 'chiamata' | 'schermo'
 
@@ -121,6 +170,22 @@ export interface Bersaglio {
 export interface Registratore {
   /** Vero se questa macchina sa registrare: senza, l'interfaccia non offre niente. */
   possibile: boolean
+  /**
+   * La domanda che qualcuno ha fatto a me, e a cui non ho ancora risposto.
+   *
+   * Nulla quasi sempre. Quando c'e', va messa davanti agli occhi - non dentro
+   * a un pannello che si apre a richiesta: e' una domanda su di me, e chi la
+   * fa sta aspettando fermo.
+   */
+  domanda: { n: number; da: string; nome: string } | null
+  /** Risponde alla domanda qui sopra. Il permesso vale per quella volta sola. */
+  rispondiDomanda: (si: boolean) => void
+  /** Vero mentre si aspetta che gli altri rispondano alla propria domanda. */
+  inAttesa: boolean
+  /** L'ultimo rifiuto ricevuto, da mostrare una volta. */
+  rifiuto: string | null
+  /** Dimentica il rifiuto, dopo averlo mostrato. */
+  scordaRifiuto: () => void
   /**
    * Cosa ho risposto: si', no, oppure non ancora.
    *
@@ -183,6 +248,44 @@ export function usaRegistrazione(
    */
   const [mia, setMia] = useState<{ cosa: CosaSiRegistra; nome: string } | null>(null)
 
+  /**
+   * La domanda che ho fatto io e che sta aspettando risposta.
+   *
+   * Tiene anche il bersaglio: la traccia video e' gia' stata catturata quando
+   * si e' scelto cosa registrare, e va tenuta viva mentre si aspetta - o
+   * spenta se si viene rifiutati, perche' una cattura dello schermo di cui
+   * nessuno sa piu' niente e' la cosa peggiore da lasciarsi dietro.
+   */
+  const [attesa, setAttesa] = useState<{
+    n: number
+    chi: string[]
+    scelto: Bersaglio
+  } | null>(null)
+
+  /** La domanda che qualcun altro ha fatto a me, e a cui non ho risposto. */
+  const [domanda, setDomanda] = useState<{
+    n: number
+    /** Chi la sta facendo: il nome che si legge nella finestra. */
+    da: string
+    daIdentita: string
+    nome: string
+  } | null>(null)
+
+  /** Il rifiuto appena arrivato, da mostrare una volta e poi dimenticare. */
+  const [rifiuto, setRifiuto] = useState<string | null>(null)
+
+  /**
+   * Chi aveva dato il permesso a cio' che si sta registrando adesso, e a quale
+   * domanda.
+   *
+   * In un ref e non in uno stato: non si disegna, si controlla. Servono a
+   * riconoscere il ritiro - una risposta che era si' e diventa no sulla
+   * STESSA domanda - e senza il numero un no vecchio fermerebbe una
+   * registrazione nuova.
+   */
+  const permessi = useRef<string[]>([])
+  const numeroDomanda = useRef<number>(0)
+
   const corrente = useRef<Registrazione | null>(null)
   /** Cosa si sta registrando: serve a `ferma` e all'audio dei contenuti. */
   const bersaglio = useRef<Bersaglio | null>(null)
@@ -237,6 +340,29 @@ export function usaRegistrazione(
     registravano.current = adesso
     const mio = stanza.localParticipant.attributes?.[CONSENSO]
     setConsensoMio(mio === 'si' ? true : mio === 'no' ? false : null)
+
+    /*
+     * La domanda rivolta a me, se c'e' e se non le ho gia' risposto.
+     *
+     * Si guarda solo fra i remoti: una domanda che ho fatto io non e' una
+     * domanda a me, e mostrarmela sarebbe chiedermi il permesso di fare cio'
+     * che ho appena chiesto di fare.
+     *
+     * La risposta gia' data si riconosce dal numero, non dalla presenza: aver
+     * risposto alla domanda di prima non e' aver risposto a questa, ed e'
+     * tutta la differenza fra un permesso che vale una volta e uno che vale
+     * per sempre.
+     */
+    const miaRisposta = leggi<Risposta>(stanza.localParticipant.attributes?.[RISPOSTA])
+    let trovata: typeof domanda = null
+    for (const p of stanza.remoteParticipants.values()) {
+      const d = leggi<Domanda>(p.attributes?.[DOMANDA])
+      if (!d || !d.chi.includes(stanza.localParticipant.identity)) continue
+      if (miaRisposta?.n === d.n) continue
+      trovata = { n: d.n, da: p.name || p.identity, daIdentita: p.identity, nome: d.nome }
+      break
+    }
+    setDomanda(trovata)
   }, [stanza])
 
   useEffect(() => {
@@ -274,6 +400,87 @@ export function usaRegistrazione(
       .filter((p) => p.attributes?.[CONSENSO] !== 'si')
       .map((p) => p.name || p.identity)
   }, [stanza])
+
+  /**
+   * A CHI va chiesto il permesso, e dipende da cosa si sta registrando.
+   *
+   * E' la regola che prima non c'era: il consenso serviva o a tutti o a
+   * nessuno, deciso dalla configurazione del server, e non guardava mai cosa
+   * finiva nel file. Registrare il proprio schermo chiedeva il permesso a
+   * mezza stanza; registrare lo schermo di un altro non ne chiedeva nessuno.
+   *
+   * Adesso la domanda la fa il bersaglio:
+   *
+   *   il mio schermo        nessuno - e' roba mia, e nel file non c'e' nient'altro
+   *   lo schermo di uno     lui, e lui soltanto - e' la sua immagine
+   *   la chiamata intera    tutti - ci sono dentro le facce e le voci di tutti
+   *
+   * La regola del server resta sopra a questa e puo' solo stringere: dove si
+   * registra «col consenso di tutti», anche per il proprio schermo si chiede a
+   * tutti. Due regole che si sommano, mai una che ne annulla un'altra.
+   *
+   * Chi se n'e' andato non si chiede: non c'e' piu' nessuno a cui chiedere, e
+   * aspettare la risposta di chi ha chiuso l'applicazione vorrebbe dire non
+   * registrare mai piu'.
+   */
+  const daChiedere = useCallback(
+    (scelto: Bersaglio): string[] => {
+      if (!stanza) return []
+      const remoti = [...stanza.remoteParticipants.values()]
+      const io = stanza.localParticipant.identity
+
+      const perIlBersaglio =
+        scelto.cosa === 'chiamata' || scelto.contenutoDi === null
+          ? remoti.map((p) => p.identity)
+          : scelto.contenutoDi === io
+            ? []
+            : remoti.filter((p) => p.identity === scelto.contenutoDi).map((p) => p.identity)
+
+      const perLaRegola =
+        regola === 'consenso-di-tutti' ? remoti.map((p) => p.identity) : []
+
+      return [...new Set([...perIlBersaglio, ...perLaRegola])]
+    },
+    [stanza, regola]
+  )
+
+  /** Scrive la domanda negli attributi, o la cancella passando `null`. */
+  const chiedi = useCallback(
+    (d: Domanda | null): void => {
+      if (!stanza) return
+      void stanza.localParticipant
+        .setAttributes({
+          ...stanza.localParticipant.attributes,
+          [DOMANDA]: d ? JSON.stringify(d) : ''
+        })
+        .catch(() => {
+          // Se la domanda non parte, non parte nemmeno la registrazione:
+          // l'attesa scade da sola senza risposte, e chi ha premuto vede il
+          // rifiuto invece di un file che nasce di nascosto.
+        })
+    },
+    [stanza]
+  )
+
+  /**
+   * La risposta alla domanda di un altro: e' un permesso, non una posizione.
+   *
+   * Si scrive il numero insieme al si': cosi' vale per quella registrazione e
+   * per nessun'altra, e la prossima volta la finestra ricompare invece di
+   * dare per buono un permesso dato mezz'ora fa per un'altra cosa.
+   */
+  const rispondiDomanda = useCallback(
+    (si: boolean): void => {
+      if (!stanza || !domanda) return
+      const risposta: Risposta = { n: domanda.n, si }
+      setDomanda(null)
+      void stanza.localParticipant.setAttributes({
+        ...stanza.localParticipant.attributes,
+        [RISPOSTA]: JSON.stringify(risposta)
+      })
+    },
+    [stanza, domanda]
+  )
 
   const rispondi = useCallback(
     (si: boolean): void => {
@@ -386,6 +593,7 @@ export function usaRegistrazione(
   )
 
   const ferma = useCallback((): void => {
+    permessi.current = []
     const registrazione = corrente.current
     const cosa = bersaglio.current
     const suRegistro = riga.current
@@ -432,7 +640,15 @@ export function usaRegistrazione(
     })
   }, [annuncia, nomeCanale])
 
-  const avvia = useCallback(
+  /**
+   * Parte davvero. Ci si arriva solo con i permessi in mano.
+   *
+   * Era il corpo di `avvia`, ed e' stato spezzato in due: chiedere e partire
+   * sono due momenti separati da un'attesa che puo' durare quanto uno ci mette
+   * a leggere una finestra, e prima erano la stessa funzione perche' non c'era
+   * niente da aspettare.
+   */
+  const parti = useCallback(
     (scelto: Bersaglio): void => {
       // La regola del server prima di tutto. Il pulsante di solito e' gia'
       // spento, ma «di solito» non e' una garanzia: fra il disegno del
@@ -509,6 +725,107 @@ export function usaRegistrazione(
   )
 
   /**
+   * Chiedere, e poi partire.
+   *
+   * Senza nessuno a cui chiedere - il proprio schermo, su un server che non
+   * pretende il consenso di tutti - si parte subito: mettere una finestra
+   * davanti a chi vuole registrare il proprio schermo sarebbe chiedergli il
+   * permesso di guardarsi allo specchio.
+   *
+   * Con qualcuno da chiedere si pubblica la domanda e si aspetta. La traccia
+   * video resta viva nell'attesa: ricatturarla dopo il si' vorrebbe dire una
+   * seconda finestra di sistema, e chi ha appena scelto cosa condividere se la
+   * troverebbe davanti senza capire perche'.
+   */
+  const avvia = useCallback(
+    (scelto: Bersaglio): void => {
+      if (corrente.current || attesa) {
+        if (scelto.nostra) scelto.video.stop()
+        return
+      }
+
+      const chi = daChiedere(scelto)
+      if (chi.length === 0) return parti(scelto)
+
+      const n = Date.now()
+      setAttesa({ n, chi, scelto })
+      chiedi({ n, chi, nome: scelto.nome })
+    },
+    [attesa, daChiedere, parti, chiedi]
+  )
+
+  /**
+   * L'attesa finisce quando hanno risposto tutti, o al primo no.
+   *
+   * Al primo no e non alla fine: se una persona ha detto che non vuole essere
+   * registrata, continuare a chiedere alle altre e' tenerla in una stanza
+   * dove si sta decidendo su di lei dopo che ha gia' risposto.
+   *
+   * Chi se n'e' andato mentre si aspettava non blocca niente: non c'e' piu'
+   * nessuno da cui avere una risposta, e la sua immagine dalla chiamata e'
+   * uscita con lui.
+   */
+  useEffect(() => {
+    if (!attesa || !stanza) return
+
+    const presenti = new Map(
+      [...stanza.remoteParticipants.values()].map((p) => [p.identity, p])
+    )
+    const daSentire = attesa.chi.filter((id) => presenti.has(id))
+
+    let unNo: string | null = null
+    let quantiSi = 0
+    for (const id of daSentire) {
+      const r = leggi<Risposta>(presenti.get(id)?.attributes?.[RISPOSTA])
+      if (r?.n !== attesa.n) continue
+      if (r.si) quantiSi++
+      else unNo = presenti.get(id)?.name || id
+    }
+
+    if (unNo) {
+      setAttesa(null)
+      chiedi(null)
+      setRifiuto(`${unNo} non vuole essere registrato.`)
+      if (attesa.scelto.nostra) attesa.scelto.video.stop()
+      return
+    }
+
+    if (quantiSi < daSentire.length) return
+
+    setAttesa(null)
+    chiedi(null)
+    // Chi ha detto di si', e a quale domanda: e' quello che permette di
+    // accorgersi del ritiro senza confonderlo con un no di una volta prima.
+    permessi.current = daSentire
+    numeroDomanda.current = attesa.n
+    parti(attesa.scelto)
+  }, [attesa, stanza, acconsentono, chiedi, parti])
+
+  /**
+   * Un permesso ritirato a meta' ferma tutto.
+   *
+   * E' la meta' che rende il permesso un permesso: se valesse solo all'inizio,
+   * dire di si' vorrebbe dire dire di si' per sempre, e nessuno intende quello
+   * quando risponde a una finestra. Il file gia' scritto si salva, come in
+   * ogni altro modo di finire: sono minuti in cui il permesso c'era.
+   */
+  useEffect(() => {
+    if (!mia || !stanza) return
+    const chiesti = permessi.current
+    if (chiesti.length === 0) return
+
+    for (const id of chiesti) {
+      const p = stanza.remoteParticipants.get(id)
+      if (!p) continue
+      const r = leggi<Risposta>(p.attributes?.[RISPOSTA])
+      if (r && r.n === numeroDomanda.current && !r.si) {
+        ferma()
+        return
+      }
+    }
+  }, [mia, stanza, acconsentono, ferma])
+
+  /**
    * Su «consenso di tutti», entra qualcuno che non ha risposto: si ferma.
    *
    * E' la meta' che rende la regola una regola. Chiedere il consenso solo
@@ -550,6 +867,11 @@ export function usaRegistrazione(
 
   return {
     possibile: sapRegistrare(),
+    domanda: domanda && { n: domanda.n, da: domanda.da, nome: domanda.nome },
+    rispondiDomanda,
+    inAttesa: attesa !== null,
+    rifiuto,
+    scordaRifiuto: () => setRifiuto(null),
     regola,
     bloccato:
       regola === 'vietata'
