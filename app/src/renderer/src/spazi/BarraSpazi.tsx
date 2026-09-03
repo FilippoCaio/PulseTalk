@@ -169,10 +169,29 @@ export default function BarraSpazi({
    * Misurando qui e disegnando in posizione fissa, il cartellino esce dal
    * ritaglio: `fixed` si ancora alla finestra, non al contenitore.
    */
-  const [sopra, setSopra] = useState<{ id: number; ancora: DOMRect } | null>(null)
+  const [sopra, setSopra] = useState<{ id: number; ancora: DOMRect; fondo: number } | null>(null)
 
-  const entra = (id: number) => (e: React.FocusEvent | React.MouseEvent): void =>
-    setSopra({ id, ancora: e.currentTarget.getBoundingClientRect() })
+  /**
+   * Due misure e non una, e la seconda e' arrivata dopo un difetto.
+   *
+   * `ancora` e' il rettangolo dell'icona, e serve a centrare il cartellino
+   * sotto di lei. Il *quando* comincia invece non e' il fondo dell'icona: e'
+   * il fondo della barra. Finche' il pulsante era alto quanto tutta la barra
+   * le due cose coincidevano, e il cartellino si posizionava benissimo dal
+   * fondo dell'icona; da quando il pulsante e' alto quaranta ed e' centrato,
+   * il fondo dell'icona sta dodici pixel piu' su, e il cartellino nasceva a
+   * cavallo del bordo della barra invece che sotto - sembrava tagliato dalla
+   * riga.
+   *
+   * Il fondo della barra lo si chiede al `nav` che contiene il pulsante, non a
+   * un numero scritto qui: cosi' resta vero anche se un domani la barra cambia
+   * altezza o si ritira.
+   */
+  const entra = (id: number) => (e: React.FocusEvent | React.MouseEvent): void => {
+    const icona = e.currentTarget.getBoundingClientRect()
+    const barra = e.currentTarget.closest('nav')?.getBoundingClientRect()
+    setSopra({ id, ancora: icona, fondo: barra?.bottom ?? icona.bottom })
+  }
   const esci = (id: number) => (): void => setSopra((q) => (q?.id === id ? null : q))
 
   const conferma = async (): Promise<void> => {
@@ -438,6 +457,7 @@ export default function BarraSpazi({
                   canaleVocale={vocale}
                   profili={profili}
                   ancora={sopra.ancora}
+                  fondo={sopra.fondo}
                 />
               )}
             </button>

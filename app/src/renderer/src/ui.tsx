@@ -233,3 +233,65 @@ export function Interruttore({
     </label>
   )
 }
+
+/**
+ * La freccetta che dice da dove nasce un pannello.
+ *
+ * Un pannello ancorato senza freccia e' un rettangolo che compare vicino a
+ * qualcosa, e "vicino" e' ambiguo: passando sopra a una fila di icone strette
+ * il cartellino sembra appartenere a quella di fianco tanto quanto a quella
+ * giusta. La punta toglie l'ambiguita' senza aggiungere parole - e' lo stesso
+ * gesto dei fumetti, ed e' il motivo per cui Discord ce l'ha su tutti i suoi.
+ *
+ * ## Com'e' fatta
+ *
+ * Un quadrato girato di quarantacinque gradi, mezzo dentro al pannello e mezzo
+ * fuori, con il bordo solo sui due lati che restano in vista - dopo la
+ * rotazione sono quelli che guardano verso l'origine. La meta' dentro finisce
+ * sotto al pannello, che ha lo stesso fondo, quindi la giunzione non si vede
+ * e la punta sembra parte della stessa scatola invece che un triangolo
+ * appoggiato sopra.
+ *
+ * Un quadrato ruotato e non un triangolo in SVG per una ragione precisa: il
+ * bordo. Un triangolo disegnato con i `border` di CSS - il trucco vecchio - un
+ * contorno non lo puo' avere, e questi pannelli il contorno ce l'hanno; farlo
+ * in SVG vorrebbe dire ridipingerlo a mano a ogni cambio di tavolozza, mentre
+ * qui fondo e bordo sono le stesse due variabili del pannello.
+ *
+ * ## Lo scostamento
+ *
+ * `scostamento` dice di quanto la punta si sposta dal centro del lato, e serve
+ * quando il pannello non ha potuto centrarsi sulla sua origine perche' sarebbe
+ * uscito dallo schermo. In quel caso il pannello sta fermo dov'e' e la punta
+ * si sposta: e' lei a dover indicare l'origine, non la scatola.
+ *
+ * Il `clamp` la tiene dentro ai suoi bordi anche quando lo scostamento e'
+ * grosso, e lo fa in CSS invece che con un conto in JavaScript: le percentuali
+ * dentro a `clamp` si risolvono sulla larghezza vera dell'elemento, che qui
+ * nessuno ha misurato - il pannello e' largo quanto il suo contenuto. Sedici
+ * pixel di margine perche' la punta non finisca dentro all'angolo arrotondato,
+ * dove uscirebbe dal contorno invece che dal lato dritto.
+ */
+export function Freccetta({
+  verso,
+  scostamento = 0
+}: {
+  /** Da che parte guarda la punta, cioe' dove sta l'origine del pannello. */
+  verso: 'alto' | 'sinistra'
+  /** Quanto la punta si sposta dal centro del lato, in pixel. */
+  scostamento?: number
+}): React.JSX.Element {
+  const dentro = `clamp(16px, calc(50% + ${scostamento}px), calc(100% - 16px))`
+
+  return (
+    <span
+      aria-hidden
+      className={`pointer-events-none absolute h-3 w-3 rotate-45 rounded-[3px] border-bordo bg-fondo-2 ${
+        verso === 'alto'
+          ? '-top-[7px] -translate-x-1/2 border-t border-l'
+          : '-left-[7px] -translate-y-1/2 border-b border-l'
+      }`}
+      style={verso === 'alto' ? { left: dentro } : { top: dentro }}
+    />
+  )
+}

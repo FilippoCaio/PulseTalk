@@ -1,6 +1,7 @@
 import type { Canale, Spazio } from '@shared/tipi'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { Altoparlante } from '../icone'
+import { Freccetta } from '../ui'
 
 /**
  * Il cartellino che compare passando sopra a un'icona nella barra degli spazi.
@@ -23,7 +24,8 @@ export default function OverlaySpazio({
   spazio,
   canaleVocale,
   profili,
-  ancora
+  ancora,
+  fondo
 }: {
   spazio: Spazio
   /** Il canale vocale di questo spazio in cui si sta parlando adesso, se c'e'. */
@@ -31,8 +33,29 @@ export default function OverlaySpazio({
   profili?: Map<number, { nome: string; avatar: string | null }>
   /** Dove sta sullo schermo l'icona che lo ha fatto comparire. */
   ancora: DOMRect
+  /**
+   * Sotto a quale altezza cominciare, cioe' il fondo della barra.
+   *
+   * Non il fondo dell'icona: l'icona e' alta quaranta e sta in mezzo a una
+   * barra alta sessantaquattro, quindi finisce dodici pixel prima. Partendo da
+   * li' il cartellino nascerebbe a cavallo del bordo della barra, e la riga
+   * gli passerebbe attraverso.
+   */
+  fondo: number
 }): React.JSX.Element {
   const presenti = canaleVocale?.presenti ?? []
+
+  /**
+   * Dov'e' il centro dell'icona, e dove ha potuto mettersi il cartellino.
+   *
+   * Quasi sempre coincidono - il cartellino sta centrato sotto alla sua icona
+   * - ma vicino al bordo destro dello schermo il centro verrebbe fuori dalla
+   * finestra, quindi il cartellino si ferma prima. In quel caso e' la punta a
+   * dover indicare l'icona, e `scostamento` e' di quanto deve spostarsi per
+   * tornare sopra di lei: la differenza fra dove voleva stare e dove sta.
+   */
+  const centro = ancora.left + ancora.width / 2
+  const centroPossibile = Math.min(Math.max(centro, 140), window.innerWidth - 140)
 
   return (
     <div
@@ -72,12 +95,10 @@ export default function OverlaySpazio({
       // duecento pixel centrato sull'ultima icona a destra sporgerebbe, e
       // sporgendo allargherebbe la pagina.
       className="pointer-events-none fixed z-40 w-max max-w-64 -translate-x-1/2 rounded-xl border border-bordo bg-fondo-2 px-3 py-2 shadow-lg shadow-black/40"
-      style={{
-        left: Math.min(Math.max(ancora.left + ancora.width / 2, 140), window.innerWidth - 140),
-        top: ancora.bottom + 8
-      }}
+      style={{ left: centroPossibile, top: fondo + 8 }}
       role="tooltip"
     >
+      <Freccetta verso="alto" scostamento={centro - centroPossibile} />
       <p className="truncate text-sm font-medium text-testo">{spazio.nome}</p>
 
       {canaleVocale && (
