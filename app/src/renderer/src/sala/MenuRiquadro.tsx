@@ -169,7 +169,25 @@ export default function MenuRiquadro({
     if (!e) return
 
     const sistema = (): void => {
-      const { width, height } = e.getBoundingClientRect()
+      // `offsetWidth/Height` e non `getBoundingClientRect()`, ed e' tutta la
+      // differenza fra un menu dentro allo schermo e uno che ne esce.
+      //
+      // Il rettangolo del DOM misura cio' che si VEDE, cioe' dopo i transform.
+      // Questo menu compare con `menu-comparsa`, che parte da `scale(0.92)`, e
+      // il conto qui sotto si fa al montaggio - quando l'animazione e' al suo
+      // primo fotogramma. Misurava quindi un menu piu' piccolo dell'otto per
+      // cento: su uno alto quattrocentosettanta pixel sono trentotto pixel di
+      // troppo concessi verso il basso, ed e' esattamente di quanto usciva
+      // dalla finestra un attimo dopo, finita l'animazione.
+      //
+      // `offset*` misura la scatola di layout, che i transform non toccano:
+      // e' la misura che il menu avra' a riposo, che e' la sola che interessa
+      // a chi lo deve tenere dentro ai bordi.
+      //
+      // E' anche il motivo per cui il `ResizeObserver` qui sotto non bastava:
+      // anche lui guarda il layout, e nel layout non era cambiato niente.
+      const width = e.offsetWidth
+      const height = e.offsetHeight
       setPosto({
         sinistra: Math.max(MARGINE, Math.min(x, window.innerWidth - width - MARGINE)),
         alto: Math.max(MARGINE, Math.min(y, window.innerHeight - height - MARGINE)),

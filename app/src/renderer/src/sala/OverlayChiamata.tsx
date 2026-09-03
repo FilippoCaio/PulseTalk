@@ -984,7 +984,15 @@ function Tasto({
     : tono === 'male'
       ? 'bg-male/90 text-white hover:bg-male'
       : tono === 'attenzione'
-        ? 'bg-attenzione/90 text-black hover:bg-attenzione'
+        ? // Bordo pieno, fondo appena velato, simbolo pieno.
+          //
+          // Il giallo a tinta unita che c'era prima gridava piu' del rosso di
+          // "microfono spento", e non e' quello il suo posto: il rosso e' una
+          // cosa che hai fatto tu, il giallo una che devi guardare. Un
+          // avvertimento si legge dal contorno e dal simbolo, che restano
+          // pieni, mentre il fondo resta un velo - cosi' il pulsante si nota
+          // senza urlare, e sotto ci si vede ancora la forma degli altri.
+          'border border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
       : acceso
         ? 'bg-vivo/20 text-vivo hover:bg-vivo/30'
         : 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'

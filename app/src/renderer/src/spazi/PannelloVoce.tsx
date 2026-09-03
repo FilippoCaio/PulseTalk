@@ -479,7 +479,10 @@ function Scatola({
     : tono === 'male'
       ? 'border-male/40 bg-male/10 text-male hover:bg-male/20'
       : tono === 'attenzione'
-        ? 'border-attenzione/40 bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
+        ? // Il bordo pieno e non velato come quello del rosso: il rosso lo si
+          // e' scelto, il giallo lo si deve notare, e a parita' di fondo e'
+          // il contorno a fare la differenza fra i due.
+          'border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
       : acceso
         ? 'border-ok/40 bg-ok/10 text-ok hover:bg-ok/20'
         : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3 hover:bg-fondo-3 hover:text-testo'
