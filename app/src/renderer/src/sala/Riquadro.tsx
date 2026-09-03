@@ -283,21 +283,29 @@ export default function Riquadro({
   /**
    * Il colore del bordo, in ordine di importanza.
    *
-   * Verde chi parla, rosso cio' che si e' zittito, azzurro cio' che si sta
+   * Rosso cio' che si e' zittito, verde chi parla, azzurro cio' che si sta
    * guardando, grigio tutto il resto.
    *
-   * Il rosso viene prima dell'azzurro e non dopo, ed e' la scelta che conta:
-   * l'azzurro dice dove si sta guardando - una cosa che si sa gia', perche' e'
-   * il riquadro grande davanti agli occhi - mentre il rosso dice che da li'
-   * non arriva piu' niente, che e' la cosa che si dimentica. Chi zittisce una
-   * condivisione e poi torna dieci minuti dopo si chiede perche' non si senta,
-   * e il bordo e' l'unico posto in cui la risposta puo' stare senza aprire
-   * niente.
+   * IL ROSSO VIENE PRIMA DEL VERDE, e prima stava dopo. Zittendo qualcuno e
+   * poi sentendolo parlare il bordo diventava verde: il verde dice "sta
+   * arrivando voce da qui", che di uno zittito e' falso - la voce arriva alla
+   * SFU, non alle proprie orecchie. Peggio ancora, il rosso spariva proprio
+   * nel momento in cui serviva: uno parla, tu non lo senti, e l'unico segno
+   * che te ne spiegava il motivo se n'e' andato mentre lo guardavi. Adesso uno
+   * zittito resta rosso anche mentre parla, che e' esattamente la cosa da
+   * sapere.
+   *
+   * Il rosso viene anche prima dell'azzurro: l'azzurro dice dove si sta
+   * guardando - una cosa che si sa gia', perche' e' il riquadro grande davanti
+   * agli occhi - mentre il rosso dice che da li' non arriva piu' niente, che
+   * e' la cosa che si dimentica. Chi zittisce una condivisione e poi torna
+   * dieci minuti dopo si chiede perche' non si senta, e il bordo e' l'unico
+   * posto in cui la risposta puo' stare senza aprire niente.
    */
-  const bordo = dati.parla
-    ? 'border-2 border-ok'
-    : zittito
-      ? 'border-2 border-male'
+  const bordo = zittito
+    ? 'border-2 border-male'
+    : dati.parla
+      ? 'border-2 border-ok'
       : aFuoco
         ? 'border-2 border-vivo'
         : 'border border-bordo group-hover:border-fondo-3'
@@ -484,7 +492,7 @@ export default function Riquadro({
           }
         />
       ) : (
-        <Avatar dati={dati} foto={foto} />
+        <Avatar dati={dati} foto={foto} zittito={zittito} />
       )}
 
       {dati.inArrivo && (
@@ -787,13 +795,26 @@ function Comando({
  * dietro, che pulsa piano quando parla: il bordo verde dice *chi*, l'alone lo
  * dice anche a chi sta guardando il riquadro da vicino invece che la griglia.
  *
+ * Di uno zittito l'alone non si accende, per la stessa ragione per cui il suo
+ * bordo resta rosso: dicono tutti e due "sta arrivando voce da qui", e da uno
+ * zittito non ne arriva. Due segni della stessa cosa devono spegnersi insieme,
+ * altrimenti quello rimasto smentisce l'altro.
+ *
  * Le iniziali sono disegnate dentro a un SVG e non scritte in HTML, e non e'
  * un vezzo: il riquadro cambia misura di continuo — grande a fuoco, minuscolo
  * nella striscia — e un `font-size` in pixel andrebbe bene a una sola di
  * quelle misure. Dentro al `viewBox` la scritta scala insieme al cerchio, da
  * sola e senza calcoli.
  */
-function Avatar({ dati, foto }: { dati: Dati; foto?: string | null }): React.JSX.Element {
+function Avatar({
+  dati,
+  foto,
+  zittito
+}: {
+  dati: Dati
+  foto?: string | null
+  zittito?: boolean
+}): React.JSX.Element {
   const colore = coloreDi(dati.identita)
 
   return (
@@ -801,7 +822,7 @@ function Avatar({ dati, foto }: { dati: Dati; foto?: string | null }): React.JSX
       <div className="relative aspect-square h-[42%] max-h-28 min-h-9">
         <div
           className={`absolute -inset-[12%] rounded-full transition-opacity duration-200 ${
-            dati.parla ? 'opacity-25' : 'opacity-0'
+            dati.parla && !zittito ? 'opacity-25' : 'opacity-0'
           }`}
           style={{ background: colore }}
         />

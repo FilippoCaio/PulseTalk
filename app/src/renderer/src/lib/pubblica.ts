@@ -935,7 +935,13 @@ let guadagnoVoluto = 1
 /** Sotto questo livello non esce niente. Zero tiene il cancello sempre aperto. */
 let soglia = 0
 
-/** L'ultimo livello misurato, da 0 a 1. Lo legge il misuratore nelle impostazioni. */
+/**
+ * L'ultimo livello misurato PRIMA del guadagno, da 0 a 1.
+ *
+ * Grezzo apposta, e non si legge direttamente da nessuna parte: quello che
+ * conta - per il cancello, per il misuratore, per il bordo verde - e'
+ * `livelloMicrofono()`, che ci moltiplica sopra il guadagno voluto.
+ */
 let livello = 0
 
 /** Fino a quando tenere aperto dopo l'ultimo suono sopra soglia. */
@@ -969,9 +975,30 @@ export function impostaSogliaMicrofono(valore: number): void {
   applicaGuadagno()
 }
 
-/** Il livello del microfono adesso, da 0 a 1. Zero se non c'e' una catena viva. */
+/**
+ * Il livello del microfono adesso, da 0 a 1: quello che ESCE, non quello che
+ * entra.
+ *
+ * La differenza e' il guadagno, e non e' una sottigliezza. Il livello grezzo
+ * lo misura un analizzatore piazzato prima del GainNode, e deve stare li': se
+ * leggesse dopo, il cancello che chiude porterebbe il livello a zero, e a zero
+ * il cancello non si riaprirebbe mai piu' - misurerebbe il proprio silenzio e
+ * lo prenderebbe per silenzio della stanza.
+ *
+ * Ma un livello preso prima del guadagno risponde alla domanda sbagliata.
+ * Dice quanto forte si sta parlando, mentre chi guarda il misuratore, chi ha
+ * regolato la soglia e chi vede accendersi il bordo verde vogliono sapere
+ * quanto forte arriva agli altri. Con il volume d'entrata al dieci per cento
+ * erano due numeri lontanissimi: la barra saliva, il cancello si apriva, il
+ * bordo si accendeva, e dall'altra parte non arrivava niente di udibile.
+ *
+ * Il guadagno si moltiplica qui, e si moltiplica quello VOLUTO - la manopola -
+ * non quello applicato al nodo, che il cancello porta a zero: e' cosi' che si
+ * ottiene il numero giusto senza chiudersi nel cerchio di sopra.
+ */
 export function livelloMicrofono(): number {
-  return catena ? livello : 0
+  if (!catena) return 0
+  return Math.min(1, livello * guadagnoVoluto)
 }
 
 /**
@@ -984,6 +1011,23 @@ export function livelloMicrofono(): number {
  */
 export function catenaViva(): boolean {
   return catena !== null
+}
+
+/**
+ * Vero se il cancello e' cosi' chiuso da non potersi aprire, qualunque cosa si
+ * dica.
+ *
+ * Il livello che conta e' quello dopo il guadagno, e non puo' superare il
+ * guadagno stesso - un segnale vale al massimo 1, moltiplicato per la manopola
+ * fa la manopola. Se la manopola sta sotto la soglia, quel massimo e' sotto la
+ * soglia: il cancello non si aprira' mai, e gli altri non sentiranno mai
+ * niente. Non e' una previsione, e' un conto.
+ *
+ * Serve a dirlo prima che uno passi dieci minuti a parlare nel vuoto: e' il
+ * giallo sull'icona del microfono.
+ */
+export function microfonoStrozzato(): boolean {
+  return soglia > 0 && guadagnoVoluto < soglia
 }
 
 /** Vero se il cancello sta lasciando passare: il misuratore lo mostra. */
@@ -1110,7 +1154,9 @@ export async function accendiMicrofono(
     livello = Math.sqrt(somma / campioni.length)
 
     if (soglia > 0) {
-      if (livello >= soglia) apertoFino = performance.now() + CODA_MS
+      // Con il livello che esce, non con quello che entra: e' la stessa scala
+      // su cui l'utente ha messo la soglia guardando il misuratore.
+      if (livelloMicrofono() >= soglia) apertoFino = performance.now() + CODA_MS
       applicaGuadagno()
     }
   }, 50)

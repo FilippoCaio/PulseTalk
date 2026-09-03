@@ -92,6 +92,14 @@ export default function PannelloVoce({
   salva: (modifiche: Partial<Impostazioni>) => void
   apriImpostazioni: () => void
 }): React.JSX.Element {
+  /**
+   * Il volume d'entrata sta sotto la soglia, quindi il cancello non si aprira'
+   * mai. Il conto e' spiegato per esteso in `pubblica.ts`, accanto a
+   * `microfonoStrozzato`.
+   */
+  const strozzato =
+    impostazioni.sogliaMicrofono > 0 && impostazioni.volumeMicrofono < impostazioni.sogliaMicrofono
+
   const [menuMicrofono, setMenuMicrofono] = useState(false)
   // Due tendine e non una condivisa: aprendone una si chiude l'altra (vedi i
   // due `premi`), ma tenerle in due stati separati e' cio' che permette alla
@@ -231,9 +239,18 @@ export default function PannelloVoce({
           <div className="mt-1.5 rounded-2xl border border-bordo bg-fondo-3/40 p-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="relative flex grow basis-9">
+            {/* Lo stesso giallo della barra della chiamata, e per la stessa
+                ragione: sono due pulsanti per un microfono solo, e uno dei due
+                che tace mentre l'altro avverte e' peggio di nessuno dei due. */}
             <Scatola
-              tono={microfonoAcceso ? 'normale' : 'male'}
-              titolo={microfonoAcceso ? 'Zittisci il microfono' : 'Riaccendi il microfono'}
+              tono={!microfonoAcceso ? 'male' : strozzato ? 'attenzione' : 'normale'}
+              titolo={
+                !microfonoAcceso
+                  ? 'Riaccendi il microfono'
+                  : strozzato
+                    ? 'Il volume del microfono sta sotto la soglia: nessuno ti sente'
+                    : 'Zittisci il microfono'
+              }
               premi={alternaMicrofono}
               secondario={{
                 titolo: 'Microfono: dispositivo e volume in entrata',
@@ -442,7 +459,8 @@ function Scatola({
   acceso?: boolean
   /** Presente ma disattivato: si vede che esiste, e il titolo dice perche'. */
   spento?: boolean
-  tono?: 'normale' | 'male'
+  /** `male` e' spento, `attenzione` e' acceso ma inutile. */
+  tono?: 'normale' | 'male' | 'attenzione'
   /**
    * Se allargarsi per riempire la riga.
    *
@@ -460,6 +478,8 @@ function Scatola({
     ? 'border-bordo/60 bg-fondo/40 text-testo-3/60 hover:border-bordo hover:text-testo-3'
     : tono === 'male'
       ? 'border-male/40 bg-male/10 text-male hover:bg-male/20'
+      : tono === 'attenzione'
+        ? 'border-attenzione/40 bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
       : acceso
         ? 'border-ok/40 bg-ok/10 text-ok hover:bg-ok/20'
         : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3 hover:bg-fondo-3 hover:text-testo'

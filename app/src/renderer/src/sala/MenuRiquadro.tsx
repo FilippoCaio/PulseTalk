@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { GenereRestrizione, Restrizione } from '@shared/tipi'
 import { PannelloVolume, type VoceVolume } from './Volume'
 import { fraseRestrizione, type VoceModerazione } from '../lib/usaRestrizioni'
@@ -166,12 +167,37 @@ export default function MenuRiquadro({
   useLayoutEffect(() => {
     const e = scatola.current
     if (!e) return
-    const { width, height } = e.getBoundingClientRect()
-    setPosto({
-      sinistra: Math.max(MARGINE, Math.min(x, window.innerWidth - width - MARGINE)),
-      alto: Math.max(MARGINE, Math.min(y, window.innerHeight - height - MARGINE)),
-      pronto: true
-    })
+
+    const sistema = (): void => {
+      const { width, height } = e.getBoundingClientRect()
+      setPosto({
+        sinistra: Math.max(MARGINE, Math.min(x, window.innerWidth - width - MARGINE)),
+        alto: Math.max(MARGINE, Math.min(y, window.innerHeight - height - MARGINE)),
+        pronto: true
+      })
+    }
+    sistema()
+
+    // E poi di nuovo, ogni volta che il menu cambia misura.
+    //
+    // Il conto di sopra e' giusto una volta sola: quella in cui viene fatto.
+    // Ma questo menu cresce dopo essere comparso - l'elenco delle qualita'
+    // della condivisione, le voci di chi modera, il pannello del volume che si
+    // apre - e ogni riga in piu' lo allunga verso il basso senza che nessuno
+    // rifaccia il conto. Aperto vicino al bordo inferiore usciva dalla
+    // finestra: la posizione era giusta per il menu di prima, non per quello
+    // che si stava guardando.
+    //
+    // L'osservatore lo rimette a posto a ogni cambio di altezza, e non costa
+    // niente quando non cambia. Il `window.resize` e' la stessa cosa vista
+    // dall'altra parte: rimpicciolire la finestra sposta i bordi, non il menu.
+    const occhio = new ResizeObserver(sistema)
+    occhio.observe(e)
+    window.addEventListener('resize', sistema)
+    return () => {
+      occhio.disconnect()
+      window.removeEventListener('resize', sistema)
+    }
   }, [x, y])
 
   /**
@@ -232,7 +258,25 @@ export default function MenuRiquadro({
 
   const zittito = voci.length > 0 && voci.every((v) => v.muto)
 
-  return (
+  /*
+   * Appeso al `body`, e non dove lo si scrive.
+   *
+   * `position: fixed` promette di ancorarsi alla finestra, e mantiene la
+   * promessa finche' sopra non c'e' un antenato con un `transform`, un
+   * `filter` o un `backdrop-filter`: uno qualunque di quei tre diventa lui il
+   * riferimento, e da quel momento `fixed` e' fisso rispetto a un riquadro
+   * invece che allo schermo. Il conto qui sopra pero' e' fatto su
+   * `window.innerWidth` e `window.innerHeight`: se il riferimento non e' la
+   * finestra, il conto tiene il menu dentro a un rettangolo che non e' quello
+   * che si vede, ed e' cosi' che finiva a cavallo dei bordi.
+   *
+   * Questa sala e' piena di antenati di quel tipo - i riquadri si ingrandiscono
+   * con un `transform`, la barra dei comandi ha lo sfondo sfocato - e cercarli
+   * tutti sarebbe una caccia da rifare a ogni ritocco. Attaccato al `body` la
+   * domanda non esiste: sopra non c'e' piu' niente che possa fargli cambiare
+   * riferimento.
+   */
+  return createPortal(
     <div
       ref={scatola}
       role="menu"
@@ -407,7 +451,8 @@ export default function MenuRiquadro({
           />
         </>
       )}
-    </div>
+    </div>,
+    document.body
   )
 }
 

@@ -220,6 +220,19 @@ export default function OverlayChiamata({
   esci: () => void
 }): React.JSX.Element {
   const [visibile, setVisibile] = useState(true)
+  /**
+   * Il volume d'entrata sta sotto la soglia?
+   *
+   * Il livello che comanda il cancello e' quello dopo il guadagno, e non puo'
+   * superare il guadagno stesso: un segnale vale al massimo 1, moltiplicato
+   * per la manopola fa la manopola. Manopola sotto la soglia vuol dire massimo
+   * sotto la soglia, cioe' cancello che non si apre mai. Non e' una
+   * previsione, e' un conto - e per questo si puo' dire prima invece che
+   * aspettare che l'utente se ne accorga.
+   */
+  const strozzato =
+    impostazioni.sogliaMicrofono > 0 && impostazioni.volumeMicrofono < impostazioni.sogliaMicrofono
+
   const pannello = useRef<HTMLDivElement>(null)
   const [aperto, setAperto] = useState<
     'microfono' | 'ascolto' | 'camera' | 'condivisioni' | 'audio' | 'registra' | null
@@ -681,9 +694,20 @@ export default function OverlayChiamata({
             aperto={aperto === 'microfono'}
             apri={() => setAperto(aperto === 'microfono' ? null : 'microfono')}
           >
+            {/* Giallo quando e' acceso ma non puo' passare: il volume
+                d'entrata sta sotto la soglia, quindi il cancello non si aprira'
+                mai e gli altri non sentiranno mai niente. Non e' un guasto e
+                non e' una scelta - e' una configurazione che si contraddice, e
+                senza un segno la si scopre dopo dieci minuti di monologo. */}
             <Tasto
-              tono={microfonoAcceso ? 'normale' : 'male'}
-              titolo={microfonoAcceso ? 'Zittisci il microfono' : 'Riaccendi il microfono'}
+              tono={!microfonoAcceso ? 'male' : strozzato ? 'attenzione' : 'normale'}
+              titolo={
+                !microfonoAcceso
+                  ? 'Riaccendi il microfono'
+                  : strozzato
+                    ? 'Il volume del microfono sta sotto la soglia: nessuno ti sente'
+                    : 'Zittisci il microfono'
+              }
               premi={alternaMicrofono}
             >
               {microfonoAcceso ? <Microfono /> : <MicrofonoSpento />}
@@ -946,12 +970,21 @@ function Tasto({
   acceso?: boolean
   /** Presente ma disattivato: si vede che esiste, e il titolo dice perche'. */
   spento?: boolean
-  tono?: 'normale' | 'male'
+  /**
+   * `male` e' rotto o spento, `attenzione` e' acceso ma inutile.
+   *
+   * Sono due cose diverse e vanno distinte: il rosso dice "l'hai spento tu",
+   * il giallo dice "e' acceso e non serve a niente". Sullo stesso colore uno
+   * cerca l'interruttore che ha premuto, e qui non l'ha premuto nessuno.
+   */
+  tono?: 'normale' | 'male' | 'attenzione'
 }): React.JSX.Element {
   const colore = spento
     ? 'bg-fondo-3/50 text-testo-3 hover:text-testo-2'
     : tono === 'male'
       ? 'bg-male/90 text-white hover:bg-male'
+      : tono === 'attenzione'
+        ? 'bg-attenzione/90 text-black hover:bg-attenzione'
       : acceso
         ? 'bg-vivo/20 text-vivo hover:bg-vivo/30'
         : 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'
