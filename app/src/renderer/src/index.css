@@ -567,10 +567,10 @@ textarea {
 /*
  * La riga degli spazi scorre, ma la sua barra di scorrimento non si vede.
  *
- * Quei dieci pixel cadrebbero esattamente dove la linguetta aperta si attacca
- * al contenuto, e la taglierebbero via dal fondo proprio nel punto in cui i
- * raccordi la stanno unendo: la linguetta finirebbe appoggiata sopra a una
- * barretta grigia invece che dentro alla pagina.
+ * Dieci pixel di barretta grigia dentro a una fascia alta sessantaquattro
+ * mangerebbero il posto in cui sta il segno di «sei qui», e lo farebbero solo
+ * per chi ha molti server: la stessa barra si leggerebbe in due modi diversi a
+ * seconda di quanti spazi hai.
  *
  * Si scorre con la rotellina, e non e' un ripiego: su un contenitore che
  * scorre solo in orizzontale, Chromium gira da solo il movimento verticale.
@@ -578,122 +578,6 @@ textarea {
 .barra-spazi::-webkit-scrollbar {
   height: 0;
   width: 0;
-}
-
-/*
- * Le giunzioni di una linguetta, cioe' il pezzo che la fa sembrare una
- * linguetta invece di un rettangolo appoggiato.
- *
- * Il problema e' vecchio quanto le schede dei browser: la riga che divide la
- * barra da cio' che ci sta sotto deve **entrare** nella linguetta, non
- * tagliarla. Un angolo retto fa sembrare la scheda incollata sopra; un angolo
- * concavo la fa sembrare la stessa lamiera piegata.
- *
- * Come e' fatto: due quadratini appoggiati ai fianchi, e dentro a ognuno un
- * gradiente radiale con i bordi netti. Il cerchio ha il centro nell'angolo
- * esterno, e i tre colori dicono le tre cose che ci sono in quel quadratino:
- *
- *   entro i 7 pixel   il fondo della barra, che e' cio' che sta di la';
- *   fra 7 e 8         un pixel del colore del bordo: e' la riga che curva;
- *   oltre gli 8       il fondo della linguetta, che continua sotto.
- *
- * OTTO PIXEL, E PRIMA ERANO DICIOTTO. Il raccordo sporge **fuori** dal fianco
- * della linguetta - deve, e' una curva che va a prendere la riga - e per tutta
- * la sua larghezza ci dipinge il fondo scuro della pagina. Diciotto pixel di
- * quel fondo appoggiati fuori dal fianco sinistro non erano un raccordo, erano
- * una lastra: uno scalino di sfondo staccato dalla linguetta, ed e' la cosa
- * che si vedeva per prima guardando la barra.
- *
- * Sono anche il motivo per cui i server stavano lontani. Un raccordo largo R
- * non deve arrivare sull'icona del vicino, e il vicino ha sei pixel di
- * imbottitura prima della sua: serve almeno R meno sei di stacco fra una
- * linguetta e l'altra. A diciotto voleva dire dodici di stacco e ventiquattro
- * fra le icone; a otto ne bastano due, e le icone scendono a sedici.
- * Stringere i tasti e togliere lo sforo non erano due lavori: erano lo stesso
- * numero guardato da due parti.
- *
- * Il prezzo, detto chiaro: sopra il raggio resta diciotto - viene dall'icona
- * (dodici) piu' l'imbottitura (sei), ed e' quello che fa correre la curva
- * della linguetta parallela a quella dell'icona che contiene - mentre sotto
- * adesso e' otto. Le due curve non sono piu' uguali, e prima lo erano apposta.
- * Ma un raccordo di sotto grande quanto quello di sopra puo' esistere solo con
- * i server lontani: o l'uno o gli altri, e qui e' stata scelta la distanza.
- *
- * Un gradiente e non un SVG perche' e' una forma sola, ripetuta due volte e
- * specchiata, e vive nei colori del tema: un SVG andrebbe ridipinto a mano a
- * ogni cambio di tavolozza, un gradiente legge le variabili come tutto il
- * resto.
- */
-.linguetta-tab::before,
-.linguetta-tab::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  width: 8px;
-  height: 8px;
-  pointer-events: none;
-}
-
-.linguetta-tab::before {
-  left: -8px;
-  background: radial-gradient(
-    circle at 0 0,
-    var(--color-fondo-2) 7px,
-    var(--color-bordo) 7px,
-    var(--color-bordo) 8px,
-    var(--color-fondo) 8px
-  );
-}
-
-/*
- * La prima linguetta non ha il raccordo a sinistra.
- *
- * A sinistra non c'e' niente da raccordare: il suo fianco comincia dove
- * finisce la colonna dei canali, e scendendo diventa la riga che divide quella
- * colonna dalla chiamata. Un raccordo li' curverebbe verso una barra che da
- * quella parte non esiste, e staccherebbe la linguetta dalla riga proprio nel
- * punto in cui le due sono la stessa linea.
- */
-.linguetta-tab-prima::before {
-  display: none;
-}
-
-/*
- * IL FIANCO SINISTRO TORNA, e con lui l'angolo che mancava.
- *
- * Era stato spento - `border-left-color: transparent` - per non disegnare una
- * seconda riga accanto al bordo della colonna. Il difetto che ha lasciato non
- * si vede finche' non lo si cerca, e poi non si smette piu': un bordo con
- * l'angolo arrotondato, Chromium lo divide in diagonale fra il colore di sopra
- * e quello di fianco, quindi meta' della curva in alto a sinistra veniva
- * dipinta di trasparente. Il contorno della linguetta aperta risultava intero
- * a destra e mozzato a sinistra - un segno storto attorno al server scelto,
- * che e' esattamente la cosa che non deve avere un segno di "sei qui".
- *
- * La seconda riga la evita `-ml-px` sulla prima linguetta, non lo spegnimento
- * del bordo: con quel pixel di anticipo il fianco cade **sopra** al bordo
- * della colonna invece che accanto. Misurato con le larghezze vere - il
- * gruppo di sinistra e la colonna sono tutti e due 240 - i due bordi occupano
- * lo stesso rettangolo, da 239 a 240, e lo scarto e' zero: essendo lo stesso
- * rettangolo arrotondano uguale a qualunque scala dello schermo, che era il
- * timore per cui il bordo era stato tolto.
- *
- * `-ml-px` era gia' stato provato e tolto, ed e' giusto sapere perche' allora
- * non funzionava: con il bordo trasparente quel pixel lasciava passare il
- * fondo scuro della linguetta, che si spalmava sulla riga. Adesso lo copre il
- * bordo, che e' opaco e dello stesso colore della riga. Le due cose vanno
- * insieme o non vanno: bordo acceso **e** anticipo di un pixel.
- */
-
-.linguetta-tab::after {
-  right: -8px;
-  background: radial-gradient(
-    circle at 100% 0,
-    var(--color-fondo-2) 7px,
-    var(--color-bordo) 7px,
-    var(--color-bordo) 8px,
-    var(--color-fondo) 8px
-  );
 }
 
 /*

@@ -75,19 +75,22 @@ const RAGGIO_RIPOSO_SOLO = 'rounded-[12px]'
  *
  * ## Il segno di quale e' aperto
  *
- * Non una riga sotto: la **linguetta**. Lo spazio aperto si veste del colore
- * della schermata che apre — lo stesso fondo della chiamata — con gli angoli di
- * sopra smussati e il bordo di sotto attaccato alla barra, che invece e' del
- * colore dei pannelli. E' il gesto delle linguette di un browser, e dice una
- * cosa che una sottolineatura non dice: che la linguetta e la pagina sono lo
- * stesso oggetto, e che questa barra sta *sopra* a cio' che si guarda invece
- * che accanto.
+ * Una barretta chiara sotto all'icona, e nient'altro.
  *
- * Funziona perche' gli spazi cominciano esattamente dove comincia la schermata
- * della chiamata: e' la stessa geometria del separatore di sinistra, guardata
- * dall'altro lato. Il segno di «c'e' da leggere» si e' spostato di conseguenza
- * — un punto sull'angolo dell'icona, come sui messaggi diretti — perche' il
- * posto che aveva prima adesso vuol dire un'altra cosa.
+ * Per qualche giorno e' stata una **linguetta**: lo spazio aperto si vestiva
+ * del colore della schermata che apre, angoli di sopra smussati e fondo
+ * attaccato alla riga, come le schede di un browser. Diceva una cosa che una
+ * sottolineatura non dice — che la linguetta e la pagina sono lo stesso
+ * oggetto — e per dirla chiedeva molto: due raccordi che sporgono fuori dai
+ * fianchi, e quindi una distanza minima fra i server, un fondo che sconfina
+ * sul vicino, un bordo sinistro da spegnere per non sdoppiare una riga e un
+ * angolo che si spegneva con lui. Ogni ritocco ne scontentava un altro.
+ *
+ * Una barretta non ha fianchi. Dice «sei qui» con la stessa chiarezza, lascia
+ * le icone vicine quanto pare a noi, e la riga sotto alla barra torna a essere
+ * un bordo come tutti gli altri. Il segno di «c'e' da leggere» resta dov'e'
+ * finito nel frattempo — un punto sull'angolo dell'icona, come sui messaggi
+ * diretti — perche' sotto adesso c'e' questo.
  */
 export default function BarraSpazi({
   spazi,
@@ -186,21 +189,16 @@ export default function BarraSpazi({
 
   return (
     <nav
-      className={`barra-spazi relative flex h-16 w-full shrink-0 items-center overflow-x-auto overflow-y-hidden bg-fondo-2 ${className}`}
+      className={`barra-spazi relative flex h-16 w-full shrink-0 items-center overflow-x-auto overflow-y-hidden border-b border-bordo bg-fondo-2 ${className}`}
     >
-      {/* La riga che divide la barra da cio' che ci sta sotto.
+      {/* La riga sotto e' tornata a essere il bordo della barra.
 
-          Non e' piu' il `border-b` della barra, ed e' tutta la differenza: un
-          bordo passa **sotto** alle linguette e le taglia via dal contenuto,
-          che e' esattamente cio' che una linguetta non deve fare. Disegnata
-          come un fratello, invece, la linguetta aperta le passa sopra e la
-          interrompe - e ai suoi fianchi i due quadratini di `.linguetta-tab`
-          la riprendono curvando.
-
-          Sta dentro alla barra e non fuori perche' quando gli spazi sono tanti
-          la barra scorre: fuori resterebbe ferma mentre le linguette le
-          scivolano davanti, e il raccordo si staccherebbe dal suo posto. */}
-      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-bordo" />
+          Era stata staccata in un elemento a se' perche' un bordo passa
+          **sotto** alle linguette e le taglierebbe via dal contenuto, mentre
+          una linguetta deve interrompere quella riga per sembrare attaccata
+          alla pagina. Senza linguette non c'e' piu' niente da interrompere: la
+          riga divide la barra da cio' che ci sta sotto e basta, ed e' il
+          mestiere di un bordo. */}
       {/* A sinistra, chi si e' e con chi si parla: il proprio ritratto, gli
           amici, i messaggi diretti. Sono le tre cose che non appartengono a
           nessuno spazio - riguardano la persona, non il posto - e stanno
@@ -292,56 +290,32 @@ export default function BarraSpazi({
       </div>
 
       {/* Fra il gruppo di sinistra e gli spazi non c'e' nessun separatore, ed
-          e' voluto: la prima linguetta comincia esattamente dove finisce la
-          colonna qui sotto, e il suo fianco sinistro **e'** la riga che divide
-          i due pannelli. Un separatore li' in mezzo sarebbe una seconda riga
-          verticale a un pixel dalla prima. */}
+          e' voluto: la riga verticale che divide i due pannelli la disegna gia'
+          la colonna qui sotto, che sale fin sotto alla barra. Una seconda riga
+          qui sarebbe a un pixel dalla prima. */}
 
-      {/* Gli spazi, e sono linguette.
+      {/* Gli spazi, e sono icone con un segno sotto.
 
-          Quello aperto non ha piu' una riga sotto: si veste del colore della
-          schermata che apre, con gli angoli di sopra smussati e il fondo
-          attaccato al bordo della barra. E' il gesto delle linguette di un
-          browser, e dice una cosa che una sottolineatura non dice — che la
-          linguetta e la pagina sono lo stesso oggetto, e che quella barra sta
-          *sopra* a cio' che si sta guardando invece che accanto.
+          Sono state linguette per qualche giorno, e la forma prometteva bene:
+          quella aperta si vestiva del colore della schermata, con gli angoli
+          smussati e il fondo attaccato alla riga, come le schede di un
+          browser. Il prezzo pero' non era il disegno, erano le misure: una
+          linguetta ha due raccordi che sporgono fuori dai suoi fianchi, e
+          quelli decidono quanto lontani devono stare i server, dove finisce il
+          fondo, quale bordo si puo' accendere e quale no. Ogni ritocco ne
+          scontentava un altro.
 
-          Funziona perche' sotto agli spazi comincia esattamente la schermata
-          della chiamata, che e' di quel colore: e' la stessa geometria del
-          separatore qui sopra, guardata dall'altro lato. */}
-      {/* La fila comincia dove finisce la colonna qui sotto, e la prima
-          linguetta si prende un pixel di anticipo per far cadere il proprio
-          fianco *sopra* al bordo della colonna invece che accanto. L'anticipo
-          sta sulla linguetta e non su questo contenitore: cosi' riguarda solo
-          il fianco che deve combaciare, e tutto il resto della fila resta
-          dov'e'.
+          Un segno sotto all'icona non ha niente di tutto questo. Dice
+          esattamente la stessa cosa - «sei qui» - e non ha fianchi, quindi le
+          icone possono stare vicine quanto pare a noi e la riga sotto resta
+          una riga.
 
-          C'e' stato un momento in cui l'anticipo era qui e faceva danno, e
-          vale la pena ricordare perche': allora il bordo sinistro della prima
-          linguetta era trasparente, quindi quel pixel non lo copriva nessuno e
-          ci passava il fondo scuro, spalmandosi sulla riga. Adesso il bordo
-          c'e' ed e' opaco, dello stesso colore della riga. Le due cose vanno
-          insieme o non vanno. */}
-      {/* Due pixel fra una linguetta e l'altra, e non e' una misura di gusto:
-          e' quella che serve al raccordo per starci.
-
-          Il raccordo della linguetta aperta sporge **fuori** dal suo fianco -
-          deve, e' una curva che va a prendere la riga - quindi mangia lo
-          spazio del vicino, e per tutta la sua larghezza ci dipinge il fondo
-          scuro della pagina. La regola e' sempre la stessa: il raccordo non
-          deve arrivare sull'icona accanto, il vicino ha sei pixel di
-          imbottitura prima della sua, quindi lo stacco vale il raccordo meno
-          sei.
-
-          Cambiato il raccordo, cambia lo stacco. Era largo diciotto e serviva
-          dodici di stacco, cioe' ventiquattro fra un'icona e l'altra: i server
-          stavano lontani per far posto a una curva, e quella curva era anche
-          la lastra di sfondo che si vedeva sporgere dal fianco sinistro della
-          linguetta. A otto ne bastano due, e le icone tornano a sedici. Due
-          piu' i sei del vicino fanno esattamente otto: il raccordo finisce
-          dove comincia l'icona accanto, e non un pixel oltre. */}
-      <div className="barra-spazi flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto pr-2">
-        {spazi.map((spazio, indice) => {
+          La fila prende lo stesso stacco del gruppo di sinistra, otto pixel:
+          senza raccordi da far entrare non c'e' piu' nessuna misura da
+          rispettare, e l'unica che resta ragionevole e' quella che gia' usa il
+          resto della barra. */}
+      <div className="barra-spazi flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto pr-2">
+        {spazi.map((spazio) => {
           const daLeggere = spazio.canali.reduce((somma, c) => somma + c.nonLetti, 0)
           const attivo = spazio.id === aperto
           // Il vocale di questa barra e' quello in cui si sta parlando adesso,
@@ -360,78 +334,25 @@ export default function BarraSpazi({
               // Niente `title`: il cartellino dice gia' tutto, e i due insieme
               // farebbero comparire due riquadri sovrapposti dopo un secondo.
               aria-label={spazio.nome}
-              /* `pb-2` e non solo `mt-2`: lo stacco sopra lo si vede - e' il
-                 gradino che fa la linguetta - ma senza uno stacco uguale sotto
-                 l'icona si troverebbe quattro pixel piu' in basso di quelle
-                 che stanno fuori dalle linguette, e in una riga di icone
-                 tutte uguali quattro pixel sono la differenza fra allineate e
-                 storte.
-
-                 Il bordo c'e' anche da spenta, trasparente: senza, la
-                 linguetta aperta sarebbe due pixel piu' larga delle altre e
-                 tutte quelle a destra scatterebbero di lato a ogni cambio di
-                 spazio. */
-              /* Sei pixel attorno all'icona, sopra e ai lati.
-
-                 Le tre misure non sono libere: l'icona deve restare centrata a
-                 32 pixel, come tutte le altre della riga. Con la linguetta che
-                 comincia a 6 e finisce in fondo, l'imbottitura di sotto deve
-                 valere 6 perche' il centro del contenuto ricada li' - e' la
-                 stessa somma vista da dentro. Cambiarne una senza rifare il
-                 conto sposta le icone degli spazi e le lascia storte rispetto
-                 al piu' e al ritratto. */
-              /* Diciotto pixel di raggio in cima, e non e' un numero scelto a
-                 occhio: e' il raggio dell'icona - dodici - piu' i sei di
-                 imbottitura che la separano dal bordo. E' la regola che fa
-                 correre due curve parallele invece di farle stringere o
-                 allargare una rispetto all'altra, la stessa scritta accanto ai
-                 tasti della barra della chiamata. A sei sembravano piu' strette
-                 dell'icona che contengono, ed e' esattamente quello che erano. */
-              /* Il pixel di anticipo della prima linguetta, e sta qui e non
-                 sotto ad `attivo` apposta.
-
-                 Serve a far cadere il suo fianco sinistro **sopra** al bordo
-                 della colonna invece che accanto: senza, sarebbero due righe
-                 da un pixel affiancate, cioe' una riga spessa il doppio
-                 proprio nel punto in cui deve sembrarne una sola. Con
-                 l'anticipo i due bordi occupano lo stesso rettangolo - da 239
-                 a 240, misurato - e arrotondano uguale a ogni scala dello
-                 schermo.
-
-                 Vale anche da spenta, e non e' una svista: se lo prendesse
-                 solo la linguetta aperta, tutta la fila scivolerebbe di un
-                 pixel a ogni cambio di spazio. Da spenta il bordo e'
-                 trasparente e non si vede niente, ma la fila sta ferma. */
-              className={`group relative mt-1.5 flex h-[calc(100%-0.375rem)] shrink-0 items-center justify-center rounded-t-[18px] border border-b-0 px-1.5 pb-1.5 transition-colors ${
-                indice === 0 ? '-ml-px ' : ''
-              }${
-                attivo
-                  ? `linguetta-tab border-bordo bg-fondo ${
-                      // La prima non ha il raccordo a sinistra: li' non c'e'
-                      // niente da raccordare. Il suo fianco scende dritto e
-                      // diventa la riga che divide la colonna dalla chiamata,
-                      // che e' esattamente sotto di lui.
-                      indice === 0 ? 'linguetta-tab-prima' : ''
-                    }`
-                  : 'border-transparent'
-              }`}
+              /* Quaranta per quaranta, centrata, come ogni altra icona
+                 della barra. Le linguette avevano tre imbottiture legate fra
+                 loro da una somma - sei sopra, sei ai lati, sei sotto perche'
+                 il centro dell'icona ricadesse dove doveva - e bastava
+                 toccarne una per far scendere le icone degli spazi rispetto al
+                 ritratto e al piu'. Adesso non c'e' nessuna somma: il pulsante
+                 e' grande quanto l'icona che contiene, e sta in mezzo perche'
+                 la fila e' `items-center`. */
+              className="group relative flex h-10 w-10 shrink-0 items-center justify-center"
             >
-              {/* Sotto al cursore si accende l'icona, non la linguetta.
+              {/* Il passaggio del cursore lo dice un anello attorno
+                  all'icona, e resta un segno diverso da quello di «sei qui».
 
-                  Prima si schiariva il fondo di tutta la linguetta, e il
-                  risultato era una forma quasi identica a quella dello spazio
-                  aperto: passando sopra a un altro server sembrava di averlo
-                  gia' aperto, e con due forme uguali affiancate non si capiva
-                  piu' quale fosse quella vera. Peggio ancora accanto alla
-                  linguetta aperta, il cui raccordo passa sopra al vicino e su
-                  quel fondo lasciava uno scalino.
-
-                  La linguetta e' il segno di «sei qui» e non deve dirlo
-                  nessun'altra cosa. Il passaggio del cursore lo dice l'anello
-                  attorno all'icona, che e' un segno piu' piccolo e non si
-                  confonde con niente. */}
+                  Due segni che dicono cose diverse non devono somigliarsi:
+                  l'anello sta *attorno* all'icona, la barretta sta *sotto*, e
+                  nessuno dei due si puo' scambiare per l'altro nemmeno con la
+                  coda dell'occhio. */}
               <span
-                className={`relative z-10 flex h-10 w-10 items-center justify-center text-base font-semibold transition-all ${
+                className={`relative flex h-10 w-10 items-center justify-center text-base font-semibold transition-all ${
                   attivo ? RAGGIO_SCELTO : `${RAGGIO_RIPOSO} ring-0 ring-testo/20 group-hover:ring-4`
                 }`}
                 style={{
@@ -443,21 +364,14 @@ export default function BarraSpazi({
               >
                 {spazio.icona || inizialiDi(spazio.nome)}
 
-                {/* L'anello verde di chi sta parlando in quello spazio, dentro
-                    all'icona e non centrato sul pulsante.
+                {/* L'anello verde di chi sta parlando in quello spazio, appeso
+                    all'icona e non al pulsante.
 
-                    Il pulsante ha l'imbottitura in basso che tiene le icone in
-                    fila con quelle fuori dalle linguette, quindi il suo centro
-                    non e' il centro dell'icona: l'anello, appeso al pulsante,
-                    finiva quattro pixel piu' in basso - alto uguale e largo
-                    uguale, ma sfalsato. Appeso all'icona non puo' piu' non
-                    combaciare.
-
-                    Il raggio e' lo stesso dell'icona, dalle stesse due
-                    costanti: l'icona cambia forma da sola - smussata a riposo,
-                    quasi quadra da aperta - e un anello che non la seguiva
-                    restava squadrato intorno a un quadrato con gli angoli
-                    tondi. */}
+                    Adesso i due coincidono - il pulsante e' grande quanto
+                    l'icona - ma resta appeso all'icona lo stesso: e' quello il
+                    riquadro di cui deve seguire raggio e misura, e se un
+                    domani il pulsante tornasse a essere piu' grande l'anello
+                    non si sfalserebbe di nuovo. */}
                 {vocale && (
                   <span
                     className={`pointer-events-none absolute inset-0 border-2 border-ok transition-all ${
@@ -467,13 +381,46 @@ export default function BarraSpazi({
                 )}
               </span>
 
-              {/* Da leggere: un punto sull'angolo, come i messaggi diretti.
-                  Era una barretta sotto all'icona, ed era lo stesso segno con
-                  cui si diceva «sei qui»: adesso quel posto e' della
-                  linguetta, e due significati sullo stesso segno non si
-                  distinguono piu'. */}
+              {/* IL SEGNO DI «SEI QUI»: una barretta sotto all'icona.
+
+                  Il colore e' `bg-testo` e non un bianco scritto a mano. Su
+                  questo tema sono quasi la stessa cosa - il testo e' #e6e9f0 -
+                  ma i dodici colori si possono cambiare, e con una tavolozza
+                  chiara un bianco fisso diventerebbe un segno invisibile su un
+                  fondo bianco. `testo` e' per definizione il colore che si
+                  legge sopra al fondo, qualunque fondo sia.
+
+                  C'e' sempre, e cambia larghezza invece di comparire: da
+                  spento e' largo zero e trasparente, da acceso venti pixel.
+                  Cosi' il passaggio da uno spazio all'altro lo fa la
+                  `transition-all` che il tema gia' impone a tutto - il segno
+                  si apre dal centro invece di lampeggiare - e non serve
+                  montare e smontare un elemento a ogni clic.
+
+                  Venti pixel, cioe' mezza icona: abbastanza da vedersi con la
+                  coda dell'occhio, abbastanza poco da restare un segno sotto
+                  all'icona e non una seconda icona.
+
+                  I sette pixel di distacco vengono da un conto, non dal gusto.
+                  L'icona finisce a 51.7 e la riga sta a 63: in mezzo restano
+                  11.3 pixel, e una barretta alta 3 ci sta al centro solo se il
+                  suo fondo cade a 58.7 - quattro pixel sopra la riga e quattro
+                  sotto l'icona. A otto pendeva verso la riga, e un segno che
+                  tocca il bordo sembra appartenere al bordo invece che
+                  all'icona che deve marcare. */}
+              <span
+                className={`pointer-events-none absolute -bottom-[7px] left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-testo transition-all ${
+                  attivo ? 'w-5 opacity-100' : 'w-0 opacity-0'
+                }`}
+              />
+
+              {/* Da leggere: un punto sull'angolo dell'icona, come i messaggi
+                  diretti. Sta sull'angolo e non sotto perche' sotto adesso c'e'
+                  il segno di «sei qui», e due significati nello stesso posto
+                  non si distinguono. Non compare sullo spazio aperto: quello
+                  lo stai guardando, non ha niente da segnalare. */}
               {daLeggere > 0 && !attivo && (
-                <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-testo ring-2 ring-fondo-2" />
+                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-testo ring-2 ring-fondo-2" />
               )}
 
               {/* L'anello verde intorno all'icona del server in cui si sta
