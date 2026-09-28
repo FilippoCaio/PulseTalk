@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Api, RigaRegistrazione } from '../../lib/api'
 import type { Spazio } from '@shared/tipi'
-import { Avviso, Sezione } from '../../ui'
+import { Avviso, Etichetta, Sezione } from '../../ui'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * Chi ha registrato qui dentro, e in che condizioni.
@@ -28,6 +29,7 @@ export default function Registrazioni({
   api: Api
   spazio: Spazio
 }): React.JSX.Element {
+  const { t } = usaT()
   const [righe, setRighe] = useState<RigaRegistrazione[] | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
 
@@ -44,14 +46,14 @@ export default function Registrazioni({
 
   return (
     <Sezione
-      titolo="Registrazioni"
-      sotto="Chi ha registrato una chiamata in questo spazio, e in che condizioni ha cominciato."
+      titolo={t('Recordings')}
+      sotto={t('Who recorded a call in this space, and under what conditions it started.')}
     >
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       {righe && righe.length === 0 && (
         <p className="text-sm text-testo-3">
-          Qui dentro non ha ancora registrato nessuno.
+          {t('Nobody has recorded in here yet.')}
         </p>
       )}
 
@@ -59,14 +61,14 @@ export default function Registrazioni({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[38rem] border-collapse text-sm">
             <thead>
-              <tr className="text-left text-[11px] tracking-wide text-testo-3 uppercase">
-                <th className="py-2 pr-3 font-medium">Quando</th>
-                <th className="py-2 pr-3 font-medium">Chi</th>
-                <th className="py-2 pr-3 font-medium">Dove</th>
-                <th className="py-2 pr-3 font-medium">Cosa</th>
-                <th className="py-2 pr-3 font-medium">Quanto</th>
-                <th className="py-2 pl-3 text-right font-medium">Consenso</th>
-              </tr>
+              <Etichetta come="tr" className="text-left">
+                <th className="py-2 pr-3 font-medium">{t('When')}</th>
+                <th className="py-2 pr-3 font-medium">{t('Who')}</th>
+                <th className="py-2 pr-3 font-medium">{t('Where')}</th>
+                <th className="py-2 pr-3 font-medium">{t('What')}</th>
+                <th className="py-2 pr-3 font-medium">{t('How long')}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t('Consent')}</th>
+              </Etichetta>
             </thead>
             <tbody>
               {righe.map((r) => (
@@ -75,10 +77,10 @@ export default function Registrazioni({
                   <td className="truncate py-2 pr-3">{r.nome}</td>
                   <td className="truncate py-2 pr-3 text-testo-2">{r.canaleNome ?? '—'}</td>
                   <td className="py-2 pr-3 text-testo-2">
-                    {r.cosa === 'chiamata' ? 'La chiamata' : 'Una condivisione'}
+                    {r.cosa === 'chiamata' ? t('The call') : t('A share')}
                   </td>
                   <td className="numeri py-2 pr-3 text-testo-2">
-                    {r.chiusa ? durata(r.chiusa - r.avviata) : 'in corso'}
+                    {r.chiusa ? durata(r.chiusa - r.avviata) : t('in progress')}
                   </td>
                   {/* Il colore dice la sola cosa che conta a colpo d'occhio:
                       erano tutti d'accordo, o no. */}
@@ -88,11 +90,11 @@ export default function Registrazioni({
                     }`}
                     title={
                       r.consensi >= r.presenti
-                        ? 'Tutti i presenti avevano acconsentito'
-                        : 'Qualcuno in stanza non aveva acconsentito: la sua voce non e\' nel file, la sua immagine si\' se la registrazione era della chiamata intera'
+                        ? t('Everyone present had agreed')
+                        : t('Someone in the room had not agreed: their voice is not in the file, their picture is if the recording was of the whole call')
                     }
                   >
-                    {r.consensi} su {r.presenti}
+                    {t('{si} of {tutti}', { si: r.consensi, tutti: r.presenti })}
                   </td>
                 </tr>
               ))}
@@ -102,10 +104,8 @@ export default function Registrazioni({
       )}
 
       <p className="text-xs leading-relaxed text-testo-3">
-        La riga la scrive PulseTalk quando qualcuno preme «registra», e con lei parte un tono che
-        sentono tutti in stanza. Chi usa un programma modificato, o apre un registratore di
-        schermo di fianco, non lascia nessuna riga: questo elenco dice cosa e&rsquo; successo
-        passando dalla strada normale, che e&rsquo; l&rsquo;unica che si possa pretendere.
+        {t('PulseTalk writes the row when somebody presses «record», and a tone everyone in the room hears goes out with it. Anyone using a modified program, or opening a screen recorder alongside, leaves no row: this list says what happened along the normal road, which is the only one that can be demanded.'
+        )}
       </p>
     </Sezione>
   )

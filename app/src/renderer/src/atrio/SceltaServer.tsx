@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Impostazioni } from '@shared/tipi'
 import { nomeDaIndirizzo, normalizzaIndirizzo } from '@shared/collegamenti'
 import { provaServer } from '../lib/api'
-import { Avviso, Bottone, Campo, classiInput } from '../ui'
+import { Avviso, Bottone, Campo, Etichetta, classiInput } from '../ui'
 import { Chevron } from '../icone'
 import { usaT } from '../lib/usaLingua'
 import ScegliLingua from './ScegliLingua'
@@ -80,20 +80,19 @@ export default function SceltaServer({
         <div className="mb-8">
           <h1 className="text-2xl font-semibold tracking-tight">PulseTalk</h1>
           <p className="mt-1.5 text-sm leading-relaxed text-testo-2">
-            {t('A quale server ti colleghi?')}
+            {t('Which server are you connecting to?')}
           </p>
         </div>
 
         <div className="space-y-4 rounded-xl border border-bordo bg-fondo-2 p-5">
           <p className="text-sm leading-relaxed text-testo-2">
-            {t(
-              'PulseTalk non e’ un servizio: e’ un programma che gira su una macchina di qualcuno. L’indirizzo te lo da’ chi l’ha acceso, insieme al codice di invito.'
+            {t('PulseTalk is not a service: it is a program running on someone’s machine. Whoever set it up gives you the address, along with the invite code.'
             )}
           </p>
 
           <Campo
-            etichetta={t('Indirizzo del server')}
-            aiuto={t('Per esempio talk.casa.it, oppure http://192.168.1.10:8080 in rete locale.')}
+            etichetta={t('Server address')}
+            aiuto={t('For example talk.home.net, or http://192.168.1.10:8080 on a local network.')}
           >
             <input
               className={classiInput}
@@ -110,7 +109,7 @@ export default function SceltaServer({
             />
           </Campo>
 
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           <Bottone
             tono="vivo"
@@ -118,7 +117,7 @@ export default function SceltaServer({
             disabled={inCorso || !indirizzo.trim()}
             onClick={() => void vai(indirizzo)}
           >
-            {inCorso ? t('Guardo se c’e’…') : t('Continua')}
+            {inCorso ? t('Checking…') : t('Continue')}
           </Bottone>
         </div>
 
@@ -126,9 +125,9 @@ export default function SceltaServer({
             tocco invece di riscrivere un indirizzo che l'applicazione sa. */}
         {conosciuti.length > 0 && (
           <div className="mt-6">
-            <p className="mb-2 text-[11px] tracking-wide text-testo-3 uppercase">
-              {t('Gia’ collegati')}
-            </p>
+            <Etichetta come="p" className="mb-2">
+              {t('Already connected')}
+            </Etichetta>
             <div className="space-y-1.5">
               {conosciuti.map((s) => (
                 <button
@@ -154,8 +153,7 @@ export default function SceltaServer({
         )}
 
         <p className="mt-6 text-center text-xs leading-relaxed text-testo-3">
-          {t(
-            'Non ce l’hai? Non c’e’ un elenco pubblico da cui sceglierne uno: chiedi l’indirizzo a chi ti ha invitato.'
+          {t('Don’t have one? There is no public directory to pick from: ask whoever invited you for the address.'
           )}
         </p>
       </div>

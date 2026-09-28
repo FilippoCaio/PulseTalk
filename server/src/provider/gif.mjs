@@ -1,4 +1,5 @@
 // provider/gif.mjs - contratti e provider ufficiali per le GIF.
+import { frase, riempi } from '../frasi.mjs';
 
 export function creaTenor(config) {
   const apiKey = config.tenor?.apiKey ?? '';
@@ -10,7 +11,7 @@ export function creaTenor(config) {
     disponibile: !!apiKey,
 
     async cerca(query, { limite = 24, segnale } = {}) {
-      if (!apiKey) throw Object.assign(new Error('La ricerca GIF non e\' configurata su questa istanza'), { statusCode: 501 });
+      if (!apiKey) throw Object.assign(new Error(frase('GIF search is not configured on this instance')), { statusCode: 501 });
       const q = String(query ?? '').trim().slice(0, 120);
       if (!q) return [];
 
@@ -28,7 +29,7 @@ export function creaTenor(config) {
 
       const timeout = AbortSignal.timeout(7000);
       const risposta = await fetch(url, { signal: segnale ? AbortSignal.any([segnale, timeout]) : timeout });
-      if (!risposta.ok) throw Object.assign(new Error(`Tenor non risponde (${risposta.status})`), { statusCode: 502 });
+      if (!risposta.ok) throw Object.assign(new Error(riempi('Tenor does not respond ({stato})', { stato: risposta.status })), { statusCode: 502 });
       const corpo = await risposta.json();
       return (Array.isArray(corpo.results) ? corpo.results : []).flatMap((voce) => {
         const gif = voce?.media_formats?.gif;
@@ -72,7 +73,7 @@ export function creaGiphy(config) {
     disponibile: !!apiKey,
 
     async cerca(query, { limite = 24, segnale } = {}) {
-      if (!apiKey) throw Object.assign(new Error('La ricerca GIF non e\' configurata su questa istanza'), { statusCode: 501 });
+      if (!apiKey) throw Object.assign(new Error(frase('GIF search is not configured on this instance')), { statusCode: 501 });
       const q = String(query ?? '').trim().slice(0, 120);
       if (!q) return [];
 
@@ -90,8 +91,8 @@ export function creaGiphy(config) {
 
       const timeout = AbortSignal.timeout(7000);
       const risposta = await fetch(url, { signal: segnale ? AbortSignal.any([segnale, timeout]) : timeout });
-      if (risposta.status === 429) throw Object.assign(new Error('limite di ricerche GIF esaurito'), { statusCode: 429 });
-      if (!risposta.ok) throw Object.assign(new Error(`GIPHY non risponde (${risposta.status})`), { statusCode: 502 });
+      if (risposta.status === 429) throw Object.assign(new Error(frase('GIF search limit used up')), { statusCode: 429 });
+      if (!risposta.ok) throw Object.assign(new Error(riempi('GIPHY does not respond ({stato})', { stato: risposta.status })), { statusCode: 502 });
       const corpo = await risposta.json();
 
       return (Array.isArray(corpo.data) ? corpo.data : []).flatMap((voce) => {
@@ -130,11 +131,11 @@ export function creaGif(config) {
 
   return {
     id: 'nessuno',
-    etichetta: 'nessun provider',
+    etichetta: frase('no provider'),
     disponibile: false,
     async cerca() {
       throw Object.assign(
-        new Error('La ricerca GIF non e\' configurata: serve TALK_GIPHY_API_KEY oppure TALK_TENOR_API_KEY'),
+        new Error(frase('GIF search is not configured: TALK_GIPHY_API_KEY or TALK_TENOR_API_KEY is needed')),
         { statusCode: 501 },
       );
     },

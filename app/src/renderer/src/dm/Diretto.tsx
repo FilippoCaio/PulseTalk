@@ -2,11 +2,10 @@ import { useMemo } from 'react'
 import type { Canale, Chiamata, Conversazione, Utente } from '@shared/tipi'
 import type { Api } from '../lib/api'
 import type { usaChat } from '../lib/usaChat'
-import { coloreDi, inizialiDi } from '../lib/avatar'
-import { PallinoStato } from '../PopupProfilo'
 import Chat from '../chat/Chat'
 import { BottoneIcona } from '../ui'
 import { Telefono, TelefonoGiu } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Una conversazione a due.
@@ -45,6 +44,7 @@ export default function Diretto({
   riaggancia: () => void
   mostraAnteprimeLink?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   // Un canale finto per la chat: quello vero e' un canale privato dentro allo
   // spazio di sistema, e i suoi campi — categoria, argomento, presenti — non
   // vogliono dire niente qui. Cio' che serve alla chat e' l'id.
@@ -83,44 +83,29 @@ export default function Diretto({
       chat={chat}
       io={io}
       profili={profili}
-      nomeVisibile={`la conversazione con ${conversazione.con.nome}`}
+      nomeVisibile={t('the conversation with {nome}', { nome: conversazione.con.nome })}
+      // In una conversazione a due non c'e' nessuno che curi niente per conto
+      // di altri: nessun ruolo, nessun permesso da chiedere. Fissano tutt'e
+      // due, come sul server.
+      puoFissare
       accantoAllaLinguetta
       mostraAnteprimeLink={mostraAnteprimeLink}
       intestazione={
-        <header className="flex items-center gap-3 border-b border-bordo px-5 py-2.5 md:pl-10">
-          <span className="relative shrink-0">
-            {conversazione.con.avatar ? (
-              <img
-                src={conversazione.con.avatar}
-                alt=""
-                className="h-8 w-8 rounded-full object-cover"
-              />
-            ) : (
-              <span
-                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold text-black/75"
-                style={{ background: coloreDi(`u${conversazione.con.id}`) }}
-              >
-                {inizialiDi(conversazione.con.nome)}
-              </span>
-            )}
-            <PallinoStato
-              stato={conversazione.con.stato ?? 'offline'}
-              className="h-3 w-3"
-              fondo="var(--color-fondo)"
-            />
-          </span>
+        /* Solo il pulsante per chiamare, appoggiato a destra.
 
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate font-medium">{conversazione.con.nome}</h1>
-            {conversazione.con.utente && (
-              <p className="truncate text-xs text-testo-3">@{conversazione.con.utente}</p>
-            )}
-          </div>
+           Qui c'erano avatar, nome e nome utente, e sotto una riga divisoria.
+           Dicevano una terza volta cio' che si legge gia' nella colonna a
+           sinistra — la conversazione selezionata, con quella faccia e quel
+           nome — e si prendevano una striscia in cima ai messaggi, che sono
+           l'unica cosa di questa schermata che non sta scritta altrove.
 
+           Il bordo se n'e' andato con loro: senza due cose da separare, una
+           linea divisoria separa il vuoto dal contenuto. */
+        <header className="flex items-center justify-end px-5 pt-2 pb-0">
           {inCorso ? (
             <BottoneIcona
               tono="male"
-              title={chiamata?.stato === 'squilla' ? 'Annulla la chiamata' : 'Riaggancia'}
+              title={chiamata?.stato === 'squilla' ? t('Cancel the call') : t('Hang up again')}
               onClick={riaggancia}
             >
               <TelefonoGiu className="h-4 w-4" />
@@ -128,7 +113,7 @@ export default function Diretto({
           ) : (
             <BottoneIcona
               tono="fantasma"
-              title={`Chiama ${conversazione.con.nome}`}
+              title={t('Call {nome}', { nome: conversazione.con.nome })}
               disabled={chiamando}
               onClick={telefona}
             >

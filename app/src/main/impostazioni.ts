@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { IMPOSTAZIONI_INIZIALI, type Impostazioni } from '@shared/tipi'
+import { frase } from '@shared/lingue'
 import {
   collegaNellElenco,
   nomeDaIndirizzo,
@@ -75,9 +76,9 @@ function scriviGettoni(): { ok: boolean; errore?: string } {
   if (!safeStorage.isEncryptionAvailable()) {
     return {
       ok: false,
-      errore:
-        'Windows non offre la cifratura in questo momento, e un token che apre le tue stanze in chiaro non lo scrivo. ' +
-        'Riprova dopo aver rifatto l\'accesso: per questa sessione l\'app funziona lo stesso, ma alla prossima apertura ti richiedera\' il codice.'
+      errore: frase(
+        'Windows does not offer encryption right now, and I will not write down in plain text a token that opens your rooms. Try again after signing in again: for this session the app works anyway, but next time it opens it will ask you for the code.'
+      )
     }
   }
   assicuraCartella(percorsoGettoni)
@@ -244,7 +245,7 @@ export function collegaServer(dati: {
 }): { impostazioni: Impostazioni; errore?: string } {
   const indirizzo = normalizzaIndirizzo(dati.indirizzo)
   if (!indirizzo) {
-    return { impostazioni: leggiImpostazioni(), errore: 'Serve l\'indirizzo del server.' }
+    return { impostazioni: leggiImpostazioni(), errore: frase('The server address is needed.') }
   }
 
   let errore: string | undefined
@@ -312,10 +313,10 @@ export function scollegaServer(indirizzo: string): Impostazioni {
 
 export function scriviToken(token: string): { ok: boolean; errore?: string } {
   const pulito = token.trim()
-  if (!pulito) return { ok: false, errore: 'Il token e\' vuoto.' }
+  if (!pulito) return { ok: false, errore: frase('The token is empty.') }
 
   const attivo = leggiImpostazioni().serverAttivo
-  if (!attivo) return { ok: false, errore: 'Non c\'e\' nessun server a cui legare questo accesso.' }
+  if (!attivo) return { ok: false, errore: frase('There is no server to tie this login to.') }
 
   leggiGettoni()[attivo] = pulito
   const esito = scriviGettoni()

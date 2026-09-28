@@ -39,6 +39,38 @@ rtc:
   # accorgono, ricevono i candidati nuovi al prossimo ingresso.
   use_external_ip: true
 
+  # ATTENZIONE numero due, e su una linea di casa e' quella che morde davvero:
+  # quell'indirizzo la SFU lo scopre UNA VOLTA SOLA, all'avvio.
+  #
+  # Se l'operatore cambia l'IP della linea — cosa che su un abbonamento
+  # domestico succede da sola, senza preavviso — il DDNS aggiorna i due record
+  # DNS e la segnalazione continua a funzionare, mentre la SFU continua ad
+  # annunciare nei candidati ICE l'indirizzo di prima, che ormai e' di
+  # qualcun altro. Chi sta fuori casa entra in chiamata, vede tutti, e non
+  # sente niente. Nessun errore da nessuna parte.
+  #
+  # Il rimedio e' riavviare il solo container livekit, e perche' non tocchi a
+  # un essere umano accorgersene c'e' `guardia-ip.sh` qui accanto: confronta
+  # l'IP pubblico di adesso con quello annunciato all'ultimo avvio e riavvia
+  # quando divergono. Va messo in un cron ogni cinque minuti.
+
+  # Le interfacce da cui la SFU si lega, e quindi i candidati che annuncia.
+  #
+  # Vuote di serie: su una macchina con una sola scheda di rete non servono, e
+  # un nome di interfaccia inventato qui impedirebbe l'avvio a chiunque.
+  #
+  # Servono su un NAS, dove di interfacce ce ne sono a decine: ogni bridge di
+  # Docker (`br-*`, `docker0`) e' un indirizzo in piu' da cui legarsi, e ognuno
+  # diventa un candidato che i client di fuori provano uno per uno prima di
+  # buttarlo via. Non rompono la chiamata, la fanno partire piu' tardi — e con
+  # gli IPv6 privati (`fdd0::/8`) il ritardo e' quello di un timeout intero.
+  #
+  # `ip -o addr show` elenca i nomi veri. Qui va quello della scheda che porta
+  # in rete locale, e basta quello:
+  #
+  # interfaces:
+  #   includes: [enp130s0]
+
   # Da accendere solo per provare tutto sulla stessa macchina: senza, un client
   # che gira sull'host non riesce a collegarsi alla SFU che gira sull'host.
   # enable_loopback_candidate: true

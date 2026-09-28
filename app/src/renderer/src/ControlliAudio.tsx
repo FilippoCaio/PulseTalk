@@ -3,6 +3,8 @@ import type { Impostazioni } from '@shared/tipi'
 import { Ingranaggio } from './icone'
 import { livelloMicrofono } from './lib/pubblica'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
+import { usaT } from './lib/usaLingua'
+import { Etichetta, Numero, Tendina } from './ui'
 
 const CLASSI_SELECT =
   'w-full rounded-lg border border-bordo bg-fondo px-2 py-1.5 text-xs text-testo focus:border-vivo focus:outline-none'
@@ -35,6 +37,7 @@ export default function ControlliAudio({
    */
   lato?: 'entrata' | 'uscita' | 'tutto'
 }): React.JSX.Element {
+  const { t } = usaT()
   const { tutti } = usaDispositivi()
   const [livello, setLivello] = useState(0)
 
@@ -68,19 +71,19 @@ export default function ControlliAudio({
     <>
       {conEntrata && (
       <div>
-        <Etichetta>Microfono</Etichetta>
-        <select
+        <Etichetta className="mb-1 block">{t('Microphone')}</Etichetta>
+        <Tendina
           className={CLASSI_SELECT}
-          value={impostazioni.microfonoId ?? ''}
-          onChange={(e) => salva(scegli('microfono', tutti, e.target.value))}
+          valore={impostazioni.microfonoId ?? ''}
+          cambia={(v) => salva(scegli('microfono', tutti, v))}
         >
-          <option value="">Predefinito di Windows</option>
+          <option value="">{t('Windows default')}</option>
           {vociTendina('microfono', tutti, impostazioni).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
             </option>
           ))}
-        </select>
+        </Tendina>
 
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fondo-3">
           <div
@@ -93,19 +96,19 @@ export default function ControlliAudio({
 
       {conUscita && (
       <div>
-        <Etichetta>Altoparlante</Etichetta>
-        <select
+        <Etichetta className="mb-1 block">{t('Speaker')}</Etichetta>
+        <Tendina
           className={CLASSI_SELECT}
-          value={impostazioni.altoparlanteId ?? ''}
-          onChange={(e) => salva(scegli('altoparlante', tutti, e.target.value))}
+          valore={impostazioni.altoparlanteId ?? ''}
+          cambia={(v) => salva(scegli('altoparlante', tutti, v))}
         >
-          <option value="">Predefinito di Windows</option>
+          <option value="">{t('Windows default')}</option>
           {vociTendina('altoparlante', tutti, impostazioni).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
             </option>
           ))}
-        </select>
+        </Tendina>
       </div>
       )}
 
@@ -132,15 +135,9 @@ export default function ControlliAudio({
         className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-xs text-testo-2 hover:bg-fondo-3 hover:text-testo"
       >
         <Ingranaggio className="h-3.5 w-3.5" />
-        Tutte le impostazioni audio
+        {t('All audio settings')}
       </button>
     </>
-  )
-}
-
-function Etichetta({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <span className="mb-1 block text-[11px] tracking-wide text-testo-3 uppercase">{children}</span>
   )
 }
 
@@ -158,8 +155,8 @@ function Cursore({
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between">
-        <Etichetta>{nome}</Etichetta>
-        <span className="numeri text-[11px] text-testo-3">{Math.round(valore * 100)}%</span>
+        <Etichetta className="mb-1 block">{nome}</Etichetta>
+        <Numero>{Math.round(valore * 100)}%</Numero>
       </div>
       <input
         type="range"

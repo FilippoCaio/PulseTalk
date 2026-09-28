@@ -13,6 +13,7 @@ import {
 } from '../permessi.mjs';
 import { creaGettone } from '../sfu.mjs';
 import { poteriDiModerazione, puoEspellereDallaVoce } from '../permessi/moderazione.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 /** Quale permesso serve per creare/modificare/eliminare un canale di questo tipo. */
 const PERMESSO_CANALE = {
@@ -29,7 +30,7 @@ function scadenzaDaDurata(durataMinuti) {
   if (durataMinuti === null || durataMinuti === 0) return { scade: null };
   const minuti = Number(durataMinuti);
   if (!Number.isFinite(minuti) || minuti <= 0 || minuti > DURATA_MASSIMA_MINUTI) {
-    return { errore: 'la durata deve essere maggiore di zero e non superare 48 ore' };
+    return { errore: frase('the duration must be more than zero and no more than 48 hours') };
   }
   return { scade: Math.floor(Date.now() / 1000 + minuti * 60) };
 }
@@ -68,7 +69,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
           const permessi = db.permessiIn(richiesta.utente, { spazio });
           const ruoloMio = permessi.has('manageServer') ? 'admin' : 'membro';
           const canali = db.canaliVisibili(spazio.id, richiesta.utente, ruoloMio);
-          const nonLetti = new Map(db.nonLetti(richiesta.utente.id, spazio.id).map((r) => [r.canale, r.quanti]));
+          const letture = new Map(db.nonLetti(richiesta.utente.id, spazio.id).map((r) => [r.canale, r]));
 
           return {
             id: spazio.id,
@@ -102,7 +103,10 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
                 // Solo quelli che cambiano da canale a canale: mandare tutti e
                 // ventotto per ogni riga sarebbe rumore che non dice niente.
                 permessiMiei: PERMESSI_DI_CANALE.filter((p) => suoi.has(p)),
-                nonLetti: canale.tipo === 'testo' ? (nonLetti.get(canale.id) ?? 0) : 0,
+                nonLetti: canale.tipo === 'testo' ? (letture.get(canale.id)?.quanti ?? 0) : 0,
+                // Fin dove si era arrivati a leggere: e' l'ancora della riga
+                // «da qui in poi non li hai visti». Zero vuol dire mai aperto.
+                ultimoLetto: canale.tipo === 'testo' ? (letture.get(canale.id)?.letto ?? 0) : 0,
                 presenti: canale.tipo === 'voce' ? (dentro.get(db.chiaveSfu(canale)) ?? []) : [],
               };
             }),
@@ -188,7 +192,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
         invitati = [],
       } = richiesta.body ?? {};
       if (typeof nome !== 'string' || !nome.trim()) {
-        return risposta.code(400).send({ errore: 'serve un nome' });
+        return risposta.code(400).send({ errore: frase('a name is needed') });
       }
 
       const amministra = richiesta.utente.ruolo === 'admin';
@@ -198,7 +202,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (!amministra && volute.apertoATutti) {
         return risposta.code(403).send({
           errore:
-            'uno spazio aperto a tutti lo puo\' creare solo chi amministra il server: il tuo nasce privato, e ci entra chi inviti',
+            frase('only whoever administers the server can create a space open to everyone: yours starts private, and whoever you invite comes in'),
         });
       }
 
@@ -379,9 +383,9 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       const chi = Number(richiesta.body?.utente);
-      if (!db.utente(chi)) return risposta.code(404).send({ errore: 'utente inesistente' });
+      if (!db.utente(chi)) return risposta.code(404).send({ errore: frase('user not found') });
       if (db.ruoli.eBandito(esito.spazio.id, chi)) {
-        return risposta.code(403).send({ errore: 'questa persona e\' stata bandita da qui' });
+        return risposta.code(403).send({ errore: frase('this person has been banned from here') });
       }
 
       // Promuovere ad admin e' cosa dei ruoli: chiederlo qui vorrebbe dire
@@ -410,7 +414,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (esito.spazio.proprietario === richiesta.utente.id) {
         return risposta.code(400).send({
           errore:
-            'sei il proprietario di questo spazio: passa la proprieta\' a qualcun altro, oppure eliminalo',
+            frase('you are the owner of this space: hand ownership to someone else, or delete it'),
         });
       }
 
@@ -472,7 +476,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       const chi = Number(richiesta.body?.utente);
-      if (!db.utente(chi)) return risposta.code(404).send({ errore: 'utente inesistente' });
+      if (!db.utente(chi)) return risposta.code(404).send({ errore: frase('user not found') });
       const problema = nonToccare(db, esito, richiesta.utente, chi);
       if (problema) return risposta.code(403).send({ errore: problema });
 
@@ -517,7 +521,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
 
       const nome = richiesta.body?.nome;
       if (typeof nome !== 'string' || !nome.trim()) {
-        return risposta.code(400).send({ errore: 'serve un nome' });
+        return risposta.code(400).send({ errore: frase('a name is needed') });
       }
 
       const categoria = db.creaCategoria(esito.spazio.id, nome.trim().slice(0, 40));
@@ -540,7 +544,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
 
       const categoria = db.categoria(Number(richiesta.params.categoria));
       if (!categoria || categoria.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'categoria inesistente' });
+        return risposta.code(404).send({ errore: frase('category not found') });
       }
 
       const aggiornata = db.aggiornaCategoria(categoria.id, {
@@ -564,7 +568,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
 
       if (Array.isArray(categorie)) {
         if (!esito.permessi.has('editCategories')) {
-          return risposta.code(403).send({ errore: 'non puoi riordinare le categorie' });
+          return risposta.code(403).send({ errore: frase('you cannot reorder the categories') });
         }
         db.riordina('categorie', esito.spazio.id, categorie);
       }
@@ -576,7 +580,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
           const canale = db.canale(Number(id));
           if (!canale || canale.spazio !== esito.spazio.id) continue;
           if (!esito.permessi.has(PERMESSO_CANALE.modifica[canale.tipo])) {
-            return risposta.code(403).send({ errore: `non puoi spostare ${canale.nome}` });
+            return risposta.code(403).send({ errore: riempi('you cannot move {nome}', { nome: canale.nome }) });
           }
         }
         db.riordina('canali', esito.spazio.id, canali);
@@ -632,7 +636,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       if (typeof nome !== 'string' || !nome.trim()) {
-        return risposta.code(400).send({ errore: 'serve un nome' });
+        return risposta.code(400).send({ errore: frase('a name is needed') });
       }
       const durata = scadenzaDaDurata(durataMinuti);
       if (durata.errore) return risposta.code(400).send({ errore: durata.errore });
@@ -671,10 +675,10 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
     async (richiesta, risposta) => {
       const esito = accessoAlCanale(db, richiesta.utente, richiesta.params.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
-      if (esito.diretto) return risposta.code(404).send({ errore: 'canale inesistente' });
+      if (esito.diretto) return risposta.code(404).send({ errore: frase('channel not found') });
 
       if (!esito.permessi.has(PERMESSO_CANALE.modifica[esito.canale.tipo])) {
-        return risposta.code(403).send({ errore: 'non puoi modificare questo canale' });
+        return risposta.code(403).send({ errore: frase('you cannot edit this channel') });
       }
 
       const { nome, argomento, categoria, posizione, soloAscolto, privato, icona, durataMinuti } =
@@ -687,7 +691,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       if (categoria !== undefined && categoria !== null) {
         const dove = db.categoria(Number(categoria));
         if (!dove || dove.spazio !== esito.spazio.id) {
-          return risposta.code(400).send({ errore: 'categoria inesistente in questo spazio' });
+          return risposta.code(400).send({ errore: frase('category not found in this space') });
         }
       }
 
@@ -721,10 +725,10 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
     async (richiesta, risposta) => {
       const esito = accessoAlCanale(db, richiesta.utente, richiesta.params.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
-      if (esito.diretto) return risposta.code(404).send({ errore: 'canale inesistente' });
+      if (esito.diretto) return risposta.code(404).send({ errore: frase('channel not found') });
 
       if (!esito.permessi.has(PERMESSO_CANALE.elimina[esito.canale.tipo])) {
-        return risposta.code(403).send({ errore: 'non puoi eliminare questo canale' });
+        return risposta.code(403).send({ errore: frase('you cannot delete this channel') });
       }
 
       if (esito.canale.tipo === 'voce') {
@@ -754,20 +758,20 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
     async (richiesta, risposta) => {
       const esito = accessoAlCanale(db, richiesta.utente, richiesta.params.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
-      if (esito.diretto) return risposta.code(404).send({ errore: 'canale inesistente' });
+      if (esito.diretto) return risposta.code(404).send({ errore: frase('channel not found') });
       if (!esito.canale.privato) {
-        return risposta.code(400).send({ errore: 'questo canale lo vedono gia\' tutti' });
+        return risposta.code(400).send({ errore: frase('everyone already sees this channel') });
       }
       if (!puoInvitare(db, richiesta.utente, esito.canale, esito.ruolo)) {
-        return risposta.code(403).send({ errore: 'per invitare bisogna essere dentro' });
+        return risposta.code(403).send({ errore: frase('you need to be inside to invite') });
       }
 
       const chi = Number(richiesta.body?.utente);
-      if (!db.utente(chi)) return risposta.code(404).send({ errore: 'utente inesistente' });
+      if (!db.utente(chi)) return risposta.code(404).send({ errore: frase('user not found') });
       // Dentro a un canale ci si sta solo se si sta nello spazio che lo
       // contiene: un invito non deve essere una porta laterale.
       if (!db.ruoloNelloSpazio(esito.spazio.id, { id: chi, ruolo: 'membro' })) {
-        return risposta.code(400).send({ errore: 'questa persona non e\' in questo spazio' });
+        return risposta.code(400).send({ errore: frase('this person is not in this space') });
       }
 
       db.iscrivi(esito.canale.id, chi, richiesta.utente.id);
@@ -783,13 +787,13 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
     async (richiesta, risposta) => {
       const esito = accessoAlCanale(db, richiesta.utente, richiesta.params.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
-      if (esito.diretto) return risposta.code(404).send({ errore: 'canale inesistente' });
+      if (esito.diretto) return risposta.code(404).send({ errore: frase('channel not found') });
 
       const chi = Number(richiesta.params.utente);
       // Se stesso sempre — si esce da un canale senza chiedere il permesso —
       // gli altri solo se si e' admin dello spazio.
       if (chi !== richiesta.utente.id && esito.ruolo !== 'admin') {
-        return risposta.code(403).send({ errore: 'serve essere admin di questo spazio' });
+        return risposta.code(403).send({ errore: frase('you need to be an admin of this space') });
       }
 
       db.disiscrivi(esito.canale.id, chi);
@@ -811,7 +815,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
     async (richiesta, risposta) => {
       const identita = richiesta.body?.identita;
       if (typeof identita !== 'string' || !identita) {
-        return risposta.code(400).send({ errore: 'serve l\'identita\' di chi va cacciato' });
+        return risposta.code(400).send({ errore: frase('the identity of who is to be kicked is needed') });
       }
 
       // L'identita' sulla SFU e' `u<id>`: da li' si ricava chi e', e chi e' va
@@ -822,7 +826,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       // poteva mandarlo fuori, che e' il provvedimento piu' lieve dei due.
       const bersaglio = Number(identita.slice(1));
       if (!identita.startsWith('u') || !Number.isInteger(bersaglio) || bersaglio <= 0) {
-        return risposta.code(400).send({ errore: 'identita\' non valida' });
+        return risposta.code(400).send({ errore: frase('invalid identity') });
       }
 
       const esito = puoEspellereDallaVoce(db, richiesta.utente, richiesta.params.canale, bersaglio);
@@ -838,7 +842,7 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
         richiesta.log.warn({ err: errore, canale: esito.canale.id }, 'la SFU non risponde');
         return risposta
           .code(502)
-          .send({ errore: 'la SFU non risponde: non sono riuscito a mandarlo fuori' });
+          .send({ errore: frase('the SFU does not respond: I could not send them out') });
       }
       avvisa(esito.spazio.id, { tipo: 'presenza', spazio: esito.spazio.id });
       richiesta.log.info(
@@ -858,10 +862,10 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
       const esito = accessoAlCanale(db, richiesta.utente, richiesta.params.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
       if (esito.canale.tipo !== 'voce') {
-        return risposta.code(400).send({ errore: 'questo e\' un canale di testo' });
+        return risposta.code(400).send({ errore: frase('this is a text channel') });
       }
       if (!puoEntrare({ ruoloSpazio: esito.ruolo, permessi: esito.permessi })) {
-        return risposta.code(403).send({ errore: 'non puoi entrare in questo canale vocale' });
+        return risposta.code(403).send({ errore: frase('you cannot join this voice channel') });
       }
 
       const chiave = db.chiaveSfu(esito.canale);
@@ -963,8 +967,8 @@ export function rotteSpazi(app, { db, config, presenze, eventi }) {
  * primo.
  */
 function nonToccare(db, esito, chi, bersaglio) {
-  if (bersaglio === chi.id) return 'non puoi farlo a te stesso';
-  if (bersaglio === esito.spazio.proprietario) return 'il proprietario non si tocca';
+  if (bersaglio === chi.id) return frase('you cannot do it to yourself');
+  if (bersaglio === esito.spazio.proprietario) return frase('the owner cannot be touched');
 
   const suoi = db.ruoli.diUtente(esito.spazio.id, bersaglio);
   const miei = db.ruoli.diUtente(esito.spazio.id, chi.id);
@@ -974,7 +978,7 @@ function nonToccare(db, esito, chi, bersaglio) {
   // gli stessi che potrebbero aprire il database a mano.
   if (chi.ruolo === 'admin' || esito.spazio.proprietario === chi.id) return null;
 
-  return alto(suoi) >= alto(miei) ? 'questa persona sta al tuo stesso livello, o piu\' in alto' : null;
+  return alto(suoi) >= alto(miei) ? frase('this person is at your level, or higher') : null;
 }
 
 /**

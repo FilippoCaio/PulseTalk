@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { Api, Membro } from '../../lib/api'
 import type { Override, Ruolo, Spazio } from '@shared/tipi'
 import { nomePermesso, PERMESSI_DI_CANALE, sottoPermesso, type Permesso } from '@shared/permessi'
-import { Avviso, Bottone, Campo, classiInput, Sezione } from '../../ui'
+import { Avviso, Bottone, Campo, Didascalia, Sezione, Tendina, classiInput } from '../../ui'
 import { Altoparlante, Cancelletto, Cartella, Chiudi } from '../../icone'
+import { frase, usaT } from '../../lib/usaLingua'
 
 /**
  * Le eccezioni, categoria per categoria e canale per canale.
@@ -39,6 +40,7 @@ export default function PermessiCanali({
   membri: Membro[] | null
   ricarica: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [ambito, setAmbito] = useState<'categoria' | 'canale'>(
     spazio.categorie.length > 0 ? 'categoria' : 'canale'
   )
@@ -91,34 +93,34 @@ export default function PermessiCanali({
 
   const gia = new Set((override ?? []).map((o) => `${o.tipo}:${o.soggetto}`))
   const candidati = [
-    ...(ruoli ?? []).map((r) => ({ chiave: `ruolo:${r.id}`, nome: `Ruolo · ${r.nome}` })),
-    ...(membri ?? []).map((m) => ({ chiave: `utente:${m.id}`, nome: `Persona · ${m.nome}` }))
+    ...(ruoli ?? []).map((r) => ({ chiave: `ruolo:${r.id}`, nome: `${t('Role')} · ${r.nome}` })),
+    ...(membri ?? []).map((m) => ({ chiave: `utente:${m.id}`, nome: `${t('Person')} · ${m.nome}` }))
   ].filter((c) => !gia.has(c.chiave))
 
   return (
     <>
       <Sezione
-        titolo="Dove"
-        sotto="Scegli la categoria o il canale su cui scrivere le eccezioni."
+        titolo={t('Where')}
+        sotto={t('Pick the category or channel to write the exceptions on.')}
       >
         <div className="flex gap-2">
-          <select
+          <Tendina
             className={`${classiInput} max-w-40`}
-            value={ambito}
-            onChange={(e) => {
-              const nuovo = e.target.value as 'categoria' | 'canale'
+            valore={ambito}
+            cambia={(v) => {
+              const nuovo = v as 'categoria' | 'canale'
               setAmbito(nuovo)
               setBersaglio(nuovo === 'categoria' ? (spazio.categorie[0]?.id ?? null) : (spazio.canali[0]?.id ?? null))
             }}
           >
-            <option value="categoria">Categoria</option>
-            <option value="canale">Canale</option>
-          </select>
+            <option value="categoria">{t('Category')}</option>
+            <option value="canale">{t('Channel')}</option>
+          </Tendina>
 
-          <select
+          <Tendina
             className={classiInput}
-            value={bersaglio ?? ''}
-            onChange={(e) => setBersaglio(e.target.value ? Number(e.target.value) : null)}
+            valore={bersaglio ?? ''}
+            cambia={(v) => setBersaglio(v ? Number(v) : null)}
           >
             {ambito === 'categoria'
               ? spazio.categorie.map((c) => (
@@ -131,7 +133,7 @@ export default function PermessiCanali({
                     {c.tipo === 'voce' ? '🔊' : '#'} {c.nome}
                   </option>
                 ))}
-          </select>
+          </Tendina>
         </div>
 
         <p className="flex items-center gap-1.5 text-xs text-testo-3">
@@ -143,18 +145,18 @@ export default function PermessiCanali({
             <Cancelletto className="h-3.5 w-3.5" />
           )}
           {ambito === 'categoria'
-            ? 'Cio\' che si scrive qui vale per tutti i canali dentro alla categoria, e i singoli canali possono ancora cambiarlo.'
-            : 'Cio\' che si scrive qui vince sulla categoria che lo contiene.'}
+            ? t('What you write here applies to every channel inside the category, and single channels can still change it.')
+            : t('What you write here wins over the category that contains it.')}
         </p>
       </Sezione>
 
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
-      <Sezione titolo="Eccezioni" sotto="Niente qui dentro vuol dire: decide il livello di sopra.">
+      <Sezione titolo={t('Exceptions')} sotto={t('Nothing in here means: the level above decides.')}>
         {override === null ? (
-          <p className="respiro text-sm text-testo-3">carico…</p>
+          <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
         ) : override.length === 0 ? (
-          <p className="text-sm text-testo-3">Nessuna eccezione: vale quello che dicono i ruoli.</p>
+          <p className="text-sm text-testo-3">{t('No exceptions: what the roles say is what holds.')}</p>
         ) : (
           <div className="space-y-3">
             {override.map((riga) => (
@@ -179,20 +181,20 @@ export default function PermessiCanali({
         )}
 
         {candidati.length > 0 && (
-          <Campo etichetta="Aggiungi un'eccezione">
+          <Campo etichetta={t('Add an exception')}>
             <div className="flex gap-2">
-              <select
+              <Tendina
                 className={classiInput}
-                value={aggiungi}
-                onChange={(e) => setAggiungi(e.target.value)}
+                valore={aggiungi}
+                cambia={(v) => setAggiungi(v)}
               >
-                <option value="">Per chi…</option>
+                <option value="">{t('For whom…')}</option>
                 {candidati.map((c) => (
                   <option key={c.chiave} value={c.chiave}>
                     {c.nome}
                   </option>
                 ))}
-              </select>
+              </Tendina>
               <Bottone
                 tono="normale"
                 disabled={!aggiungi}
@@ -206,7 +208,7 @@ export default function PermessiCanali({
                   )
                 }}
               >
-                Aggiungi
+                {t('Add')}
               </Bottone>
             </div>
           </Campo>
@@ -227,6 +229,7 @@ function BloccoOverride({
   scrivi: (consenti: Permesso[], nega: Permesso[]) => void
   togli: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const statoDi = (p: Permesso): Stato =>
     riga.consenti.includes(p) ? 'consenti' : riga.nega.includes(p) ? 'nega' : 'niente'
 
@@ -244,8 +247,8 @@ function BloccoOverride({
         <p className="text-sm font-medium">{nome}</p>
         <button
           onClick={togli}
-          title={`Togli l'eccezione per ${nome}`}
-          aria-label={`Togli l'eccezione per ${nome}`}
+          title={t('Remove the exception for {nome}', { nome })}
+          aria-label={t('Remove the exception for {nome}', { nome })}
           className="text-testo-3 hover:text-male"
         >
           <Chiudi className="h-4 w-4" />
@@ -260,7 +263,7 @@ function BloccoOverride({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-testo-2">{nomePermesso(p)}</span>
                 {stato !== 'niente' && sottoPermesso(p) && (
-                  <span className="block truncate text-[11px] text-testo-3">{sottoPermesso(p)}</span>
+                  <Didascalia className="block truncate">{sottoPermesso(p)}</Didascalia>
                 )}
               </span>
 
@@ -269,7 +272,7 @@ function BloccoOverride({
                 {(
                   [
                     ['nega', '✕', 'Nega', 'text-male'],
-                    ['niente', '—', 'Lascia decidere sopra', 'text-testo-3'],
+                    ['niente', '—', frase('Let the level above decide'), 'text-testo-3'],
                     ['consenti', '✓', 'Consenti', 'text-ok']
                   ] as [Stato, string, string, string][]
                 ).map(([quale, segno, titolo, colore]) => (

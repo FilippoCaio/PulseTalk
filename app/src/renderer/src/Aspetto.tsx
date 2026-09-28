@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChiaveColore, Impostazioni, PresetTema, Tema } from '@shared/tipi'
-import { Avviso, Bottone, Campo, classiInput, Sezione } from './ui'
+import { Avviso, Bottone, Campo, Didascalia, Sezione, classiInput } from './ui'
 import {
   coloriDi,
   daCoolors,
@@ -15,6 +15,7 @@ import {
   temaDaPalette,
   type Colori
 } from './lib/tema'
+import { frase, usaT } from './lib/usaLingua'
 
 /**
  * La pagina dei colori.
@@ -39,6 +40,7 @@ export default function Aspetto({
   impostazioni: Impostazioni
   salva: (modifiche: Partial<Impostazioni>) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const tema: Tema = impostazioni.tema ?? { preset: 'pulse', colori: {} }
   const colori = useMemo(() => coloriDi(tema), [tema])
   const toccato = personalizzato(tema)
@@ -86,8 +88,8 @@ export default function Aspetto({
   return (
     <>
       <Sezione
-        titolo="Punto di partenza"
-        sotto="Tre insiemi provati sullo schermo vero. Da qualunque dei tre si puo' poi cambiare quello che si vuole."
+        titolo={t('Starting point')}
+        sotto={t('Three sets tried on a real screen. From any of the three you can then change whatever you like.')}
       >
         <div className="grid gap-2 sm:grid-cols-3">
           {(Object.keys(PRESET) as PresetTema[]).map((id) => (
@@ -106,10 +108,8 @@ export default function Aspetto({
 
         {tema.preset === 'chiaro' && !toccato && (
           <Avviso tono="neutro">
-            PulseTalk e' nata scura per un motivo che vale ancora: accanto a un riquadro che mostra
-            lo schermo di qualcun altro, ogni pixel chiaro e' luce da scavalcare per tornare a
-            leggere. Di giorno, fuori dalle chiamate, e' pero' esattamente il contrario — e
-            questo tema esiste per quello.
+            {t("PulseTalk was born dark for a reason that still holds: next to a tile showing somebody else's screen, every light pixel is glare to climb over to get back to reading. By day, outside calls, it is exactly the opposite — and this theme exists for that."
+            )}
           </Avviso>
         )}
       </Sezione>
@@ -117,8 +117,8 @@ export default function Aspetto({
       <Tavolozza colori={colori} applica={(nuovi) => applicaTutti(soloSuperficie(nuovi, colori))} />
 
       <Sezione
-        titolo="I dodici colori"
-        sotto="Tutta l'app e' dipinta con questi e con nessun altro. Ognuno dice dove si vede: e' l'unica cosa che serve per decidere se toccarlo."
+        titolo={t('The twelve colours')}
+        sotto={t('The whole app is painted with these and no others. Each one says where it shows: that is all you need to decide whether to touch it.')}
       >
         <div className="grid gap-1.5 sm:grid-cols-2">
           {RUOLI.map(({ chiave, nome, dove }) => (
@@ -140,19 +140,19 @@ export default function Aspetto({
             non di essere sgridato. */}
         {conto.scarso && (
           <Avviso tono="attenzione">
-            Il contrasto piu' basso di questo tema e' {conto.minimo.toFixed(1)} a 1, sotto il
-            minimo che rende leggibile anche solo il testo grande. Guarda il fondo, il testo smorto
-            e il colore vivo: sono i tre che misuro.
+            {t('The lowest contrast in this theme is {quanto} to 1, below the minimum that makes even large text readable. Look at the background, the dim text and the vivid colour: those are the three I measure.',
+              { quanto: conto.minimo.toFixed(1) }
+            )}
           </Avviso>
         )}
 
         {toccato && (
           <div className="flex items-center gap-2">
             <Bottone tono="fantasma" onClick={() => cambia({ colori: {} })}>
-              Torna al preset {NOMI[tema.preset]}
+              {t('Back to the {nome} preset', { nome: t(NOMI[tema.preset]) })}
             </Bottone>
             <Bottone tono="fantasma" onClick={() => scegliPreset('pulse')}>
-              Rimetti tutto com'era
+              {t('Put everything back')}
             </Bottone>
           </div>
         )}
@@ -161,12 +161,12 @@ export default function Aspetto({
   )
 }
 
-const NOMI: Record<PresetTema, string> = { pulse: 'PulseTalk', scuro: 'Scuro', chiaro: 'Chiaro' }
+const NOMI: Record<PresetTema, string> = { pulse: frase('PulseTalk'), scuro: frase('Dark'), chiaro: frase('Light') }
 
 const SOTTO: Record<PresetTema, string> = {
-  pulse: 'I colori di sempre: notte con dentro del blu.',
-  scuro: 'Grigi neutri, senza tinta. Non tira i colori degli schermi condivisi.',
-  chiaro: 'Per il giorno, e fuori dalle chiamate.'
+  pulse: frase('The usual colours: night with blue in it.'),
+  scuro: frase('Neutral greys, no tint. It does not pull at the colours of shared screens.'),
+  chiaro: frase('For daytime, and outside calls.')
 }
 
 /**
@@ -189,6 +189,7 @@ function CartaPreset({
   toccato: boolean
   scegli: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const c = PRESET[id]
 
   return (
@@ -227,10 +228,12 @@ function CartaPreset({
         }`}
       >
         <span className={`block text-xs font-semibold ${scelto ? 'text-vivo' : 'text-testo'}`}>
-          {NOMI[id]}
-          {toccato && <span className="ml-1 font-normal text-testo-3">— modificato</span>}
+          {t(NOMI[id])}
+          {toccato && <span className="ml-1 font-normal text-testo-3">— {t('modified')}</span>}
         </span>
-        <span className="mt-0.5 block text-[11px] leading-snug text-testo-3">{SOTTO[id]}</span>
+        <Didascalia className="mt-0.5 block leading-snug">
+          {t(SOTTO[id])}
+        </Didascalia>
       </span>
     </button>
   )
@@ -261,6 +264,7 @@ function RigaColore({
   cambiato: boolean
   cambia: (valore: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [scritto, setScritto] = useState(valore)
   useEffect(() => setScritto(valore), [valore])
 
@@ -293,9 +297,9 @@ function RigaColore({
 
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-testo">{nome}</span>
-        <span className="block truncate text-[11px] text-testo-3" title={dove}>
+        <Didascalia className="block truncate" title={dove}>
           {dove}
-        </span>
+        </Didascalia>
       </span>
 
       <input
@@ -304,8 +308,8 @@ function RigaColore({
         onBlur={posa}
         onKeyDown={(e) => e.key === 'Enter' && posa()}
         spellCheck={false}
-        aria-label={`${nome}, in esadecimale`}
-        className="numeri w-[5.5rem] shrink-0 rounded-md border border-bordo bg-fondo px-2 py-1.5 text-center text-[11px] text-testo-2 uppercase outline-none transition-colors focus:border-vivo focus:text-testo"
+        aria-label={t('{nome}, in hexadecimal', { nome })}
+        className="numeri w-[5.5rem] shrink-0 rounded-md border border-bordo bg-fondo px-2 py-1.5 text-center text-[calc(11px*var(--pt-testo-scala))] text-testo-2 uppercase outline-none transition-colors focus:border-vivo focus:text-testo"
       />
     </div>
   )
@@ -331,6 +335,7 @@ function Tavolozza({
   colori: Colori
   applica: (colori: Colori) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [testo, setTesto] = useState('')
   const [verso, setVerso] = useState<'scuro' | 'chiaro'>('scuro')
   const campo = useRef<HTMLInputElement>(null)
@@ -344,19 +349,17 @@ function Tavolozza({
 
   return (
     <Sezione
-      titolo="Una tavolozza da coolors.co"
-      sotto="Incolla l'indirizzo di una tavolozza — o anche solo i suoi colori — e diventa un tema intero."
+      titolo={t('A palette from coolors.co')}
+      sotto={t('Paste a palette address -- or even just its colours -- and it becomes a whole theme.')}
     >
       <Campo
-        etichetta="Indirizzo o colori"
+        etichetta={t('Address or colours')}
         aiuto={
           <>
-            Vanno bene <span className="numeri">coolors.co/palette/264653-2a9d8f-e9c46a</span>, lo
-            stesso senza <span className="numeri">/palette/</span>, o una riga di colori copiati da
-            qualunque altro posto. I dodici dell'app si ricavano da quelli che ci sono: i fondi e i
-            testi dalle due estremita', i quattro accenti per tinta — verde a cio' che va bene,
-            rosso a cio' che elimina, e chi manca viene fabbricato ruotando il piu' colorato della
-            tavolozza, cosi' resta di famiglia.
+            {t('Fine are')} <span className="numeri">coolors.co/palette/264653-2a9d8f-e9c46a</span>
+            {t(', the same without')} <span className="numeri">/palette/</span>
+            {t(', or a row of colours copied from anywhere else. The app’s twelve are derived from the ones you give: the backgrounds and the text from the two extremes, the four accents by hue — green for what is fine, red for what deletes — and any that are missing get made by rotating the most colourful one in the palette, so it stays in the family.'
+            )}
           </>
         }
       >
@@ -372,8 +375,8 @@ function Tavolozza({
 
       {testo.trim() && letti.length === 0 && (
         <Avviso tono="attenzione">
-          Non ci ho trovato nessun colore. Servono gruppi di sei cifre esadecimali — e' cosi' che
-          li scrive coolors, sia nell'indirizzo sia quando li si copia.
+          {t('I found no colours in it. It needs groups of six hex digits — that is how coolors writes them, both in the address and when you copy them.'
+          )}
         </Avviso>
       )}
 
@@ -381,7 +384,7 @@ function Tavolozza({
         <div className="space-y-3 rounded-xl border border-bordo bg-fondo/40 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-testo-2">
-              {letti.length} {letti.length === 1 ? 'colore letto' : 'colori letti'}
+              {letti.length === 1 ? t('1 colour read') : t('{quanti} colours read', { quanti: letti.length })}
             </span>
             <span className="flex gap-1">
               {letti.map((c) => (
@@ -408,7 +411,7 @@ function Tavolozza({
                       : 'text-testo-3 hover:bg-fondo-3 hover:text-testo-2'
                   }`}
                 >
-                  {quale === 'scuro' ? 'Fondo scuro' : 'Fondo chiaro'}
+                  {quale === 'scuro' ? t('Dark background') : t('Light background')}
                 </button>
               ))}
             </span>
@@ -425,25 +428,20 @@ function Tavolozza({
               in una chiamata si obbediscono senza leggerle, e riscriverle con
               un accordo cromatico preso da un poster vuol dire due pulsanti
               importanti dello stesso colore. */}
-          <p className="text-[11px] leading-relaxed text-testo-3">
-            Si prendono <span className="text-testo-2">fondi, bordi e testi</span>. Verde, ambra,
-            rosso e il colore vivo restano quelli che sono: dicono cosa fa un pulsante prima che
-            uno lo legga, e una tavolozza non sa che significato hanno. Cambiarli si puo&rsquo; uno
-            per uno, qui sotto.
-          </p>
+          <Didascalia come="p" className="leading-relaxed">
+            {t('What gets taken is')} <span className="text-testo-2">{t('backgrounds, borders and text')}</span>
+            {t('. Green, amber, red and the bright colour stay as they are: they say what a button does before anyone reads it, and a palette does not know what they mean. They can be changed one by one, below.')}
+          </Didascalia>
 
           {conto?.scarso && (
             <Avviso tono="attenzione">
-              Con questa tavolozza il contrasto piu' basso e' {conto.minimo.toFixed(1)} a 1, sotto
-              il minimo che rende leggibile anche solo il testo grande. Si puo' applicare lo stesso
-              — e poi ritoccare a mano fondo e testo qui sotto — ma sappi che stai partendo da un
-              tema in cui qualcosa non si legge.
+              {t('With this palette the lowest contrast is {valore} to 1, below the minimum that makes even large text readable. It can be applied anyway — and then background and text touched up by hand below — but know that you are starting from a theme where something cannot be read.', { valore: conto.minimo.toFixed(1) })}
             </Avviso>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
             <Bottone tono="vivo" onClick={() => applica(proposta)}>
-              Usa i fondi di questa tavolozza
+              {t('Use the backgrounds from this palette')}
             </Bottone>
             <Bottone
               tono="fantasma"
@@ -452,7 +450,7 @@ function Tavolozza({
                 campo.current?.focus()
               }}
             >
-              Cancella
+              {t('Clear')}
             </Bottone>
           </div>
         </div>
@@ -460,7 +458,7 @@ function Tavolozza({
 
       {!proposta && (
         <>
-          <p className="text-xs text-testo-3">Quella accesa adesso:</p>
+          <p className="text-xs text-testo-3">{t('The one on right now:')}</p>
           <Anteprima colori={colori} />
         </>
       )}
@@ -543,7 +541,7 @@ function Anteprima({ colori }: { colori: Colori }): React.JSX.Element {
             </span>
             <span className="h-3.5 w-3.5 rounded-full" style={{ background: colori.attenzione }} />
             <span className="h-3.5 w-3.5 rounded-full" style={{ background: colori.male }} />
-            <span className="ml-auto text-[9px]" style={{ color: colori['testo-3'] }}>
+            <span className="ml-auto text-[calc(9px*var(--pt-testo-scala))]" style={{ color: colori['testo-3'] }}>
               {chiaro ? 'chiaro' : 'scuro'}
             </span>
           </div>

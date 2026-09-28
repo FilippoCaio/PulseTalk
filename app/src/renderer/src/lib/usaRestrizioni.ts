@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Api } from './api'
 import type { GenereRestrizione, Restrizione } from '@shared/tipi'
+import { traduciOra } from './usaLingua'
 
 /**
  * Chi, in quale canale vocale, ha addosso cosa.
@@ -260,17 +261,17 @@ export function vociModerazione(
   }))
 }
 
-/** Come si chiama, in italiano, cio' che e' stato tolto. */
+/** Come si chiama, nella lingua accesa, cio' che e' stato tolto. */
 export function nomeRestrizione(genere: GenereRestrizione): string {
   switch (genere) {
     case 'camera':
-      return 'telecamera'
+      return traduciOra('camera')
     case 'condivisione':
-      return 'condivisione'
+      return traduciOra('sharing')
     case 'microfono':
-      return 'microfono'
+      return traduciOra('microphone')
     case 'cuffie':
-      return 'ascolto'
+      return traduciOra('listening')
   }
 }
 
@@ -282,15 +283,17 @@ export function nomeRestrizione(genere: GenereRestrizione): string {
  * come un guasto riavvia l'applicazione tre volte prima di chiedere.
  */
 export function fraseRestrizione(r: Restrizione): string {
-  const chi = r.da?.nome ? ` da ${r.da.nome}` : ''
+  const chi = r.da?.nome ?? null
   switch (r.genere) {
     case 'camera':
-      return `Telecamera bloccata${chi}.`
+      return chi ? traduciOra('Camera blocked by {chi}.', { chi }) : traduciOra('Camera blocked.')
     case 'condivisione':
-      return `Condivisione tolta${chi}.`
+      return chi ? traduciOra('Sharing taken away by {chi}.', { chi }) : traduciOra('Sharing taken away.')
     case 'microfono':
-      return `Microfono muto${chi}.`
+      return chi ? traduciOra('Microphone muted by {chi}.', { chi }) : traduciOra('Microphone muted.')
     case 'cuffie':
-      return `Ascolto tolto${chi}: non senti la stanza.`
+      return chi
+        ? traduciOra('Listening taken away by {chi}: you do not hear the room.', { chi })
+        : traduciOra('Listening taken away: you do not hear the room.')
   }
 }

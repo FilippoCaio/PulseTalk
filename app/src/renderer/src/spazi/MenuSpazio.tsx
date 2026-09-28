@@ -12,6 +12,8 @@ import {
   Letto,
   Piu
 } from '../icone'
+import { frase, usaT } from '../lib/usaLingua'
+import { Didascalia } from '../ui'
 
 /**
  * Il menu accanto al nome del server.
@@ -30,12 +32,12 @@ import {
 
 /** Le durate del silenzio, in minuti. Null: finche' non lo riattivo. */
 const DURATE: { minuti: number | null; testo: string }[] = [
-  { minuti: 15, testo: 'Per 15 minuti' },
-  { minuti: 60, testo: "Per un'ora" },
-  { minuti: 180, testo: 'Per 3 ore' },
-  { minuti: 480, testo: 'Per 8 ore' },
-  { minuti: 1440, testo: 'Per 24 ore' },
-  { minuti: null, testo: 'Finche\' non lo riattivo' }
+  { minuti: 15, testo: frase('For 15 minutes') },
+  { minuti: 60, testo: frase('For an hour') },
+  { minuti: 180, testo: frase('For 3 hours') },
+  { minuti: 480, testo: frase('For 8 hours') },
+  { minuti: 1440, testo: frase('For 24 hours') },
+  { minuti: null, testo: frase('Until I turn it back on') }
 ]
 
 export default function MenuSpazio({
@@ -63,6 +65,7 @@ export default function MenuSpazio({
   abbandona: () => void
   chiudi: () => void
 }): React.JSX.Element {
+  const { t, codice } = usaT()
   const [sottoMenu, setSottoMenu] = useState<'silenzia' | null>(null)
   const riquadro = useRef<HTMLDivElement | null>(null)
 
@@ -117,11 +120,13 @@ export default function MenuSpazio({
       {ancoraSilenziato ? (
         <Voce
           icona={<Campanella className="h-4 w-4" />}
-          testo="Riattiva le notifiche"
+          testo={t('Unmute notifications')}
           sotto={
             silenziato?.fino
-              ? `Silenziato fino alle ${new Date(silenziato.fino).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`
-              : 'Silenziato finche\' non lo riattivi'
+              ? t('Muted until {ora}', {
+                  ora: new Date(silenziato.fino).toLocaleTimeString(codice, { hour: '2-digit', minute: '2-digit' })
+                })
+              : t('Muted until you turn it back on')
           }
           premi={() => {
             riattiva()
@@ -132,7 +137,7 @@ export default function MenuSpazio({
         <>
           <Voce
             icona={<CampanellaSpenta className="h-4 w-4" />}
-            testo="Silenzia le notifiche"
+            testo={t('Mute notifications')}
             freccia
             aperto={sottoMenu === 'silenzia'}
             premi={() => setSottoMenu((quale) => (quale === 'silenzia' ? null : 'silenzia'))}
@@ -160,7 +165,7 @@ export default function MenuSpazio({
       {puoInvitare && (
         <Voce
           icona={<Catena className="h-4 w-4" />}
-          testo="Invita persone"
+          testo={t('Invite people')}
           premi={() => {
             apriInviti()
             chiudi()
@@ -170,7 +175,7 @@ export default function MenuSpazio({
 
       <Voce
         icona={<Letto className="h-4 w-4" />}
-        testo="Segna come gia' letto"
+        testo={t('Mark as already read')}
         premi={() => {
           segnaLetto()
           chiudi()
@@ -179,7 +184,7 @@ export default function MenuSpazio({
 
       <Voce
         icona={<Calendario className="h-4 w-4" />}
-        testo="Eventi"
+        testo={t('Events')}
         premi={() => {
           apriEventi()
           chiudi()
@@ -189,7 +194,7 @@ export default function MenuSpazio({
       {puo(permessi, 'createEvents') && (
         <Voce
           icona={<Piu className="h-4 w-4" />}
-          testo="Crea evento"
+          testo={t('Create an event')}
           premi={() => {
             creaEvento()
             chiudi()
@@ -204,7 +209,7 @@ export default function MenuSpazio({
           <Separatore />
           <Voce
             icona={<Ingranaggio className="h-4 w-4" />}
-            testo="Impostazioni del server"
+            testo={t('Server settings')}
             premi={() => {
               apriImpostazioniSpazio()
               chiudi()
@@ -218,7 +223,7 @@ export default function MenuSpazio({
       <Separatore />
       <Voce
         icona={<Esci className="h-4 w-4" />}
-        testo="Abbandona il server"
+        testo={t('Leave the server')}
         tono="male"
         premi={() => {
           abbandona()
@@ -263,7 +268,7 @@ function Voce({
       <span className="shrink-0">{icona}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate">{testo}</span>
-        {sotto && <span className="block truncate text-[11px] text-testo-3">{sotto}</span>}
+        {sotto && <Didascalia className="block truncate">{sotto}</Didascalia>}
       </span>
       {freccia && (
         <Chevron className={`h-3.5 w-3.5 shrink-0 transition-transform ${aperto ? '' : '-rotate-90'}`} />

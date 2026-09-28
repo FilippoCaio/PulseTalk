@@ -8,6 +8,9 @@ import { scriviTempoInsieme } from '../lib/usaTempoInsieme'
 import type { Registratore } from '../lib/usaRegistrazione'
 import type { Riquadro } from '../lib/usaSessione'
 import { MenuRegistrazione, usaComandoRegistrazione } from './Registrazione'
+import MenuSuoni from './Suoni'
+import type { Pulsantiera } from '../lib/usaSuoniSpazio'
+import { Didascalia, Etichetta, Numero, Pastiglia, Tendina } from '../ui'
 
 /**
  * L'elenco vuoto, uno solo per tutti.
@@ -29,6 +32,7 @@ import {
   Ingranaggio,
   Microfono,
   MicrofonoSpento,
+  Mani,
   Sottotitoli,
   Onde,
   Registra,
@@ -38,10 +42,12 @@ import {
   SchermoNormale,
   SchermoStop,
   Su,
+  Tasti,
   Utenti,
   UtentiPiu,
   Video
 } from '../icone'
+import { frase, usaT } from '../lib/usaLingua'
 
 const RITARDO_NASCONDI_MS = 3000
 
@@ -84,11 +90,13 @@ export default function OverlayChiamata({
   insieme,
   trascrizione,
   soloGrande,
+  suoni,
   invita,
   impostazioni,
   colonne,
   schermoIntero,
   tornaAiServer,
+  applaudi,
   alternaMicrofono,
   alternaCamera,
   apriCondivisione,
@@ -199,6 +207,24 @@ export default function OverlayChiamata({
   schermoIntero: { attivo: boolean; alterna: () => void }
   /** Esce dalla vista della sala, non dalla chiamata. Solo telefono. */
   tornaAiServer?: () => void
+  /**
+   * Fa applaudire il proprio personaggio.
+   *
+   * Assente quando non c'e' niente su cui far comparire delle mani — camera
+   * accesa, o aspetto a foto ferma — e il pulsante allora non esiste, invece
+   * di esserci e non fare niente. A deciderlo e' la sala, che sa com'e' messa
+   * la persona.
+   */
+  applaudi?: () => void
+  /**
+   * La pulsantiera dei suoni dello spazio, se questa chiamata ne ha uno.
+   *
+   * Manca nelle chiamate fra due persone: i suoni stanno su uno spazio, e in
+   * un messaggio diretto non ce n'e' uno a cui appartengano. Il pannello vive
+   * qui dentro come quello degli audio condivisi — e' un menu della barra, non
+   * una colonna laterale — quindi arriva il dato e non il pezzo di schermo.
+   */
+  suoni?: { pulsantiera: Pulsantiera; io: number }
   alternaMicrofono: () => void
   alternaCamera: () => void
   apriCondivisione: () => void
@@ -219,6 +245,7 @@ export default function OverlayChiamata({
   apriImpostazioni: () => void
   esci: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [visibile, setVisibile] = useState(true)
   /**
    * Il volume d'entrata sta sotto la soglia?
@@ -235,7 +262,7 @@ export default function OverlayChiamata({
 
   const pannello = useRef<HTMLDivElement>(null)
   const [aperto, setAperto] = useState<
-    'microfono' | 'ascolto' | 'camera' | 'condivisioni' | 'audio' | 'registra' | null
+    'microfono' | 'ascolto' | 'camera' | 'condivisioni' | 'audio' | 'registra' | 'suoni' | null
   >(
     null
   )
@@ -243,6 +270,16 @@ export default function OverlayChiamata({
   const radice = useRef<HTMLDivElement>(null)
   const visibileAdesso = useRef(true)
   const tocco = useRef<{ id: number; x: number; y: number } | null>(null)
+  /**
+   * Il cursore sta fermo sopra a un comando.
+   *
+   * Si aggiorna a ogni movimento, e non c'e' altro modo: la barra e'
+   * `pointer-events-none` da cima a fondo — sono i pulsanti dentro a
+   * riprendersi i clic — quindi non riceve ne' `pointerenter` ne'
+   * `pointerleave` suoi, e l'unica domanda che si puo' fare e' «l'ultimo
+   * movimento dove e' finito».
+   */
+  const sopraComandi = useRef(false)
 
   // Si ascolta solo la superficie della chiamata. Muovere il mouse nella chat
   // o nelle colonne laterali non deve far ricomparire comandi che non
@@ -261,6 +298,12 @@ export default function OverlayChiamata({
     }
     const nascondiDopo = (ritardo = RITARDO_NASCONDI_MS): void => {
       annulla()
+      // Fermo sopra a un pulsante non e' inattivita': e' qualcuno che sta
+      // guardando quel pulsante, e sta per premerlo o sta aspettando il
+      // cartellino che ne dice il nome. La barra spariva sotto al cursore
+      // proprio li', ed era il momento peggiore per farlo. Il conto riparte al
+      // primo movimento che porta il cursore altrove.
+      if (sopraComandi.current) return
       scadenza.current = window.setTimeout(() => impostaVisibile(false), ritardo)
     }
     const mostraPerUnPo = (): void => {
@@ -272,10 +315,14 @@ export default function OverlayChiamata({
       // minimo tremolio. Era questo a far sembrare necessaria la pressione
       // prolungata. Il movimento continua invece a essere il gesto giusto per
       // mouse e trackpad.
-      if (evento.pointerType === 'mouse') mostraPerUnPo()
+      if (evento.pointerType !== 'mouse') return
+      sopraComandi.current = radice.current?.contains(evento.target as Node) ?? false
+      mostraPerUnPo()
     }
     const entra = (evento: PointerEvent): void => {
-      if (evento.pointerType === 'mouse') mostraPerUnPo()
+      if (evento.pointerType !== 'mouse') return
+      sopraComandi.current = false
+      mostraPerUnPo()
     }
     const iniziaTocco = (evento: PointerEvent): void => {
       if (evento.pointerType === 'mouse' || !evento.isPrimary) {
@@ -314,6 +361,10 @@ export default function OverlayChiamata({
       if (evento.pointerType !== 'mouse') return
       annulla()
       setAperto(null)
+      // Uscendo dalla chiamata il cursore non e' piu' sopra a niente: senza
+      // questa riga la bandierina resterebbe alzata dall'ultimo movimento, e
+      // la barra non si nasconderebbe piu'.
+      sopraComandi.current = false
       nascondiDopo(120)
     }
 
@@ -361,6 +412,10 @@ export default function OverlayChiamata({
       if (!(bersaglio instanceof Node)) return
       if (pannello.current?.contains(bersaglio)) return
       if (bersaglio instanceof Element && bersaglio.closest('[data-freccia-menu]')) return
+      // Una tendina aperta da qui dentro vive appesa al `body`, cioe' fuori dal
+      // pannello: senza questa riga scegliere un microfono chiudeva il pannello
+      // del microfono, e il clic finiva nel vuoto insieme alla scelta.
+      if (bersaglio instanceof Element && bersaglio.closest('[data-tendina]')) return
       setAperto(null)
     }
     document.addEventListener('mousedown', fuori, true)
@@ -408,6 +463,27 @@ export default function OverlayChiamata({
     audioCondivisi.some((a) => a.attivo) || audioRemoti.some((a) => !a.muto && a.volume > 0)
 
   const mostra = visibile || aperto !== null
+  /**
+   * Quando la colonna di sinistra si vede, questa scatola diceva tre volte
+   * cio' che c'era gia' li' dentro.
+   *
+   * Nome della stanza, chi c'e' e da quanto: la colonna li ha tutti e tre, e
+   * il tempo lo scrive perfino con lo stesso verde. Due copie della stessa
+   * riga a dieci centimetri l'una dall'altra non sono un promemoria, sono
+   * rumore - e per giunta appoggiate sopra al video, che e' l'unica cosa in
+   * quella schermata che non si puo' leggere altrove.
+   *
+   * A tutto schermo - o con la colonna ritirata a mano - la scatola torna
+   * intera, perche' li' quelle tre cose non stanno da nessun'altra parte.
+   *
+   * Cio' che non si tocca mai e' il riascolto: il pulsante e i secondi che ha
+   * in pancia non sono scritti in nessun altro posto dell'applicazione.
+   */
+  const colonnaSiVede = !colonne.ritirate && !schermoIntero.attivo
+
+  const titoloRiascolto = riascoltoAttivo
+    ? t('Replay the last {secondi} seconds', { secondi: secondiRiascolto })
+    : t('Replay off: turn it back on in the settings, Audio section')
 
   return (
     <div
@@ -453,90 +529,107 @@ export default function OverlayChiamata({
           che si nascondono con tempi propri sarebbero due cose diverse da
           imparare. */}
       <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4">
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-2xl border border-bordo bg-fondo-2/95 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur">
-          <Altoparlante className="h-4 w-4 shrink-0 text-testo-3" />
-          <div className="min-w-0">
-            {/* Il nome, e da quanto si sta qui.
-
-                Verde e non grigio come la riga sotto: e' l'unica cosa in
-                questa barra che cambia da sola mentre la si guarda, e il
-                colore serve a farla leggere come «sta succedendo adesso»
-                invece che come un'altra etichetta. Sulla stessa riga del nome
-                perche' e' del canale che dice l'eta', non della chiamata di
-                chi guarda. */}
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="truncate text-sm leading-tight font-medium">{nomeCanale}</h1>
-              {secondiInsieme !== null && (
-                <span
-                  className="numeri shrink-0 text-[11px] leading-tight text-ok"
-                  title="Da quando e' entrato il primo. Si azzera quando il canale resta vuoto."
-                >
-                  {scriviTempoInsieme(secondiInsieme)}
-                </span>
-              )}
-            </div>
-            <p className="flex items-center gap-1.5 text-[11px] leading-tight text-testo-3">
-              {quantePersone === 1 ? 'sei solo qui' : `${quantePersone} persone`}
-              {soloAscolto && ' · palco'}
-              {!puoTrasmettere && ' · puoi solo ascoltare'}
-              {/* Detto, e non nascosto: l'anello del riascolto tiene in
-                  memoria la voce di altre persone. Non esce da questo computer
-                  e muore uscendo dalla stanza, ma chi c'e' dentro ha diritto di
-                  vederlo scritto da qualche parte. */}
-              {riascoltoAttivo && (
-                <span
-                  title={`Gli ultimi ${secondiRiascolto} secondi di voce restano in memoria, qui, per poterli riascoltare. Non toccano il disco e spariscono uscendo.`}
-                  className="flex items-center gap-1"
-                >
-                  {/* Niente icona qui: il pulsante accanto ha gia' la stessa,
-                      e due riavvolgimenti a cinque pixel di distanza si
-                      leggono come due comandi invece che come un comando e la
-                      sua misura. */}
-                  · {secondiRiascolto}s in memoria
-                </span>
-              )}
-            </p>
-          </div>
-
-          {/* Il riascolto sta qui, accanto al nome della stanza.
-
-              Era in fondo alla barra dei comandi, in mezzo a camera,
-              condivisione e microfono: cose che si accendono e si spengono, e
-              che restano come le lasci. Questo no - e' un colpo solo, e si
-              batte nei due secondi in cui la frase persa e' ancora utile.
-              Cercarlo fra sei quadrati uguali in fondo allo schermo, mentre si
-              sta guardando qualcuno parlare in alto, era il gesto sbagliato
-              per una cosa che si fa di fretta.
-
-              Accanto al nome invece sta dove si guarda gia', e a un dito
-              dalla riga che dice quanti secondi ci sono in memoria: il
-              pulsante e la sua misura, uno di fianco all'altra. */}
+        {colonnaSiVede ? (
+          /* Solo il pulsante, con la sua misura appesa all'angolo. I secondi
+             stanno sul pulsante e non accanto perche' sono la sua unita' di
+             misura: dicono quanto lungo e' il salto all'indietro che quel
+             tasto fa, e da soli in mezzo a una barra non vorrebbero dire
+             niente. */
           <button
             type="button"
             onClick={riascoltoAttivo ? riascolta : apriImpostazioni}
-            title={
-              riascoltoAttivo
-                ? `Riascolta gli ultimi ${secondiRiascolto} secondi`
-                : 'Riascolto spento: si riaccende nelle impostazioni, sezione Audio'
-            }
-            aria-label={riascoltoAttivo ? 'Riascolta' : 'Riascolto spento'}
-            className={`ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
-              riascoltoAttivo
-                ? 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'
-                : 'bg-fondo-3/50 text-testo-3 hover:text-testo-2'
-            } [&>svg]:h-[18px] [&>svg]:w-[18px]`}
+            title={titoloRiascolto}
+            aria-label={riascoltoAttivo ? t('Play it back') : t('Replay off')}
+            className={`pointer-events-auto relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
+              riascoltoAttivo ? 'text-testo-2 hover:text-testo' : 'text-testo-3 hover:text-testo-2'
+            }`}
           >
-            <Riavvolgi />
+            <Riavvolgi className="h-[18px] w-[18px]" />
+            {riascoltoAttivo && (
+              <span className="numeri absolute -right-1 -bottom-1 rounded-md border border-bordo bg-fondo-3 px-1 text-[calc(9px*var(--pt-testo-scala))] leading-[15px] text-testo-2">
+                {secondiRiascolto}s
+              </span>
+            )}
           </button>
-        </div>
+        ) : (
+          <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-2xl border border-bordo bg-fondo-2/95 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur">
+            <Altoparlante className="h-4 w-4 shrink-0 text-testo-3" />
+            <div className="min-w-0">
+              {/* Il nome, e da quanto si sta qui.
+
+                  Verde e non grigio come la riga sotto: e' l'unica cosa in
+                  questa barra che cambia da sola mentre la si guarda, e il
+                  colore serve a farla leggere come «sta succedendo adesso»
+                  invece che come un'altra etichetta. Sulla stessa riga del nome
+                  perche' e' del canale che dice l'eta', non della chiamata di
+                  chi guarda. */}
+              <div className="flex min-w-0 items-baseline gap-2">
+                <h1 className="truncate text-sm leading-tight font-medium">{nomeCanale}</h1>
+                {secondiInsieme !== null && (
+                  <Numero tono="ok" className="shrink-0 leading-tight" title={t('Since the first person came in. It resets when the channel empties out.')}>
+                    {scriviTempoInsieme(secondiInsieme)}
+                  </Numero>
+                )}
+              </div>
+              <Didascalia come="p" className="flex items-center gap-1.5 leading-tight">
+                {quantePersone === 1 ? t('you are alone here') : t('{quanti} people', { quanti: quantePersone })}
+                {soloAscolto && ` · ${t('stage')}`}
+                {!puoTrasmettere && ' · ' + t('you can only listen')}
+                {/* Detto, e non nascosto: l'anello del riascolto tiene in
+                    memoria la voce di altre persone. Non esce da questo computer
+                    e muore uscendo dalla stanza, ma chi c'e' dentro ha diritto di
+                    vederlo scritto da qualche parte. */}
+                {riascoltoAttivo && (
+                  <span
+                    title={t('The last {secondi} seconds of voice stay in memory, here, so you can replay them. They never touch the disk and vanish when you leave.', { secondi: secondiRiascolto })}
+                    className="flex items-center gap-1"
+                  >
+                    {/* Niente icona qui: il pulsante accanto ha gia' la stessa,
+                        e due riavvolgimenti a cinque pixel di distanza si
+                        leggono come due comandi invece che come un comando e la
+                        sua misura. */}
+                    · {t('{secondi}s in memory', { secondi: secondiRiascolto })}
+                  </span>
+                )}
+              </Didascalia>
+            </div>
+
+            {/* Il riascolto sta qui, accanto al nome della stanza.
+
+                Era in fondo alla barra dei comandi, in mezzo a camera,
+                condivisione e microfono: cose che si accendono e si spengono, e
+                che restano come le lasci. Questo no - e' un colpo solo, e si
+                batte nei due secondi in cui la frase persa e' ancora utile.
+                Cercarlo fra sei quadrati uguali in fondo allo schermo, mentre si
+                sta guardando qualcuno parlare in alto, era il gesto sbagliato
+                per una cosa che si fa di fretta.
+
+                Accanto al nome invece sta dove si guarda gia', e a un dito
+                dalla riga che dice quanti secondi ci sono in memoria: il
+                pulsante e la sua misura, uno di fianco all'altra. */}
+            <button
+              type="button"
+              onClick={riascoltoAttivo ? riascolta : apriImpostazioni}
+              title={titoloRiascolto}
+              aria-label={riascoltoAttivo ? t('Play it back') : t('Replay off')}
+              className={`ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
+                riascoltoAttivo
+                  ? 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'
+                  : 'bg-fondo-3/50 text-testo-3 hover:text-testo-2'
+              } [&>svg]:h-[18px] [&>svg]:w-[18px]`}
+            >
+              <Riavvolgi />
+            </button>
+          </div>
+        )}
 
         <div className="pointer-events-auto flex shrink-0 items-center gap-2">
           {tornaAiServer && (
             <button
               type="button"
               onClick={tornaAiServer}
-              title="Torna a server e canali"
-              aria-label="Torna a server e canali"
+              title={t('Back to servers and channels')}
+              aria-label={t('Back to servers and channels')}
               className="flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:text-testo md:hidden"
             >
               <Giu className="h-5 w-5 rotate-90" />
@@ -544,15 +637,15 @@ export default function OverlayChiamata({
           )}
           {collegando && (
             <span className="respiro rounded-2xl border border-bordo bg-fondo-2/95 px-3 py-2 text-xs text-attenzione shadow-xl shadow-black/40 backdrop-blur">
-              riprendo la linea…
+              {t('picking the line back up...')}
             </span>
           )}
           {insieme && (
             <button
               onClick={insieme.alterna}
-              title={insieme.aperta ? 'Chiudi guarda e ascolta insieme' : 'Guarda e ascolta insieme'}
+              title={insieme.aperta ? t('Close watch and listen together') : t('Watch and listen together')}
               aria-label={
-                insieme.aperta ? 'Chiudi guarda e ascolta insieme' : 'Guarda e ascolta insieme'
+                insieme.aperta ? t('Close watch and listen together') : t('Watch and listen together')
               }
               className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
                 insieme.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
@@ -572,10 +665,10 @@ export default function OverlayChiamata({
               onClick={trascrizione.alterna}
               title={
                 trascrizione.aperta
-                  ? 'Chiudi Auto Writer'
-                  : 'Auto Writer: metti per iscritto quello che si dice'
+                  ? t('Close Auto Writer')
+                  : t('Auto Writer: put what is said in writing')
               }
-              aria-label={trascrizione.aperta ? 'Chiudi Auto Writer' : 'Auto Writer'}
+              aria-label={trascrizione.aperta ? t('Close Auto Writer') : t('Auto Writer')}
               className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
                 trascrizione.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
               }`}
@@ -591,8 +684,8 @@ export default function OverlayChiamata({
           {chat && (
             <button
               onClick={chat.alterna}
-              title={chat.aperta ? 'Chiudi la chat del canale' : 'Apri la chat del canale'}
-              aria-label={chat.aperta ? 'Chiudi la chat del canale' : 'Apri la chat del canale'}
+              title={chat.aperta ? t('Close the channel chat') : t('Open the channel chat')}
+              aria-label={chat.aperta ? t('Close the channel chat') : t('Open the channel chat')}
               className={`flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
                 chat.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
               }`}
@@ -644,6 +737,14 @@ export default function OverlayChiamata({
             smettiLoro={nonGuardareCondivisione}
           />
         )}
+        {aperto === 'suoni' && suoni && (
+          <MenuSuoni
+            pulsantiera={suoni.pulsantiera}
+            io={suoni.io}
+            volume={impostazioni.volumePulsantiera ?? 0.8}
+            cambiaVolume={(volumePulsantiera) => salva({ volumePulsantiera })}
+          />
+        )}
         {aperto === 'registra' && comandoRec.voci.length > 0 && (
           <MenuRegistrazione
             voci={comandoRec.voci}
@@ -681,8 +782,8 @@ export default function OverlayChiamata({
         {invita && (
           <button
             onClick={invita}
-            title="Invita degli amici in chiamata"
-            aria-label="Invita degli amici in chiamata"
+            title={t('Invite friends into the call')}
+            aria-label={t('Invite friends into the call')}
             className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:bg-fondo-3/95 hover:text-testo"
           >
             <UtentiPiu className="h-5 w-5" />
@@ -703,10 +804,10 @@ export default function OverlayChiamata({
               tono={!microfonoAcceso ? 'male' : strozzato ? 'attenzione' : 'normale'}
               titolo={
                 !microfonoAcceso
-                  ? 'Riaccendi il microfono'
+                  ? t('Turn the microphone back on')
                   : strozzato
-                    ? 'Il volume del microfono sta sotto la soglia: nessuno ti sente'
-                    : 'Zittisci il microfono'
+                    ? t('The microphone volume is below the threshold: nobody can hear you')
+                    : t('Mute the microphone')
               }
               premi={alternaMicrofono}
             >
@@ -724,12 +825,12 @@ export default function OverlayChiamata({
               quello di la'. */}
           <ConFreccia
             aperto={aperto === 'ascolto'}
-            etichetta="Ascolto: dispositivo e volume in uscita"
+            etichetta={t('Listening: output device and volume')}
             apri={() => setAperto(aperto === 'ascolto' ? null : 'ascolto')}
           >
             <Tasto
               tono={sordina ? 'male' : 'normale'}
-              titolo={sordina ? 'Riattiva tutto' : 'Silenzia tutto: non senti e non ti sentono'}
+              titolo={sordina ? t('Unmute everything') : t('Silence everything: you do not hear and are not heard')}
               premi={alternaSordina}
             >
               {sordina ? <CuffieSpente /> : <Cuffie />}
@@ -743,7 +844,7 @@ export default function OverlayChiamata({
             >
               <Tasto
                 acceso={cameraAccesa}
-                titolo={cameraAccesa ? 'Spegni la camera' : 'Accendi la camera'}
+                titolo={cameraAccesa ? t('Turn the camera off') : t('Turn the camera on')}
                 premi={alternaCamera}
               >
                 {cameraAccesa ? <Camera /> : <CameraSpenta />}
@@ -766,7 +867,7 @@ export default function OverlayChiamata({
           {puoTrasmettere && (
             <ConFreccia
               aperto={aperto === 'condivisioni'}
-              etichetta={`${schermiAttivi.length} in corso: apri l'elenco`}
+              etichetta={t('{quanti} running: open the list', { quanti: schermiAttivi.length })}
               apri={
                 schermiAttivi.length > 0
                   ? () => setAperto(aperto === 'condivisioni' ? null : 'condivisioni')
@@ -775,7 +876,7 @@ export default function OverlayChiamata({
             >
               <Tasto
                 acceso={schermiAttivi.length > 0}
-                titolo="Condividi uno schermo o una finestra"
+                titolo={t('Share a screen or a window')}
                 premi={apriCondivisione}
               >
                 <SchermoCondividi />
@@ -795,7 +896,7 @@ export default function OverlayChiamata({
             comandoRec.voci.length > 0 && (
               <ConFreccia
                 aperto={aperto === 'registra'}
-                etichetta="Scegli cosa registrare"
+                etichetta={t('Choose what to record')}
                 apri={
                   comandoRec.voci.length > 1 &&
                   !registrazione.registratore.mia &&
@@ -808,18 +909,26 @@ export default function OverlayChiamata({
                     il nome di chi non ha ancora risposto. Un pulsante che si
                     toglie di mezzo lascia chi lo cercava a chiedersi se se lo
                     sia immaginato, e non spiega niente a chi dovrebbe
-                    rispondere. */}
+                    rispondere.
+
+                    L'errore sta nel titolo e non solo dentro al pannello: da
+                    soli in stanza c'e' una cosa sola da registrare, quindi il
+                    pannello non si apre mai, e un errore che si legge solo li'
+                    dentro non si legge affatto — si preme, non parte niente, e
+                    non si sa perche'. */}
                 <Tasto
                   tono={registrazione.registratore.mia ? 'male' : 'normale'}
                   spento={!registrazione.registratore.mia && !!registrazione.registratore.bloccato}
                   titolo={
                     registrazione.registratore.mia
-                      ? `Ferma e salva: stai registrando ${registrazione.registratore.mia.nome}`
+                      ? t('Stop and save: you are recording {nome}', { nome: registrazione.registratore.mia.nome })
                       : registrazione.registratore.bloccato
                         ? registrazione.registratore.bloccato
                         : comandoRec.inArrivo
-                          ? 'Sto preparando la registrazione…'
-                          : `Registra ${comandoRec.voci[0].nome.toLowerCase()}`
+                          ? t('Getting the recording ready...')
+                          : comandoRec.errore
+                            ? comandoRec.errore
+                            : t('Record {cosa}', { cosa: comandoRec.voci[0].nome.toLowerCase() })
                   }
                   premi={() => {
                     if (registrazione.registratore.mia) registrazione.registratore.ferma()
@@ -833,6 +942,42 @@ export default function OverlayChiamata({
               </ConFreccia>
             )}
 
+          {/* Applaudire, accanto alle cose che si fanno **adesso** e non a
+              quelle che si accendono e restano accese. Si preme e succede, come
+              il riascolto: non e' un interruttore, e infatti non ha uno stato
+              acceso da disegnare.
+
+              Si puo' pestare quanto si vuole — la sessione tiene il passo
+              minimo, vedi `APPLAUSO_MINIMO_MS` — e c'e' anche la barra
+              spaziatrice, che e' dove la mano va da sola quando si vuole
+              battere le mani in fretta. */}
+          {applaudi && (
+            <Tasto tono="normale" titolo={t('Clap — or hit the space bar')} premi={applaudi}>
+              <Mani />
+            </Tasto>
+          )}
+
+          {/* La pulsantiera dei suoni.
+
+              Accanto all'applauso e non fra microfono e camera: quelli sono
+              interruttori — restano come li lasci — questo e' un colpo, come
+              battere le mani. La differenza si sente premendoli, ed e' la
+              stessa ragione per cui il riascolto sta dall'altra parte della
+              barra.
+
+              Il pannello resta aperto mentre si preme: nove volte su dieci si
+              preme due o tre suoni di fila, e un menu che si chiude al primo
+              clic costringerebbe a riaprirlo ogni volta. */}
+          {suoni?.pulsantiera.possibile && (
+            <Tasto
+              acceso={aperto === 'suoni'}
+              titolo={t('The server sounds: press one and everyone hears it')}
+              premi={() => setAperto(aperto === 'suoni' ? null : 'suoni')}
+            >
+              <Tasti />
+            </Tasto>
+          )}
+
           {/* Gli audio condivisi hanno una porta tutta loro, e non stanno
               nell'elenco delle condivisioni: uno schermo si guarda, un audio si
               ascolta, e mescolarli vuol dire cercare il volume della musica in
@@ -842,7 +987,7 @@ export default function OverlayChiamata({
             <span className="relative">
               <Tasto
                 acceso={aperto === 'audio'}
-                titolo={`${quantiAudio} audio condivisi: volumi e muto`}
+                titolo={t('{quanti} shared audio: volumes and mute', { quanti: quantiAudio })}
                 premi={() => setAperto(aperto === 'audio' ? null : 'audio')}
               >
                 <Onde attivo={qualcunoSuona} className="h-[18px] w-[18px]" />
@@ -850,9 +995,12 @@ export default function OverlayChiamata({
               {/* Il numero nel cerchio verde, come il pallino di stato
                   sull'icona dell'utente: dice quante ce ne sono senza dover
                   aprire niente. */}
-              <span className="numeri pointer-events-none absolute -right-0.5 -bottom-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ok px-1 text-[10px] font-semibold text-fondo ring-2 ring-fondo-2">
+              <Pastiglia
+                tono="ok"
+                className="pointer-events-none absolute -right-0.5 -bottom-0.5 h-4 min-w-4 px-1 ring-2 ring-fondo-2"
+              >
                 {quantiAudio}
-              </span>
+              </Pastiglia>
             </span>
           )}
 
@@ -861,14 +1009,15 @@ export default function OverlayChiamata({
               striscia delle persone per lasciare la sovraimpressione da sola
               in tutta la finestra. Senza niente in primo piano non avrebbe
               nessuna striscia da nascondere, e sarebbe un pulsante che non fa
-              niente. */}
+              niente. Lo stesso vale da soli in chiamata: chi decide e' Sala,
+              che e' l'unica a sapere chi c'e' accanto al riquadro grande. */}
           {soloGrande && (
             <Tasto
               acceso={soloGrande.attivo}
               titolo={
                 soloGrande.attivo
-                  ? 'Rimetti le persone accanto'
-                  : 'Solo la sovraimpressione: nascondi le persone'
+                  ? t('Put the people back alongside')
+                  : t('Foreground only: hide the people')
               }
               premi={soloGrande.alterna}
             >
@@ -893,8 +1042,8 @@ export default function OverlayChiamata({
             sua, e il rosso pieno lo si riconosce senza leggere niente. */}
         <button
           onClick={esci}
-          title="Esci dalla chiamata"
-          aria-label="Esci dalla chiamata"
+          title={t('Leave the call')}
+          aria-label={t('Leave the call')}
           className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-2xl bg-male text-white shadow-xl shadow-black/40 transition-colors hover:bg-male/80 [&>svg]:h-5 [&>svg]:w-5"
         >
           <Esci />
@@ -911,8 +1060,8 @@ export default function OverlayChiamata({
           secondo gruppo da un pulsante solo. */}
       <button
         onClick={schermoIntero.alterna}
-        title={schermoIntero.attivo ? 'Torna alle colonne' : 'A tutto schermo'}
-        aria-label={schermoIntero.attivo ? 'Torna alle colonne' : 'A tutto schermo'}
+        title={schermoIntero.attivo ? t('Back to the columns') : t('Full screen')}
+        aria-label={schermoIntero.attivo ? t('Back to the columns') : t('Full screen')}
         className="pointer-events-auto absolute right-5 bottom-6 hidden text-testo-3 transition-colors hover:text-testo md:block [&>svg]:h-5 [&>svg]:w-5"
       >
         {schermoIntero.attivo ? <SchermoNormale /> : <SchermoIntero />}
@@ -1021,7 +1170,7 @@ function ConFreccia({
   children,
   aperto,
   apri,
-  etichetta = 'Altre impostazioni'
+  etichetta = frase('More settings')
 }: {
   children: React.ReactNode
   aperto: boolean
@@ -1054,12 +1203,6 @@ function Pannello({ children }: { children: React.ReactNode }): React.JSX.Elemen
     <div className="max-h-[min(60dvh,30rem)] w-[min(18rem,calc(100vw-1rem))] space-y-3 overflow-y-auto rounded-xl border border-bordo bg-fondo-2 p-3 shadow-xl shadow-black/40">
       {children}
     </div>
-  )
-}
-
-function Etichetta({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <span className="mb-1 block text-[11px] tracking-wide text-testo-3 uppercase">{children}</span>
   )
 }
 
@@ -1127,6 +1270,7 @@ function MenuCamera({
   salva: (m: Partial<Impostazioni>) => void
   accesa: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const { tutti } = usaDispositivi()
   const video = useRef<HTMLVideoElement>(null)
   const [errore, setErrore] = useState<string | null>(null)
@@ -1162,24 +1306,24 @@ function MenuCamera({
   return (
     <Pannello>
       <div>
-        <Etichetta>Camera</Etichetta>
-        <select
+        <Etichetta className="mb-1 block">{t('Camera')}</Etichetta>
+        <Tendina
           className={CLASSI_SELECT}
-          value={impostazioni.cameraId ?? ''}
-          onChange={(e) => salva(scegli('camera', tutti, e.target.value))}
+          valore={impostazioni.cameraId ?? ''}
+          cambia={(v) => salva(scegli('camera', tutti, v))}
         >
-          <option value="">Predefinita</option>
+          <option value="">{t('Default')}</option>
           {vociTendina('camera', tutti, impostazioni).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
             </option>
           ))}
-        </select>
+        </Tendina>
       </div>
 
       <div className="aspect-video overflow-hidden rounded-lg bg-fondo">
         {errore ? (
-          <p className="p-3 text-[11px] text-attenzione">Non riesco ad aprirla: {errore}</p>
+          <Didascalia come="p" tono="attenzione" className="p-3">{t('I cannot open it:')} {t(errore)}</Didascalia>
         ) : (
           <video
             ref={video}
@@ -1193,9 +1337,9 @@ function MenuCamera({
         )}
       </div>
 
-      <p className="text-[11px] text-testo-3">
-        {accesa ? 'Stanno vedendo questa.' : 'Anteprima: non la sta vedendo nessuno.'}
-      </p>
+      <Didascalia come="p">
+        {accesa ? t('This is what they are seeing.') : t('Preview: nobody is seeing this.')}
+      </Didascalia>
     </Pannello>
   )
 }
@@ -1219,25 +1363,26 @@ function MenuCondivisioni({
   modifica: (id: string) => void
   smetti: (id: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <Pannello>
-      <Etichetta>Stai condividendo</Etichetta>
+      <Etichetta className="mb-1 block">{t('You are sharing')}</Etichetta>
       <div className="space-y-1.5">
         {schermi.map((schermo) => (
           <div key={schermo.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-xs text-testo">{schermo.etichetta}</span>
             <button
               onClick={() => modifica(schermo.id)}
-              title={`Impostazioni di ${schermo.etichetta} — qualita', audio, sorgente`}
-              aria-label={`Impostazioni di ${schermo.etichetta}`}
+              title={t('Settings of {nome} — quality, audio, source', { nome: schermo.etichetta })}
+              aria-label={t('Settings of {nome}', { nome: schermo.etichetta })}
               className="shrink-0 text-testo-3 hover:text-testo"
             >
               <Ingranaggio className="h-4 w-4" />
             </button>
             <button
               onClick={() => smetti(schermo.id)}
-              title={`Smetti di condividere ${schermo.etichetta}`}
-              aria-label={`Smetti di condividere ${schermo.etichetta}`}
+              title={t('Stop sharing {nome}', { nome: schermo.etichetta })}
+              aria-label={t('Stop sharing {nome}', { nome: schermo.etichetta })}
               className="shrink-0 text-male hover:opacity-80"
             >
               <SchermoStop className="h-4 w-4" />
@@ -1281,17 +1426,18 @@ function MenuAudio({
   /** Stacca davvero la traccia: non e' il muto, e' smettere di scaricarla. */
   smettiLoro: (id: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <Pannello>
       {miei.length > 0 && (
         <div>
-          <Etichetta>Stai condividendo</Etichetta>
+          <Etichetta className="mb-1 block">{t('You are sharing')}</Etichetta>
           <div className="space-y-2">
             {miei.map((a) => (
               <RigaAudio
                 key={a.id}
                 nome={a.etichetta}
-                sotto="quanto forte esce da te"
+                sotto={t('how loud it comes out of you')}
                 volume={a.volume}
                 muto={a.muto}
                 cambia={(v) => volumeMio(a.id, v)}
@@ -1309,7 +1455,7 @@ function MenuAudio({
 
       {loro.length > 0 && (
         <div>
-          <Etichetta>Stai ascoltando</Etichetta>
+          <Etichetta className="mb-1 block">{t('You are listening')}</Etichetta>
           <div className="space-y-2">
             {loro.map((a) => (
               <RigaAudio
@@ -1317,8 +1463,8 @@ function MenuAudio({
                 nome={a.etichetta}
                 sotto={
                   a.ascoltato
-                    ? `da ${a.nome} — solo per te`
-                    : `da ${a.nome} — staccata, non la stai ricevendo`
+                    ? t('from {nome} — just for you', { nome: a.nome })
+                    : t('from {nome} — unplugged, you are not receiving it', { nome: a.nome })
                 }
                 volume={a.volume}
                 muto={a.muto}
@@ -1364,14 +1510,15 @@ function RigaAudio({
   /** Torna a riceverla. Solo su una staccata. */
   riapri?: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <div>
       <div className="flex items-center gap-2">
         <button
           onClick={alterna}
           disabled={staccato}
-          title={muto ? `Riattiva ${nome}` : `Zittisci ${nome}`}
-          aria-label={muto ? `Riattiva ${nome}` : `Zittisci ${nome}`}
+          title={muto ? t('Unmute {nome}', { nome }) : t('Mute {nome}', { nome })}
+          aria-label={muto ? t('Unmute {nome}', { nome }) : t('Mute {nome}', { nome })}
           className={`shrink-0 disabled:opacity-40 ${
             muto || staccato ? 'text-male' : 'text-testo-3 hover:text-testo'
           }`}
@@ -1384,16 +1531,16 @@ function RigaAudio({
         </button>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs text-testo">{nome}</span>
-          <span className="block truncate text-[10px] text-testo-3">{sotto}</span>
+          <Didascalia misura={10} className="block truncate">{sotto}</Didascalia>
         </span>
-        <span className="numeri shrink-0 text-[10px] text-testo-3">
+        <Numero misura={10} className="shrink-0">
           {Math.round(volume * 100)}%
-        </span>
+        </Numero>
         {chiudi && (
           <button
             onClick={chiudi}
-            title={`Smetti ${nome}`}
-            aria-label={`Smetti ${nome}`}
+            title={t('Stop {nome}', { nome })}
+            aria-label={t('Stop {nome}', { nome })}
             className="shrink-0 text-male hover:opacity-80"
           >
             <SchermoStop className="h-4 w-4" />
@@ -1402,8 +1549,8 @@ function RigaAudio({
         {riapri && (
           <button
             onClick={riapri}
-            title={`Torna ad ascoltare ${nome}`}
-            aria-label={`Torna ad ascoltare ${nome}`}
+            title={t('Listen to {nome} again', { nome })}
+            aria-label={t('Listen to {nome} again', { nome })}
             className="shrink-0 text-ok hover:opacity-80"
           >
             <SchermoCondividi className="h-4 w-4" />
@@ -1418,7 +1565,7 @@ function RigaAudio({
         value={volume}
         disabled={staccato}
         onChange={(e) => cambia(Number(e.target.value))}
-        aria-label={`Volume di ${nome}`}
+        aria-label={t('Volume of {nome}', { nome })}
         className="mt-1 w-full disabled:opacity-40"
       />
     </div>

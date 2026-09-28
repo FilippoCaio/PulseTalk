@@ -6,6 +6,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
+import { frase, riempi } from '../frasi.mjs';
 
 const HTML_MAX = 512 * 1024;
 const IMMAGINE_MAX = 2 * 1024 * 1024;
@@ -66,12 +67,12 @@ export function creaAnteprimeLink() {
 }
 
 async function scarica(iniziale, { massimo, tipo }, salti = 0) {
-  if (salti > REDIRECT_MAX) throw errore('troppi reindirizzamenti', 422);
+  if (salti > REDIRECT_MAX) throw errore(frase('too many redirects'), 422);
   const url = urlPubblico(iniziale);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const indirizzi = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true, verbatim: true });
   if (indirizzi.length === 0 || indirizzi.some((voce) => nonPubblico(voce.address))) {
-    throw errore('questo indirizzo non e\' pubblico', 422);
+    throw errore(frase('this address is not public'), 422);
   }
   const scelto = indirizzi[0];
 
@@ -79,8 +80,8 @@ async function scarica(iniziale, { massimo, tipo }, salti = 0) {
   if (risposta.stato >= 300 && risposta.stato < 400 && risposta.location) {
     return scarica(new URL(risposta.location, url), { massimo, tipo }, salti + 1);
   }
-  if (risposta.stato < 200 || risposta.stato >= 300) throw errore(`la pagina risponde ${risposta.stato}`, 422);
-  if (!risposta.contentType.toLowerCase().startsWith(tipo)) throw errore('il contenuto non ha un formato utilizzabile', 422);
+  if (risposta.stato < 200 || risposta.stato >= 300) throw errore(riempi('the page answers {stato}', { stato: risposta.stato }), 422);
+  if (!risposta.contentType.toLowerCase().startsWith(tipo)) throw errore(frase('the content is not in a usable format'), 422);
   return { url, corpo: risposta.corpo, contentType: risposta.contentType.split(';')[0] };
 }
 
@@ -130,7 +131,7 @@ function richiestaFissata(url, indirizzo, massimo) {
         risposta.on('data', (pezzo) => {
           quanti += pezzo.length;
           if (quanti > massimo) {
-            richiesta.destroy(errore('il contenuto e\' troppo grande', 413));
+            richiesta.destroy(errore(frase('the content is too big'), 413));
             return;
           }
           pezzi.push(pezzo);
@@ -143,7 +144,7 @@ function richiestaFissata(url, indirizzo, massimo) {
         }));
       },
     );
-    richiesta.setTimeout(5000, () => richiesta.destroy(errore('la pagina impiega troppo tempo', 504)));
+    richiesta.setTimeout(5000, () => richiesta.destroy(errore(frase('the page takes too long'), 504)));
     richiesta.on('error', reject);
     richiesta.end();
   });
@@ -154,12 +155,12 @@ function urlPubblico(grezzo) {
   try {
     url = grezzo instanceof URL ? grezzo : new URL(String(grezzo));
   } catch {
-    throw errore('URL non valido', 400);
+    throw errore(frase('invalid URL'), 400);
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw errore('serve un URL HTTP/HTTPS senza credenziali', 400);
+    throw errore(frase('an HTTP/HTTPS URL without credentials is needed'), 400);
   }
-  if (url.port && !['80', '443'].includes(url.port)) throw errore('porta URL non consentita', 422);
+  if (url.port && !['80', '443'].includes(url.port)) throw errore(frase('URL port not allowed'), 422);
   return url;
 }
 

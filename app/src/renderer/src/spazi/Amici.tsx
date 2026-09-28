@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Amicizie, Profilo } from '@shared/tipi'
 import type { Api } from '../lib/api'
-import { coloreDi, inizialiDi } from '../lib/avatar'
-import { Avviso, Bottone, BottoneIcona, Campo, classiInput } from '../ui'
+import { inizialiDi } from '../lib/avatar'
+import { Avviso, Bottone, BottoneIcona, Campo, Iniziali, Intestazione, classiInput } from '../ui'
 import { Campanella, CampanellaSpenta, Chiudi, Espelli, Spunta, Utenti } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Gli amici.
@@ -36,6 +37,7 @@ export default function Amici({
   ricarica: () => void
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [nomeUtente, setNomeUtente] = useState('')
   const [errore, setErrore] = useState<string | null>(null)
   const [esito, setEsito] = useState<string | null>(null)
@@ -62,7 +64,7 @@ export default function Amici({
     void fai(async () => {
       await api.chiediAmicizia({ nomeUtente: pulito })
       setNomeUtente('')
-    }, 'Richiesta mandata.')
+    }, t('Request sent.'))
   }
 
   return (
@@ -77,20 +79,20 @@ export default function Amici({
         <header className="flex items-center justify-between border-b border-bordo px-5 py-4">
           <h2 className="flex items-center gap-2 font-semibold">
             <Utenti className="h-4 w-4 text-testo-3" />
-            Amici
+            {t('Friends')}
           </h2>
-          <BottoneIcona tono="fantasma" onClick={chiudi} title="Chiudi">
+          <BottoneIcona tono="fantasma" onClick={chiudi} title={t('Close')}>
             <Chiudi />
           </BottoneIcona>
         </header>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
           {esito && <Avviso tono="neutro">{esito}</Avviso>}
 
           <Campo
-            etichetta="Aggiungi per nome utente"
-            aiuto="Quello con la chiocciola, non il nome visibile: e' unico, e non si sbaglia persona."
+            etichetta={t('Add by username')}
+            aiuto={t('The one with the at sign, not the display name: it is unique, so you cannot get the wrong person.')}
           >
             <div className="flex gap-2">
               <input
@@ -102,19 +104,19 @@ export default function Amici({
                 spellCheck={false}
               />
               <Bottone tono="vivo" disabled={inCorso || !nomeUtente.trim()} onClick={chiedi}>
-                Chiedi
+                {t('Ask')}
               </Bottone>
             </div>
           </Campo>
 
           {amicizie === null ? (
-            <p className="respiro text-sm text-testo-3">carico…</p>
+            <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
           ) : (
             <>
               <Elenco
-                titolo="Ti hanno chiesto"
+                titolo={t('They asked you')}
                 persone={amicizie.ricevute}
-                vuoto="Nessuna richiesta in attesa."
+                vuoto={t('No requests waiting.')}
               >
                 {(persona) => (
                   <>
@@ -122,7 +124,7 @@ export default function Amici({
                       tono="acceso"
                       disabled={inCorso}
                       onClick={() => void fai(() => api.accettaAmicizia(persona.id))}
-                      title={`Accetta ${persona.nome}`}
+                      title={t('Accept {nome}', { nome: persona.nome })}
                     >
                       <Spunta className="h-4 w-4" />
                     </BottoneIcona>
@@ -131,7 +133,7 @@ export default function Amici({
                       className="text-male"
                       disabled={inCorso}
                       onClick={() => void fai(() => api.togliAmicizia(persona.id))}
-                      title={`Rifiuta ${persona.nome}`}
+                      title={t('Decline {nome}', { nome: persona.nome })}
                     >
                       <Chiudi className="h-4 w-4" />
                     </BottoneIcona>
@@ -139,7 +141,7 @@ export default function Amici({
                 )}
               </Elenco>
 
-              <Elenco titolo="Amici" persone={amicizie.amici} vuoto="Ancora nessuno.">
+              <Elenco titolo={t('Friends')} persone={amicizie.amici} vuoto={t('Nobody yet.')}>
                 {(persona) => (
                   <>
                     {/* La campanella e' per persona e non per canale: quello
@@ -150,8 +152,8 @@ export default function Amici({
                       onClick={() => alternaAvviso(persona.id)}
                       title={
                         avvisi.includes(persona.id)
-                          ? `Smetti di avvisarmi quando entra ${persona.nome}`
-                          : `Avvisami quando ${persona.nome} entra in un vocale`
+                          ? t('Stop telling me when {nome} joins', { nome: persona.nome })
+                          : t('Tell me when {nome} joins a voice channel', { nome: persona.nome })
                       }
                     >
                       {avvisi.includes(persona.id) ? (
@@ -166,7 +168,7 @@ export default function Amici({
                       className="text-male"
                       disabled={inCorso}
                       onClick={() => void fai(() => api.togliAmicizia(persona.id))}
-                      title={`Smetti di essere amico di ${persona.nome}`}
+                      title={t('Stop being friends with {nome}', { nome: persona.nome })}
                     >
                       <Espelli className="h-4 w-4" />
                     </BottoneIcona>
@@ -175,16 +177,16 @@ export default function Amici({
               </Elenco>
 
               <Elenco
-                titolo="In attesa di risposta"
+                titolo={t('Waiting for an answer')}
                 persone={amicizie.inviate}
-                vuoto="Nessuna richiesta mandata."
+                vuoto={t('No requests sent.')}
               >
                 {(persona) => (
                   <BottoneIcona
                     tono="fantasma"
                     disabled={inCorso}
                     onClick={() => void fai(() => api.togliAmicizia(persona.id))}
-                    title={`Annulla la richiesta a ${persona.nome}`}
+                    title={t('Cancel the request to {nome}', { nome: persona.nome })}
                   >
                     <Chiudi className="h-4 w-4" />
                   </BottoneIcona>
@@ -211,10 +213,10 @@ function Elenco({
 }): React.JSX.Element {
   return (
     <section className="space-y-1">
-      <h3 className="text-xs font-semibold tracking-wide text-testo-2 uppercase">
+      <Intestazione>
         {titolo}
         {persone.length > 0 && <span className="text-testo-3"> ({persone.length})</span>}
-      </h3>
+      </Intestazione>
 
       {persone.length === 0 ? (
         <p className="text-sm text-testo-3">{vuoto}</p>
@@ -231,12 +233,7 @@ function Elenco({
                 className="h-7 w-7 shrink-0 rounded-full object-cover"
               />
             ) : (
-              <span
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-black/75"
-                style={{ background: coloreDi(`u${persona.id}`) }}
-              >
-                {inizialiDi(persona.nome)}
-              </span>
+              <Iniziali identita={`u${persona.id}`}>{inizialiDi(persona.nome)}</Iniziali>
             )}
             <span className="min-w-0 flex-1 truncate text-sm">
               {persona.nome}

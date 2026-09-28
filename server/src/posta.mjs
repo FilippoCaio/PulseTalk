@@ -25,6 +25,7 @@
 import { createConnection } from 'node:net';
 import { connect as connectTls } from 'node:tls';
 import { hostname } from 'node:os';
+import { frase, riempi } from './frasi.mjs';
 
 /** Oltre questo, si smette di aspettare. Un server di posta lento e' un server rotto. */
 const TIMEOUT_MS = 15_000;
@@ -86,7 +87,7 @@ function creaDialogo(presa) {
   };
 
   presa.on('error', muori);
-  presa.on('close', () => muori(rotta ?? new Error('il server di posta ha chiuso il collegamento')));
+  presa.on('close', () => muori(rotta ?? new Error(frase('the mail server closed the connection'))));
 
   return {
     /** La prossima risposta completa: quella gia' arrivata, o la prima che arrivera'. */
@@ -105,7 +106,7 @@ function creaDialogo(presa) {
       if (attesi && !attesi.includes(codice)) {
         // Il testo del server dentro all'errore: "535 autenticazione fallita"
         // dice cosa fare, "codice inatteso 535" no.
-        throw new Error(`il server di posta ha risposto: ${testo.split('\n').pop()?.trim() ?? codice}`);
+        throw new Error(riempi('the mail server answered: {risposta}', { risposta: testo.split('\n').pop()?.trim() ?? codice }));
       }
       return { codice, testo };
     },
@@ -120,7 +121,7 @@ function apri({ host, porta, tls }) {
       : createConnection({ host, port: porta }, () => risolvi(presa));
 
     presa.setTimeout(TIMEOUT_MS, () => {
-      presa.destroy(new Error(`il server di posta non ha risposto entro ${TIMEOUT_MS / 1000} secondi`));
+      presa.destroy(new Error(riempi('the mail server did not answer within {secondi} seconds', { secondi: TIMEOUT_MS / 1000 })));
     });
     presa.once('error', rifiuta);
   });
@@ -137,7 +138,7 @@ function elevaATls(presa, host) {
   return new Promise((risolvi, rifiuta) => {
     const cifrata = connectTls({ socket: presa, servername: host }, () => risolvi(cifrata));
     cifrata.setTimeout(TIMEOUT_MS, () => {
-      cifrata.destroy(new Error('il server di posta non ha completato il TLS in tempo'));
+      cifrata.destroy(new Error(frase('the mail server did not complete TLS in time')));
     });
     cifrata.once('error', rifiuta);
   });
@@ -267,8 +268,8 @@ export function creaPosta(config) {
     mittente: posta.mittente ?? '',
 
     async invia({ a, oggetto, testo }) {
-      if (!disponibile) throw new Error('la posta non e\' configurata su questo server');
-      if (!indirizzoValido(a)) throw new Error('indirizzo di posta non valido');
+      if (!disponibile) throw new Error(frase('mail is not configured on this server'));
+      if (!indirizzoValido(a)) throw new Error(frase('invalid email address'));
       await spedisci(posta, { a, oggetto, testo });
     },
 
@@ -280,7 +281,7 @@ export function creaPosta(config) {
      * cento delle configurazioni — senza consegnare posta a nessuno.
      */
     async prova() {
-      if (!disponibile) throw new Error('mancano indirizzo del server e mittente');
+      if (!disponibile) throw new Error(frase('server address and sender are missing'));
       const { host, porta, utente, password, tls } = posta;
       let presa = await apri({ host, porta, tls });
       let dialogo = creaDialogo(presa);
@@ -297,7 +298,7 @@ export function creaPosta(config) {
         } else if (!tls) {
           // Vale la pena dirlo: funziona, ma la password del mittente sta
           // viaggiando in chiaro, e chi legge questo esito puo' decidere.
-          return { ok: true, avviso: 'il server non offre STARTTLS: le credenziali viaggiano in chiaro' };
+          return { ok: true, avviso: frase('the server does not offer STARTTLS: the credentials travel in plain text') };
         }
 
         if (utente) {

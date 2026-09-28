@@ -69,6 +69,85 @@ export async function creaGettone({
   return gettone.toJwt();
 }
 
+/**
+ * Il gettone di una browser source: entra, guarda, e non dice niente.
+ *
+ * Serve a una pagina che nessuno ha fatto accedere — quella che OBS apre in un
+ * browser suo, senza sessione e senza password — e quindi e' l'unico gettone
+ * di questo file che non appartiene a una persona. Da qui le tre differenze:
+ *
+ *   `canPublish: false`      una sorgente non ha ne' microfono ne' camera, e
+ *                            un gettone che potrebbe pubblicare sarebbe un
+ *                            partecipante in piu' che entra in stanza senza
+ *                            che nessuno l'abbia invitato;
+ *   `canPublishData: false`  non ha niente da dire agli altri, e soprattutto
+ *                            non deve poter scrivere attributi: e' li' proprio
+ *                            perche' qualcuno ha acconsentito a essere
+ *                            guardato, non a essere impersonato;
+ *   `identity` sua           `obs-<qualcosa>`, che non e' `u<id>` di nessuno.
+ *                            LiveKit butta fuori chi entra con l'identita' di
+ *                            un altro: con `u12` la sorgente scalzerebbe dalla
+ *                            chiamata proprio la persona che sta riprendendo.
+ *
+ * Il nome invece resta vuoto: nell'elenco dei partecipanti questa non e'
+ * nessuno, e non deve comparire nella stanza come una persona in piu'.
+ */
+export async function creaGettoneSpia({ identita, stanza, nome = '', config, ttlSec }) {
+  const gettone = new AccessToken(config.sfuChiave, config.sfuSegreto, {
+    identity: identita,
+    name: nome,
+    ttl: ttlSec ?? config.gettoneTtlSec,
+  });
+
+  gettone.addGrant({
+    room: stanza,
+    roomJoin: true,
+    canSubscribe: true,
+    canPublish: false,
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+  });
+
+  return gettone.toJwt();
+}
+
+/**
+ * Il gettone della stanzetta in cui si sussurra: solo voce, e solo in due.
+ *
+ * Piu' stretto di quello della stanza grande, e ogni restrizione risponde a una
+ * domanda precisa:
+ *
+ *   solo il microfono   `canPublishSources` elencato per esteso, cosi' dentro a
+ *                       un sussurro non si accende una camera e non si condivide
+ *                       uno schermo. Non e' una stanza, e' un orecchio;
+ *   niente dati         non c'e' niente da dirsi che non sia voce, e gli inviti
+ *                       viaggiano nella stanza grande dove i due si vedono;
+ *   niente metadati     nessuna mano alzata, nessun «sto scrivendo». Qui dentro
+ *                       non c'e' interfaccia da muovere.
+ *
+ * L'identita' resta `u<id>` come sempre: e' un'altra stanza, quindi non
+ * scalza niente, e serve all'altro per sapere chi sta sentendo.
+ */
+export async function creaGettoneSussurro({ utente, stanza, config }) {
+  const gettone = new AccessToken(config.sfuChiave, config.sfuSegreto, {
+    identity: `u${utente.id}`,
+    name: utente.nome,
+    ttl: config.gettoneTtlSec,
+  });
+
+  gettone.addGrant({
+    room: stanza,
+    roomJoin: true,
+    canSubscribe: true,
+    canPublish: true,
+    canPublishSources: [TrackSource.MICROPHONE],
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+  });
+
+  return gettone.toJwt();
+}
+
 /** Le quattro sorgenti che LiveKit distingue, nell'ordine in cui le pensiamo. */
 const TUTTE_LE_SORGENTI = [
   TrackSource.CAMERA,
@@ -209,6 +288,13 @@ export class Presenze {
             schermi: p.tracks.filter((t) => t.source === 3 /* SCREEN_SHARE */).length,
             camera: p.tracks.some((t) => t.source === 1 /* CAMERA */),
             microfono: p.tracks.some((t) => t.source === 2 /* MICROPHONE */ && !t.muted),
+            // Cio' che il client dice di se': la mano alzata, il "sto
+            // scrivendo", il consenso alla registrazione, e da adesso anche
+            // quanto segnale sta entrando nel suo microfono. Sono tutte cose
+            // che solo lui puo' sapere - il livello del microfono la SFU non
+            // lo misura - e per questo viaggiano di qua invece che in una
+            // rotta a parte.
+            attributi: p.attributes ?? {},
           })),
         );
       }

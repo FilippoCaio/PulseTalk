@@ -55,6 +55,26 @@ export default defineConfig({
   build: {
     outDir: USCITA,
     emptyOutDir: true,
+    /*
+     * Due ingressi e non uno: l'applicazione, e la finestra per OBS.
+     *
+     * `obs.html` e' la stessa applicazione con un'altra radice — un
+     * partecipante solo, su fondo trasparente, senza niente attorno (vedi
+     * `src/obs.tsx`). Costruito qui e non in un progetto a parte perche' usa
+     * lo stesso `Personaggio` e lo stesso rilevatore di voci: due copie di
+     * quel disegno divergerebbero al primo ritocco, e la faccia in diretta
+     * sarebbe diversa da quella in chiamata.
+     *
+     * Nel pacchetto Electron non c'e', e non serve: l'indirizzo che si incolla
+     * in OBS punta sempre al server, che e' l'unico posto raggiungibile da un
+     * programma che non ha fatto l'accesso.
+     */
+    rollupOptions: {
+      input: {
+        index: resolve(import.meta.dirname, 'src/renderer/index.html'),
+        obs: resolve(import.meta.dirname, 'src/renderer/obs.html')
+      }
+    },
     // La versione web gira su browser veri, non solo su quello di Electron:
     // il bersaglio e' piu' prudente di quello del renderer.
     target: 'es2022'

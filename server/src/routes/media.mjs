@@ -19,6 +19,7 @@
 import { richiedeRuolo } from '../auth.mjs';
 import { posizioneAttesa } from '../dati/media.mjs';
 import { accessoAlCanale } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 /** L'identificativo di un video di YouTube: undici caratteri, e nient'altro. */
 const VIDEO_YOUTUBE = /^[A-Za-z0-9_-]{11}$/;
@@ -113,9 +114,9 @@ export function rotteMedia(app, { db, eventi }) {
   /** La sessione, se e' di un canale che questa persona puo' vedere. */
   function suaSessione(richiesta) {
     const sessione = db.media.perId(Number(richiesta.params.sessione));
-    if (!sessione) return { errore: 'sessione inesistente', stato: 404 };
+    if (!sessione) return { errore: frase('session not found'), stato: 404 };
     const ctx = contesto(richiesta, sessione.canale);
-    if (ctx.errore) return { errore: 'sessione inesistente', stato: 404 };
+    if (ctx.errore) return { errore: frase('session not found'), stato: 404 };
     return { sessione, ctx };
   }
 
@@ -143,11 +144,11 @@ export function rotteMedia(app, { db, eventi }) {
       const ctx = contesto(richiesta, richiesta.params.canale);
       if (ctx.errore) return risposta.code(ctx.stato).send({ errore: ctx.errore });
       if (!ctx.puoComandare) {
-        return risposta.code(403).send({ errore: 'non puoi aprire una sessione condivisa qui' });
+        return risposta.code(403).send({ errore: frase('you cannot open a shared session here') });
       }
 
       const tipo = richiesta.body?.tipo;
-      if (!TIPI.includes(tipo)) return risposta.code(400).send({ errore: 'tipo sconosciuto' });
+      if (!TIPI.includes(tipo)) return risposta.code(400).send({ errore: frase('unknown type') });
 
       const provider = tipo === 'musica' ? String(richiesta.body?.provider ?? 'spotify') : null;
 
@@ -169,7 +170,7 @@ export function rotteMedia(app, { db, eventi }) {
       const trovata = suaSessione(richiesta);
       if (trovata.errore) return risposta.code(trovata.stato).send({ errore: trovata.errore });
       if (!trovata.ctx.puoComandare && trovata.sessione.host !== richiesta.utente.id) {
-        return risposta.code(403).send({ errore: 'non puoi chiudere questa sessione' });
+        return risposta.code(403).send({ errore: frase('you cannot close this session') });
       }
 
       db.media.chiudi(trovata.sessione.id);
@@ -216,7 +217,7 @@ export function rotteMedia(app, { db, eventi }) {
       const trovata = suaSessione(richiesta);
       if (trovata.errore) return risposta.code(trovata.stato).send({ errore: trovata.errore });
       if (!trovata.ctx.puoComandare) {
-        return risposta.code(403).send({ errore: 'qui puoi solo guardare' });
+        return risposta.code(403).send({ errore: frase('here you can only watch') });
       }
 
       const { azione } = richiesta.body ?? {};
@@ -244,7 +245,7 @@ export function rotteMedia(app, { db, eventi }) {
 
         case 'cambia': {
           const scelto = riferimentoValido(sessione.tipo, richiesta.body?.riferimento);
-          if (!scelto) return risposta.code(400).send({ errore: 'riferimento non valido' });
+          if (!scelto) return risposta.code(400).send({ errore: frase('invalid reference') });
           modifiche = {
             riferimento: scelto,
             titolo: String(richiesta.body?.titolo ?? '').slice(0, 200),
@@ -258,7 +259,7 @@ export function rotteMedia(app, { db, eventi }) {
         case 'prossimo': {
           const voce = db.media.prossimo(sessione.id);
           if (!voce) {
-            return risposta.code(400).send({ errore: 'la coda e\' vuota' });
+            return risposta.code(400).send({ errore: frase('the queue is empty') });
           }
           db.media.segnaSuonato(voce.id);
           modifiche = {
@@ -273,7 +274,7 @@ export function rotteMedia(app, { db, eventi }) {
         }
 
         default:
-          return risposta.code(400).send({ errore: 'azione sconosciuta' });
+          return risposta.code(400).send({ errore: frase('unknown action') });
       }
 
       const aggiornata = db.media.aggiornaStato(sessione.id, modifiche);
@@ -294,10 +295,10 @@ export function rotteMedia(app, { db, eventi }) {
       // Se lo prende chi comanda, oppure lo passa chi ce l'ha adesso.
       const suo = trovata.sessione.host === richiesta.utente.id;
       if (!suo && !trovata.ctx.puoComandare) {
-        return risposta.code(403).send({ errore: 'non puoi cambiare chi guida' });
+        return risposta.code(403).send({ errore: frase('you cannot change who leads') });
       }
       if (!trovata.ctx.destinatari.includes(chi)) {
-        return risposta.code(400).send({ errore: 'chi guida deve poter vedere questo canale' });
+        return risposta.code(400).send({ errore: frase('whoever leads must be able to see this channel') });
       }
 
       const aggiornata = db.media.cambiaHost(trovata.sessione.id, chi);
@@ -319,10 +320,10 @@ export function rotteMedia(app, { db, eventi }) {
       // punto di una coda condivisa. Chi ha il permesso decide cosa parte
       // adesso; chi non ce l'ha mette in fila e aspetta il suo turno.
       const scelto = riferimentoValido(trovata.sessione.tipo, richiesta.body?.riferimento);
-      if (!scelto) return risposta.code(400).send({ errore: 'riferimento non valido' });
+      if (!scelto) return risposta.code(400).send({ errore: frase('invalid reference') });
 
       if (db.media.coda(trovata.sessione.id).length >= 200) {
-        return risposta.code(400).send({ errore: 'la coda e\' piena' });
+        return risposta.code(400).send({ errore: frase('the queue is full') });
       }
 
       const voce = db.media.accoda(trovata.sessione.id, {
@@ -347,11 +348,11 @@ export function rotteMedia(app, { db, eventi }) {
 
       const voce = db.media.voce(Number(richiesta.params.voce));
       if (!voce || voce.sessione !== trovata.sessione.id) {
-        return risposta.code(404).send({ errore: 'questa voce non c\'e\'' });
+        return risposta.code(404).send({ errore: frase('this entry is not there') });
       }
       // Il proprio brano sempre, quello degli altri solo comandando.
       if (voce.aggiuntoDa !== richiesta.utente.id && !trovata.ctx.puoComandare) {
-        return risposta.code(403).send({ errore: 'non puoi togliere cio\' che ha messo un altro' });
+        return risposta.code(403).send({ errore: frase('you cannot remove what someone else added') });
       }
 
       db.media.togli(voce.id);
@@ -367,7 +368,7 @@ export function rotteMedia(app, { db, eventi }) {
       const trovata = suaSessione(richiesta);
       if (trovata.errore) return risposta.code(trovata.stato).send({ errore: trovata.errore });
       if (!trovata.ctx.puoComandare) {
-        return risposta.code(403).send({ errore: 'non puoi riordinare la coda' });
+        return risposta.code(403).send({ errore: frase('you cannot reorder the queue') });
       }
 
       const ordine = Array.isArray(richiesta.body?.ordine) ? richiesta.body.ordine : [];

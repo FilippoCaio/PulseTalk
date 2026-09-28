@@ -18,6 +18,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlCanale } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
   const contesto = (richiesta, risposta) => {
@@ -27,7 +28,7 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
       return null;
     }
     if (esito.canale.tipo !== 'voce') {
-      risposta.code(422).send({ errore: 'Auto Writer si usa in un canale vocale' });
+      risposta.code(422).send({ errore: frase('Auto Writer is used in a voice channel') });
       return null;
     }
     return esito;
@@ -49,7 +50,7 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
     if (!servizi.aiPer(richiesta.utente).capabilities.stt) {
       return risposta.code(501).send({ errore: motivoSttSpento(servizi, richiesta.utente) });
     }
-    if (leggi(db, esito.canale.id)) return risposta.code(409).send({ errore: 'Auto Writer e\' gia\' stato richiesto' });
+    if (leggi(db, esito.canale.id)) return risposta.code(409).send({ errore: frase('Auto Writer has already been requested') });
 
     const dentro = await presenze.leggi();
     const partecipanti = new Set();
@@ -58,7 +59,7 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
       if (id) partecipanti.add(Number(id));
     }
     if (!partecipanti.has(richiesta.utente.id)) {
-      return risposta.code(409).send({ errore: 'devi essere realmente nel canale vocale per chiedere Auto Writer' });
+      return risposta.code(409).send({ errore: frase('you must actually be in the voice channel to request Auto Writer') });
     }
     const transazione = db.sql.transaction(() => {
       const ins = db.sql.prepare(
@@ -83,13 +84,13 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
     const esito = contesto(richiesta, risposta);
     if (!esito) return;
     const sessione = leggi(db, esito.canale.id);
-    if (!sessione) return risposta.code(404).send({ errore: 'nessuna richiesta Auto Writer attiva' });
+    if (!sessione) return risposta.code(404).send({ errore: frase('no active Auto Writer request') });
     await sincronizzaPartecipanti(db, presenze, esito);
     const consenso = richiesta.body?.consenso === true;
     const cambia = db.sql.prepare(
       'UPDATE consensi_trascrizione SET consenso = ?, istante = ? WHERE trascrizione = ? AND utente = ?',
     ).run(consenso ? 1 : 0, Date.now(), sessione.id, richiesta.utente.id);
-    if (!cambia.changes) return risposta.code(403).send({ errore: 'non eri fra i partecipanti chiamati a consentire' });
+    if (!cambia.changes) return risposta.code(403).send({ errore: frase('you were not among the participants asked to consent') });
 
     // Un rifiuto vale per chi lo dice, e per nessun altro: la sua voce non
     // parte piu' e la trascrizione smette di essere sua, ma la stanza va avanti
@@ -107,13 +108,13 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
     if (!esito) return;
     await sincronizzaPartecipanti(db, presenze, esito);
     const sessione = leggi(db, esito.canale.id);
-    if (!sessione || sessione.stato !== 'attiva') return risposta.code(409).send({ errore: 'Auto Writer non e\' attivo' });
+    if (!sessione || sessione.stato !== 'attiva') return risposta.code(409).send({ errore: frase('Auto Writer is not active') });
     const consentito = sessione.consensi.some((c) => c.utente === richiesta.utente.id && c.consenso === true);
-    if (!consentito) return risposta.code(403).send({ errore: 'manca il consenso alla trascrizione' });
+    if (!consentito) return risposta.code(403).send({ errore: frase('consent to transcription is missing') });
     const tipo = String(richiesta.body?.tipo ?? 'audio/webm').slice(0, 80);
     let corpo;
     try { corpo = Buffer.from(String(richiesta.body?.audio ?? ''), 'base64'); } catch { corpo = Buffer.alloc(0); }
-    if (!corpo.length || corpo.length > 1_400_000 || !tipo.startsWith('audio/')) return risposta.code(400).send({ errore: 'segmento audio non valido' });
+    if (!corpo.length || corpo.length > 1_400_000 || !tipo.startsWith('audio/')) return risposta.code(400).send({ errore: frase('invalid audio segment') });
     // La chiave e' quella di chi sta parlando, non quella del server.
     //
     // E' l'unico modo che rende onesta la modalita' «ognuno la sua»: in una
@@ -136,9 +137,9 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
     const esito = contesto(richiesta, risposta);
     if (!esito) return;
     const sessione = leggi(db, esito.canale.id);
-    if (!sessione) return risposta.code(404).send({ errore: 'Auto Writer non attivo' });
+    if (!sessione) return risposta.code(404).send({ errore: frase('Auto Writer not active') });
     if (sessione.richiestoDa !== richiesta.utente.id && !esito.permessi.has('manageVoiceMembers')) {
-      return risposta.code(403).send({ errore: 'solo chi l\'ha richiesto o un moderatore puo fermarlo' });
+      return risposta.code(403).send({ errore: frase('only whoever requested it or a moderator can stop it') });
     }
     db.sql.prepare("UPDATE trascrizioni SET stato = 'chiusa', chiuso = ? WHERE id = ?").run(Date.now(), sessione.id);
     notifica(esito);
@@ -149,17 +150,17 @@ export function rotteAutoWriter(app, { db, eventi, servizi, presenze }) {
     const esito = contesto(richiesta, risposta);
     if (!esito) return;
     const ultima = db.sql.prepare('SELECT * FROM trascrizioni WHERE canale = ? ORDER BY id DESC LIMIT 1').get(esito.canale.id);
-    if (!ultima) return risposta.code(404).send({ errore: 'non esiste una trascrizione da riassumere' });
+    if (!ultima) return risposta.code(404).send({ errore: frase('there is no transcript to summarise') });
     const autorizzato = db.sql.prepare(
       'SELECT 1 FROM consensi_trascrizione WHERE trascrizione = ? AND utente = ? AND consenso = 1',
     ).get(ultima.id, richiesta.utente.id);
-    if (!autorizzato) return risposta.code(404).send({ errore: 'non esiste una trascrizione da riassumere' });
+    if (!autorizzato) return risposta.code(404).send({ errore: frase('there is no transcript to summarise') });
     const segmenti = db.sql.prepare('SELECT * FROM segmenti_trascrizione WHERE trascrizione = ? ORDER BY id').all(ultima.id);
-    if (!segmenti.length) return risposta.code(422).send({ errore: 'la trascrizione e\' vuota' });
+    if (!segmenti.length) return risposta.code(422).send({ errore: frase('the transcript is empty') });
     const testo = segmenti.map((s) => `${db.utente(s.parlante)?.nome ?? 'Non identificato'}: ${s.testo}`).join('\n').slice(-40_000);
     const mio = servizi.aiPer(richiesta.utente);
     if (!mio.capabilities.riassunto) {
-      return risposta.code(501).send({ errore: "Nessun modello di chat configurato: il riassunto passa da li'." });
+      return risposta.code(501).send({ errore: frase('No chat model configured: the summary goes through it.') });
     }
     const struttura = await mio.riassumi({ trascrizione: testo });
     return { riassunto: struttura, generatoDaAi: true };
@@ -255,8 +256,8 @@ function aggiornaStato(db, trascrizione) {
  */
 function motivoSttSpento(servizi, utente) {
   const modo = servizi.config.ai.chiavi;
-  if (modo === 'istanza') return 'Auto Writer non disponibile: nessun modello di trascrizione configurato sul server.';
+  if (modo === 'istanza') return frase('Auto Writer not available: no transcription model configured on the server.');
   return modo === 'utente'
-    ? "Su questo server l'AI la porta ognuno per se': collega la tua chiave dalle impostazioni, sezione Account."
-    : "Non c'e' nessun modello di trascrizione: ne' sulla tua chiave ne' su quella del server.";
+    ? frase('On this server everyone brings their own AI: connect your key from the settings, Account section.')
+    : frase('There is no transcription model: neither on your key nor on the server’s.');
 }

@@ -2,6 +2,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlloSpazio, richiedePermesso } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 export function rotteBot(app, { db, eventi }) {
   app.get('/api/spazi/:spazio/bot', { onRequest: richiedeRuolo('ospite') }, async (richiesta, risposta) => {
@@ -22,7 +23,7 @@ export function rotteBot(app, { db, eventi }) {
     const esito = richiedePermesso(db, richiesta.utente, { spazio: richiesta.params.spazio }, 'manageServer');
     if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
     const tolto = db.revocaBot(esito.spazio.id, Number(richiesta.params.bot));
-    if (!tolto) return risposta.code(404).send({ errore: 'bot non installato in questo spazio' });
+    if (!tolto) return risposta.code(404).send({ errore: frase('bot not installed in this space') });
     eventi.aUtenti(db.membriDi(esito.spazio.id).map((m) => m.id), { tipo: 'spazi' });
     return { revocato: Number(richiesta.params.bot) };
   });

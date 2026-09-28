@@ -2,6 +2,7 @@ import type { Chiamata, Profilo } from '@shared/tipi'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { Bottone } from '../ui'
 import { Telefono, TelefonoGiu } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Il telefono che squilla.
@@ -29,7 +30,8 @@ export default function ChiamataInArrivo({
   rispondi: () => void
   rifiuta: () => void
 }): React.JSX.Element {
-  const nome = chi?.nome ?? 'Qualcuno'
+  const { t } = usaT()
+  const nome = chi?.nome ?? t('Someone')
 
   return (
     <div className="absolute right-3 bottom-3 left-3 z-50 rounded-2xl border border-bordo bg-fondo-2 p-4 shadow-2xl shadow-black/60 sm:right-4 sm:bottom-4 sm:left-auto sm:w-72">
@@ -51,18 +53,18 @@ export default function ChiamataInArrivo({
 
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{nome}</p>
-          <p className="text-xs text-testo-3">ti sta chiamando</p>
+          <p className="text-xs text-testo-3">{t('is calling you')}</p>
         </div>
       </div>
 
       <div className="mt-4 flex gap-2">
         <Bottone tono="acceso" className="flex-1" onClick={rispondi}>
           <Telefono className="h-4 w-4" />
-          Rispondi
+          {t('Answer')}
         </Bottone>
         <Bottone tono="male" className="flex-1" onClick={rifiuta}>
           <TelefonoGiu className="h-4 w-4" />
-          Rifiuta
+          {t('Decline')}
         </Bottone>
       </div>
     </div>
@@ -86,12 +88,13 @@ export function ChiamataFinita({
   nome: string
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const testo =
     motivo === 'rifiutata'
-      ? `${nome} ha rifiutato la chiamata.`
+      ? t('{nome} declined the call.', { nome })
       : motivo === 'persa'
-        ? `${nome} non ha risposto.`
-        : 'Chiamata terminata.'
+        ? t('{nome} did not answer.', { nome })
+        : t('Call ended.')
 
   return (
     <button

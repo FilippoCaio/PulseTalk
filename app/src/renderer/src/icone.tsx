@@ -683,6 +683,26 @@ export function Nota(props: Props): React.JSX.Element {
   )
 }
 
+/**
+ * I quattro tasti della pulsantiera dei suoni.
+ *
+ * Non una nota — quella e' gia' della sessione musicale, e le due cose non
+ * sono la stessa: un brano si ascolta, un suono si preme. Quattro quadrati in
+ * griglia sono la forma che ha qualunque campionatore da quarant'anni, e si
+ * riconoscono anche a diciotto pixel, dove una faccia dentro a un altoparlante
+ * diventa una macchia.
+ */
+export function Tasti(props: Props): React.JSX.Element {
+  return (
+    <Base {...props}>
+      <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+    </Base>
+  )
+}
+
 /** Lo schermo con il triangolo dentro: guardare un video insieme. */
 export function Video(props: Props): React.JSX.Element {
   return (
@@ -708,6 +728,26 @@ export function Sottotitoli(props: Props): React.JSX.Element {
       <path d="M6 11h5" />
       <path d="M13 11h5" />
       <path d="M6 15h8" />
+    </Base>
+  )
+}
+
+/**
+ * Due mani che si incontrano: applaudire.
+ *
+ * Senza dita, come le mani del personaggio: a venti pixel cinque dita sono
+ * cinque macchie, e cio' che si riconosce e' la coppia di forme inclinate una
+ * verso l'altra. I tre trattini sopra sono quelli che tolgono l'ambiguita' —
+ * senza, due guanti affiancati sembrano due guanti affiancati.
+ */
+export function Mani(props: Props): React.JSX.Element {
+  return (
+    <Base {...props}>
+      <rect x="4.2" y="9" width="6.4" height="11.5" rx="3.2" transform="rotate(-16 7.4 14.75)" />
+      <rect x="13.4" y="9" width="6.4" height="11.5" rx="3.2" transform="rotate(16 16.6 14.75)" />
+      <path d="M12 6.2V3.6" />
+      <path d="M7.9 6.9 6.6 4.7" />
+      <path d="M16.1 6.9 17.4 4.7" />
     </Base>
   )
 }
@@ -749,6 +789,23 @@ export function Menu(props: Props): React.JSX.Element {
 }
 
 /** Le tre righe di una cartella: le categorie. */
+/**
+ * L'occhio: l'accessibilita'.
+ *
+ * Non e' il simbolo internazionale — quello e' la figura stilizzata dentro al
+ * cerchio, e a venti pixel di lato a tratto solo diventa una macchia. L'occhio
+ * si riconosce alla stessa misura e dice la stessa cosa a chi cerca la pagina
+ * in cui si ingrandisce il testo.
+ */
+export function Occhio(props: Props): React.JSX.Element {
+  return (
+    <Base {...props}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </Base>
+  )
+}
+
 export function Cartella(props: Props): React.JSX.Element {
   return (
     <Base {...props}>
@@ -845,6 +902,45 @@ export function SpuntaDoppia(props: Props): React.JSX.Element {
     <Base {...props}>
       <path d="M2 12.6 6.2 17 13.6 8" />
       <path d="M9.6 13.2 11.4 15.2 19.2 6" />
+    </Base>
+  )
+}
+
+/**
+ * Il punto interrogativo di cio' che si legge solo se lo si cerca.
+ *
+ * Sta accanto a una frase gia' chiara e ne tiene la parte lunga: il cerchio e'
+ * la stessa misura di `Errore`, cosi' i due segni si distinguono dal disegno
+ * dentro e non dalla forma fuori.
+ */
+export function PuntoDomanda(props: Props): React.JSX.Element {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9.3a2.6 2.6 0 0 1 5.1.7c0 1.7-2.6 2.1-2.6 3.8" />
+      <path d="M12 17h.01" />
+    </Base>
+  )
+}
+
+/**
+ * La puntina dei messaggi fissati.
+ *
+ * Inclinata e non dritta: dritta, alla misura di un pulsante da sedici pixel,
+ * la testa e lo spillo si allineano in una colonna sola e il disegno diventa un
+ * chiodo qualunque. Storta si legge subito per cio' che e' — e resta leggibile
+ * anche riempita, che e' la forma che prende quando il messaggio e' fissato
+ * davvero.
+ */
+export function Puntina({ piena = false, ...resto }: Props & { piena?: boolean }): React.JSX.Element {
+  return (
+    <Base {...resto}>
+      <path
+        d="M14.6 3.2 20.8 9.4l-2.5 1a3 3 0 0 0-1.5 1.2l-2 3.2-5.6-5.6 3.2-2a3 3 0 0 0 1.2-1.5Z"
+        fill={piena ? 'currentColor' : 'none'}
+      />
+      <path d="M8.6 15.4 3.6 20.4" />
+      <path d="M9.2 9.2 14.8 14.8" />
     </Base>
   )
 }

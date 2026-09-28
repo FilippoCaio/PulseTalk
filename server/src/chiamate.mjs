@@ -10,6 +10,7 @@
 // riavvio non c'e' niente da riconciliare, perche' non c'e' niente da
 // ricordare. Cio' che resta sul disco e' la conversazione, che e' un'altra
 // cosa.
+import { frase } from './frasi.mjs';
 
 /** Quanto squilla prima di diventare una chiamata persa. */
 const SQUILLI_MS = 45_000;
@@ -117,11 +118,11 @@ export function creaChiamate({ eventi, presenze, log = null } = {}) {
     /** Risponde. Idempotente: due "accetto" di fila non sono un errore. */
     accetta(conversazioneId, chi) {
       const chiamata = attive.get(conversazioneId);
-      if (!chiamata) return { errore: 'questa chiamata non c\'e\' piu\'' };
+      if (!chiamata) return { errore: frase('this call is no longer there') };
       // Risponde chi e' stato chiamato. Il chiamante ha gia' il proprio
       // ingresso e non deve poter trasformare da solo lo squillo in una
       // chiamata accettata passando direttamente dalla rotta HTTP.
-      if (chiamata.a !== chi) return { errore: 'non puoi rispondere alla chiamata che hai avviato' };
+      if (chiamata.a !== chi) return { errore: frase('you cannot answer the call you started') };
 
       if (chiamata.stato !== 'in corso') {
         ferma(chiamata);
@@ -136,7 +137,7 @@ export function creaChiamate({ eventi, presenze, log = null } = {}) {
     async chiudi(conversazioneId, chi, motivo = 'chiusa') {
       const chiamata = attive.get(conversazioneId);
       if (!chiamata) return { gia: true };
-      if (chiamata.a !== chi && chiamata.da !== chi) return { errore: 'non e\' la tua chiamata' };
+      if (chiamata.a !== chi && chiamata.da !== chi) return { errore: frase('it is not your call') };
 
       chiamata.stato = motivo === 'rifiutata' ? 'rifiutata' : 'chiusa';
       manda(chiamata, 'chiamata-finita', { motivo, chiusaDa: chi });

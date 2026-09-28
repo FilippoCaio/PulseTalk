@@ -3,6 +3,7 @@
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlCanale } from '../permessi.mjs';
 import { salvaAllegatoInterno } from './allegati.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 const PROMPT_MAX = 4000;
 
@@ -27,11 +28,11 @@ export function rotteAi(app, { db, eventi, servizi }) {
       return null;
     }
     if (esito.diretto) {
-      risposta.code(422).send({ errore: 'le funzioni AI non si installano nelle conversazioni dirette' });
+      risposta.code(422).send({ errore: frase('AI features are not installed in direct conversations') });
       return null;
     }
     if (!esito.permessi.has('sendMessages')) {
-      risposta.code(403).send({ errore: 'non puoi scrivere in questo canale' });
+      risposta.code(403).send({ errore: frase('you cannot write in this channel') });
       return null;
     }
     // La generazione delle immagini ha un provider suo, scelto a parte: puo'
@@ -46,17 +47,17 @@ export function rotteAi(app, { db, eventi, servizi }) {
         errore:
           capacita === 'chat'
             ? messaggioChatSpenta(servizi, richiesta.utente)
-            : `generazione immagini non configurata${servizi.generatoreImmagini.motivo ? `: ${servizi.generatoreImmagini.motivo}` : ''}`,
+            : riempi('image generation not configured{motivo}', { motivo: servizi.generatoreImmagini.motivo ? `: ${servizi.generatoreImmagini.motivo}` : '' }),
       });
       return null;
     }
     if (!rate(`${richiesta.utente.id}:${esito.spazio.id}:${capacita}`)) {
-      risposta.code(429).send({ errore: 'troppe richieste AI, riprova fra un minuto' });
+      risposta.code(429).send({ errore: frase('too many AI requests, try again in a minute') });
       return null;
     }
     const prompt = String(richiesta.body?.prompt ?? '').trim().slice(0, PROMPT_MAX);
     if (!prompt) {
-      risposta.code(400).send({ errore: 'il prompt e\' vuoto' });
+      risposta.code(400).send({ errore: frase('the prompt is empty') });
       return null;
     }
     return { esito, prompt };
@@ -72,7 +73,7 @@ export function rotteAi(app, { db, eventi, servizi }) {
     const bot = db.botInterno(pronto.esito.spazio.id, richiesta.utente.id);
     const accessoBot = accessoAlCanale(db, bot, pronto.esito.canale.id);
     if (accessoBot.errore || !accessoBot.permessi.has('sendMessages')) {
-      return risposta.code(403).send({ errore: 'il bot assistente non ha accesso e permesso di scrivere in questo canale' });
+      return risposta.code(403).send({ errore: frase('the assistant bot does not have access and permission to write in this channel') });
     }
     const controllo = new AbortController();
     richiesta.raw.once('aborted', () => controllo.abort());
@@ -98,7 +99,7 @@ export function rotteAi(app, { db, eventi, servizi }) {
     const bot = db.botInterno(pronto.esito.spazio.id, richiesta.utente.id);
     const accessoBot = accessoAlCanale(db, bot, pronto.esito.canale.id);
     if (accessoBot.errore || !accessoBot.permessi.has('sendMessages')) {
-      return risposta.code(403).send({ errore: 'il bot assistente non ha accesso e permesso di scrivere in questo canale' });
+      return risposta.code(403).send({ errore: frase('the assistant bot does not have access and permission to write in this channel') });
     }
     const generata = await servizi.generatoreImmagini.genera({ prompt: pronto.prompt, signal: controllo.signal });
     const allegato = await salvaAllegatoInterno({ db, config, utente: bot.id, ...generata });
@@ -141,10 +142,10 @@ function creaRateLimit(massimo, finestraMs) {
  */
 function messaggioChatSpenta(servizi, utente) {
   const modo = servizi.config.ai.chiavi;
-  if (modo === 'istanza') return 'AI Chat non configurata';
+  if (modo === 'istanza') return frase('AI Chat not configured');
   const sua = servizi.aiPer(utente);
-  if (sua.capabilities.chat) return 'AI Chat non configurata';
+  if (sua.capabilities.chat) return frase('AI Chat not configured');
   return modo === 'utente'
-    ? "Su questo server l'AI la porta ognuno per se': collega la tua chiave dalle impostazioni, sezione Account."
-    : "Nessuna chiave configurata: ne' la tua ne' quella del server.";
+    ? frase('On this server everyone brings their own AI: connect your key from the settings, Account section.')
+    : frase('No key configured: neither yours nor the server’s.');
 }

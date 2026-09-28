@@ -25,12 +25,35 @@
 //   in cui si e' li' ma non si parla (vedi il client). Sceglierlo a mano non
 //   aveva senso: dire "non sono davanti allo schermo" mentre si preme il
 //   pulsante per dirlo e' una contraddizione, e infatti nessuno lo usava.
+//
+// ## Lo stato a tempo
+//
+// Ogni stato scelto puo' avere una scadenza: "non disturbare per un'ora",
+// "invisibile fino a domani". E' la risposta a un difetto vero — chi si mette
+// "non disturbare" per una riunione se lo dimentica addosso per due giorni, e
+// per due giorni gli altri leggono una cosa che non e' piu' vera.
+//
+// La scadenza sta **nel database e non in un timer**: un timer in memoria
+// muore col processo, e un server riacceso dopo tre giorni rimetterebbe in
+// piedi un "occupato" scaduto lunedi'. Chi legge lo stato guarda l'orologio, e
+// il giro periodico qui sotto serve solo ad annunciare la scadenza a chi ha
+// quella faccia gia' disegnata su uno schermo.
 
 /** Gli stati che una persona puo' scegliere. `inattivo` non e' fra questi. */
 export const STATI_SCELTI = ['online', 'occupato', 'invisibile'];
 
 /** Cio' che puo' arrivare agli altri. `invisibile` non c'e': da fuori e' offline. */
 export const STATI_VISIBILI = ['online', 'inattivo', 'occupato', 'offline'];
+
+/**
+ * Ogni quanto si guarda chi e' scaduto.
+ *
+ * Mezzo minuto: e' la differenza fra "fino alle 15:00" che finisce alle 15:00 e
+ * uno che finisce quando qualcuno ricarica la pagina. Piu' fitto non servirebbe
+ * a niente — nessuno guarda il pallino di un altro col cronometro — e piu' rado
+ * si vedrebbe.
+ */
+const PASSO_SCADENZE = 30_000;
 
 export function creaStati({ eventi, db }) {
   // Chi ha dichiarato di essere fermo. Sta in memoria e non sul disco: e' una
@@ -55,7 +78,10 @@ export function creaStati({ eventi, db }) {
    */
   function visibile(utente) {
     if (!utente) return 'offline';
-    const scelto = utente.stato ?? 'online';
+    // La scadenza si guarda qui e non solo nel giro periodico: fra un giro e
+    // l'altro passano trenta secondi, e in mezzo ci sta tutta una GET che
+    // altrimenti risponderebbe con lo stato di ieri.
+    const scelto = scaduto(utente) ? 'online' : (utente.stato ?? 'online');
 
     if (scelto === 'invisibile') return 'offline';
     if (scelto === 'occupato') return 'occupato';
@@ -99,10 +125,47 @@ export function creaStati({ eventi, db }) {
     });
   }
 
+  /** Questa riga ha una scadenza, ed e' passata? */
+  function scaduto(utente) {
+    return Boolean(utente?.statoFino) && utente.statoFino <= Date.now();
+  }
+
+  /**
+   * Chi e' scaduto torna online, e lo si dice.
+   *
+   * Il giro fa due cose che il controllo dentro a `visibile` non puo' fare:
+   * pulisce la riga — cosi' la scadenza si consuma una volta sola invece di
+   * essere ricalcolata a ogni lettura per sempre — e **annuncia**, che e'
+   * l'unico modo perche' un pallino gia' disegnato su un altro schermo cambi
+   * colore senza che nessuno ricarichi niente.
+   */
+  function spazzaScadenze() {
+    for (const utenteId of db.statiScaduti()) {
+      if (db.scadeLoStato(utenteId)) annuncia(utenteId);
+    }
+  }
+
+  const giro = setInterval(() => {
+    try {
+      spazzaScadenze();
+    } catch {
+      // Un giro andato male non deve fermare quelli dopo: la prossima volta
+      // trovera' le stesse righe scadute e riprovera'.
+    }
+  }, PASSO_SCADENZE);
+  // Senza `unref` un test che apre un server e non lo chiude resta appeso a
+  // questo timer invece di finire.
+  giro.unref?.();
+
   return {
     visibile,
     dichiaraInattivita,
     annuncia,
+    spazzaScadenze,
+    /** Ferma il giro delle scadenze. Lo chiama chi spegne il server. */
+    spegni() {
+      clearInterval(giro);
+    },
     /** Solo per i test: chi risulta fermo adesso. */
     get inattivi() {
       return new Set(inattivi);

@@ -1,4 +1,5 @@
 import { richiedeRuolo } from '../auth.mjs';
+import { frase } from '../frasi.mjs';
 
 // routes/registrazioni.mjs - il registro di chi ha registrato cosa.
 //
@@ -35,17 +36,17 @@ export function rotteRegistrazioni(app, { db, config, servizi }) {
     { onRequest: richiedeRuolo('membro') },
     async (richiesta, risposta) => {
       if (regola() === 'vietata') {
-        return risposta.code(403).send({ errore: "su questo server le registrazioni sono vietate" });
+        return risposta.code(403).send({ errore: frase('recordings are forbidden on this server') });
       }
 
       const canale = Number(richiesta.params.id);
       if (!Number.isInteger(canale) || !db.canale(canale)) {
-        return risposta.code(404).send({ errore: 'canale inesistente' });
+        return risposta.code(404).send({ errore: frase('channel not found') });
       }
 
       const cosa = String(richiesta.body?.cosa ?? '');
       if (!COSE.has(cosa)) {
-        return risposta.code(400).send({ errore: "«cosa» dev'essere chiamata o schermo" });
+        return risposta.code(400).send({ errore: frase('«cosa» must be chiamata or schermo') });
       }
 
       const numero = (valore) => {
@@ -90,13 +91,13 @@ export function rotteRegistrazioni(app, { db, config, servizi }) {
     async (richiesta, risposta) => {
       const spazio = Number(richiesta.params.id);
       if (!Number.isInteger(spazio) || !db.spazio(spazio)) {
-        return risposta.code(404).send({ errore: 'spazio inesistente' });
+        return risposta.code(404).send({ errore: frase('space not found') });
       }
       // Lo stesso controllo di appartenenza che usa tutto il resto: il ruolo
       // nello spazio. Nullo vuol dire che non ci si e' dentro, e chi non c'era
       // non ha niente da sapere di cio' che e' successo qui.
       if (!db.ruoloNelloSpazio(spazio, richiesta.utente)) {
-        return risposta.code(403).send({ errore: 'non sei in questo spazio' });
+        return risposta.code(403).send({ errore: frase('you are not in this space') });
       }
       return { registrazioni: db.registrazioniDelloSpazio(spazio) };
     },
@@ -109,7 +110,7 @@ export function rotteRegistrazioni(app, { db, config, servizi }) {
     async (richiesta, risposta) => {
       const canale = Number(richiesta.params.id);
       if (!Number.isInteger(canale) || !db.canale(canale)) {
-        return risposta.code(404).send({ errore: 'canale inesistente' });
+        return risposta.code(404).send({ errore: frase('channel not found') });
       }
       return { registrazioni: db.registrazioniDi(canale) };
     },

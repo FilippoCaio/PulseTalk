@@ -1,4 +1,5 @@
 import { confrontaVersioni, versioneValida } from '../versione.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 const RISPOSTA = {
   type: 'object',
@@ -66,7 +67,7 @@ export function rotteCompatibilita(app, { config }) {
       // anche le regole SemVer che JSON Schema non esprime bene (per esempio
       // uno zero iniziale in un identificatore numerico di prerelease).
       if (!versioneValida(versioneClient)) {
-        return risposta.code(400).send({ errore: 'versione client non valida' });
+        return risposta.code(400).send({ errore: frase('invalid client version') });
       }
       const { minima, target, massima, feedUrl } = config.client;
       const troppoVecchio = confrontaVersioni(versioneClient, minima) < 0;
@@ -83,9 +84,10 @@ export function rotteCompatibilita(app, { config }) {
           obbligatorio: true,
           azione: 'clientTroppoNuovo',
           feedUrl,
-          motivo:
-            `Questa app e' la ${versioneClient}, ma il server accetta al massimo la ${massima}. ` +
-            'Va aggiornato il server prima di usare questo client.',
+          motivo: riempi(
+            'This app is {versione}, but the server accepts {massima} at most. The server has to be updated before using this client.',
+            { versione: versioneClient, massima },
+          ),
         };
       }
 
@@ -99,7 +101,7 @@ export function rotteCompatibilita(app, { config }) {
           obbligatorio: true,
           azione: 'aggiorna',
           feedUrl,
-          motivo: `Il server richiede PulseTalk ${target} prima di continuare.`,
+          motivo: frase('The server requires a newer PulseTalk before continuing.'),
         };
       }
 

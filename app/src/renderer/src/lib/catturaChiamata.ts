@@ -1,4 +1,5 @@
 import { ponte } from '../ponte'
+import { traduciOra } from './usaLingua'
 
 /**
  * La chiamata cosi' com'e' sullo schermo: i pixel della nostra stessa finestra.
@@ -27,7 +28,7 @@ import { ponte } from '../ponte'
 export async function catturaLaChiamata(fps = 30): Promise<MediaStream> {
   const sorgenteId = await ponte.sorgenteFinestra()
   if (!sorgenteId) {
-    throw new Error('Qui non si puo\' registrare la chiamata: serve l\'applicazione installata.')
+    throw new Error(traduciOra('The call cannot be recorded here: it needs the installed app.'))
   }
 
   await ponte.preparaCattura({ sorgenteId, audioSistema: 'niente' })

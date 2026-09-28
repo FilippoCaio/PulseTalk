@@ -8,6 +8,7 @@
 // stanze in cui non si doveva entrare.
 
 import { richiedeRuolo } from '../auth.mjs';
+import { frase } from '../frasi.mjs';
 
 export function rotteAmici(app, { db, eventi }) {
   /** Le tre liste, che il client disegna come tre sezioni. */
@@ -31,9 +32,9 @@ export function rotteAmici(app, { db, eventi }) {
         : typeof nomeUtente === 'string'
           ? db.utentePerNomeUtente(nomeUtente.trim().toLowerCase())
           : null;
-      if (!chi) return risposta.code(404).send({ errore: 'non trovo questa persona' });
+      if (!chi) return risposta.code(404).send({ errore: frase('I cannot find this person') });
       if ((chi.tipo ?? 'umano') === 'bot') {
-        return risposta.code(400).send({ errore: 'i bot non usano il sistema di amicizie' });
+        return risposta.code(400).send({ errore: frase('bots do not use the friends system') });
       }
 
       const esito = db.chiediAmicizia(richiesta.utente.id, chi.id);

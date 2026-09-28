@@ -285,6 +285,34 @@ CREATE TABLE IF NOT EXISTS allegati (
 );
 CREATE INDEX IF NOT EXISTS idx_allegati_messaggio ON allegati(messaggio);
 
+-- La pulsantiera dei suoni ------------------------------------------------------
+--
+-- I suoni che si premono durante una chiamata, e che sentono tutti. Stanno
+-- sullo spazio e non sul canale: sono un pezzo di cultura del posto — la
+-- battuta che si rifa' ogni volta — e cambiare stanza non deve farli sparire.
+--
+-- Il file non e' qui dentro: e' un allegato come tutti gli altri, con la sua
+-- impronta e la sua deduplicazione, e questa tabella tiene solo il nome,
+-- l'emoji e chi l'ha caricato. Vuol dire che due persone che caricano lo
+-- stesso meme occupano il disco di una, e che lo spazzino degli allegati mai
+-- mandati deve sapere di questa tabella per non portarsi via i suoni: vedi
+-- allegatiOrfani in db.mjs.
+CREATE TABLE IF NOT EXISTS suoni_spazio (
+  id       INTEGER PRIMARY KEY,
+  spazio   INTEGER NOT NULL REFERENCES spazi(id) ON DELETE CASCADE,
+  allegato INTEGER NOT NULL REFERENCES allegati(id) ON DELETE CASCADE,
+  nome     TEXT    NOT NULL,
+  emoji    TEXT,
+  -- Quanto dura, in millisecondi. La misura la fa il client decodificando il
+  -- file: qui serve solo a scriverla accanto al nome, perche' sapere che un
+  -- suono dura otto secondi prima di premerlo cambia se lo si preme.
+  durataMs INTEGER NOT NULL DEFAULT 0,
+  creato   INTEGER NOT NULL,
+  creatoDa INTEGER REFERENCES utenti(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_suoni_spazio ON suoni_spazio(spazio);
+CREATE INDEX IF NOT EXISTS idx_suoni_allegato ON suoni_spazio(allegato);
+
 CREATE TABLE IF NOT EXISTS reazioni (
   messaggio INTEGER NOT NULL REFERENCES messaggi(id) ON DELETE CASCADE,
   utente    INTEGER NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
@@ -574,6 +602,80 @@ CREATE TABLE IF NOT EXISTS ore_vocale (
   PRIMARY KEY (utente, giorno)
 );
 CREATE INDEX IF NOT EXISTS idx_ore_giorno ON ore_vocale(giorno);
+
+-- Le stesse ore, ma dove e in che stato ---------------------------------------
+--
+-- La tabella qui sopra risponde a «quanto ho lavorato», che e' la domanda di
+-- chi paga. Questa risponde a «quel tempo dov'e' andato», che e' la domanda di
+-- chi lavora: in quale canale, e col microfono in che stato. Sono due tabelle e non
+-- una perche' hanno due destinatari diversi — il totale lo vede anche chi
+-- amministra, questo dettaglio no, lo vede solo l'interessato — e tenere
+-- separato cio' che ha due permessi diversi e' l'unico modo per non sbagliare
+-- una query e mostrare a qualcuno cio' che non gli tocca.
+--
+-- Tre stati, e sono quelli che cambiano la risposta a «quell'ora l'ho fatta
+-- davvero?»:
+--
+--   attivo   microfono acceso e con del segnale dentro;
+--   muto     microfono spento, o nessuna traccia pubblicata;
+--   basso    acceso, ma quello che entra e' cosi' poco che dall'altra parte
+--            non arriva niente. E' il caso che nessuno si accorge di vivere:
+--            un microfono staccato, il cancello dell'automute chiuso troppo,
+--            la cuffia sbagliata. Un'ora cosi' e' un'ora in cui si e' stati
+--            in stanza senza esserci.
+--
+-- La colonna canale non ha una chiave esterna, ed e' voluto: un canale
+-- cancellato non deve portarsi via le ore che qualcuno ci ha passato dentro.
+-- Il nome, quando
+-- il canale non c'e' piu', lo si dice a parole al momento di leggerlo.
+CREATE TABLE IF NOT EXISTS ore_dettaglio (
+  utente  INTEGER NOT NULL REFERENCES utenti(id) ON DELETE CASCADE,
+  giorno  TEXT    NOT NULL,
+  canale  INTEGER NOT NULL,
+  stato   TEXT    NOT NULL,
+  secondi INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (utente, giorno, canale, stato)
+);
+CREATE INDEX IF NOT EXISTS idx_ore_dettaglio_giorno ON ore_dettaglio(giorno);
+
+-- La biblioteca privata: cosa c'e' dentro alla cartella della musica.
+--
+-- Un indice, non un archivio. I file restano dove sono e questa tabella dice
+-- soltanto dove trovarli e cosa c'e' scritto dentro: cancellarla per intero e
+-- rifare la scansione non perde niente, ed e' esattamente cio' che succede
+-- quando qualcuno preme "riscansiona".
+--
+-- "percorso" e' relativo alla cartella configurata, mai assoluto. Non e' un
+-- dettaglio di comodita': e' cio' che permette di spostare la biblioteca, o di
+-- montarla a un punto diverso dentro al container, senza che l'indice diventi
+-- un elenco di file che non esistono. Ed e' anche la meta' della difesa contro
+-- i percorsi costruiti a mano — l'altra meta' e' che al client non si consegna
+-- mai un percorso, solo un numero.
+--
+-- "impronta" e' dimensione e data di modifica messe insieme. Serve a saltare,
+-- alla scansione successiva, i file che non sono cambiati: su ottomila brani
+-- la differenza e' fra due minuti e due secondi.
+--
+-- "cerca" e' la riga su cui si cerca davvero: artista, titolo e album
+-- appiccicati, minuscoli e senza accenti. Esiste perche' «bjork» deve trovare
+-- Björk — chi cerca la propria musica non si mette a comporre la dieresi.
+CREATE TABLE IF NOT EXISTS brani (
+  id          INTEGER PRIMARY KEY,
+  percorso    TEXT    NOT NULL UNIQUE,
+  titolo      TEXT    NOT NULL DEFAULT '',
+  artista     TEXT    NOT NULL DEFAULT '',
+  album       TEXT    NOT NULL DEFAULT '',
+  durataMs    INTEGER,
+  traccia     INTEGER,
+  anno        INTEGER,
+  haCopertina INTEGER NOT NULL DEFAULT 0,
+  dimensione  INTEGER NOT NULL DEFAULT 0,
+  impronta    TEXT    NOT NULL DEFAULT '',
+  cerca       TEXT    NOT NULL DEFAULT '',
+  visto       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_brani_cerca ON brani(cerca);
+CREATE INDEX IF NOT EXISTS idx_brani_ordine ON brani(artista, album, traccia);
 `;
 
 /**

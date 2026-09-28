@@ -259,7 +259,7 @@ describe('restrizioni vocali: chi le impone', () => {
       attiva: true,
     });
     assert.equal(alto.status, 403);
-    assert.match((await alto.json()).errore, /piu' in alto|stesso livello/);
+    assert.match((await alto.json()).errore, /higher|your level/);
 
     const proprietario = await modera(marco, voce.id, {
       utente: capo.utente.id,

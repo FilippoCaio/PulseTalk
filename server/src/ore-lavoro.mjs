@@ -1,6 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { apriCassaforte } from './cassaforte.mjs';
 
 // ore-lavoro.mjs - quanto tempo si e' passato nei canali vocali, giorno per giorno.
 //
@@ -77,6 +78,35 @@ export function giorniDellaSettimana(lunedi) {
   return fuori;
 }
 
+/**
+ * L'attributo con cui il client dice quanto segnale gli entra nel microfono.
+ *
+ * Deve arrivare da li' e non da qui: la SFU sa se una traccia e' pubblicata e
+ * se e' zittita, ma non sa quanto forte ci si parli dentro. Un microfono
+ * staccato, una cuffia sbagliata o il cancello dell'automute chiuso troppo
+ * pubblicano una traccia perfettamente viva e silenziosa, e dall'altra parte
+ * non arriva niente. E' esattamente il caso che questo registro deve saper
+ * raccontare, perche' e' quello che nessuno si accorge di stare vivendo.
+ */
+const VOCE = 'voce';
+
+/**
+ * Com'era messo il microfono di chi era in stanza, in questo minuto.
+ *
+ *   muto    nessuna traccia, o traccia zittita. Lo dice la SFU, ed e' la
+ *           verita' piu' solida che abbiamo: non passa dal client.
+ *   basso   traccia viva, ma il client dice che dentro non entra niente.
+ *   attivo  tutto il resto.
+ *
+ * Senza l'attributo si sceglie `attivo`, e non `basso`: un client vecchio -
+ * o uno che non lo manda per qualunque ragione - non deve far comparire ore
+ * «perse» che non sono mai state perse. Il dubbio va a favore di chi lavora.
+ */
+function statoDi(partecipante) {
+  if (!partecipante.microfono) return 'muto';
+  return partecipante.attributi?.[VOCE] === 'bassa' ? 'basso' : 'attivo';
+}
+
 /** Da `u12` a 12. Qualunque altra cosa non e' una persona di questo server. */
 function idDaIdentita(identita) {
   const n = Number(String(identita ?? '').replace(/^u/, ''));
@@ -93,6 +123,10 @@ function idDaIdentita(identita) {
  */
 export function avviaOreLavoro({ db, presenze, servizi, config, log = null }) {
   const cartella = join(config.root, 'ore');
+  // La chiave nasce accanto ai file, e solo quando ce n'e' uno da chiudere:
+  // vedi `cassaforte.mjs`, dove c'e' scritto anche da cosa protegge e da cosa
+  // no.
+  const cassaforte = apriCassaforte(cartella);
 
   /** L'ultima settimana che si e' vista passare: serve a chiudere la precedente. */
   let settimanaVista = lunediDi();
@@ -114,17 +148,32 @@ export function avviaOreLavoro({ db, presenze, servizi, config, log = null }) {
     // esiste - la SFU non lo permette - ma se un giorno esistesse, un minuto
     // di orologio resterebbe un minuto di lavoro.
     const presenti = new Set();
-    for (const partecipanti of dentro.values()) {
+    /** Per ciascuno: in quale canale sta, e com'e' messo il suo microfono. */
+    const dove = new Map();
+    for (const [stanza, partecipanti] of dentro) {
+      // Il canale si risolve una volta per stanza e non una per persona: in
+      // una riunione da dieci sarebbero dieci interrogazioni identiche al
+      // minuto per sapere la stessa cosa.
+      const canale = db.canalePerChiaveSfu(stanza);
       for (const p of partecipanti) {
         const id = idDaIdentita(p.identita);
-        if (id) presenti.add(id);
+        if (!id) continue;
+        presenti.add(id);
+        if (canale) dove.set(id, { canale: canale.id, stato: statoDi(p) });
       }
     }
 
     if (presenti.size > 0) {
       const giorno = giornoDi();
       const secondi = Math.round(PASSO_MS / 1000);
-      for (const utente of presenti) db.aggiungiSecondiVocale(utente, giorno, secondi);
+      for (const utente of presenti) {
+        db.aggiungiSecondiVocale(utente, giorno, secondi);
+        // Il dettaglio puo' mancare - una stanza della SFU che non corrisponde
+        // piu' a nessun canale - e quando manca si scrive solo il totale. E'
+        // l'ordine giusto fra i due: il totale e' quello che qualcuno paga.
+        const posto = dove.get(utente);
+        if (posto) db.aggiungiDettaglioVocale(utente, giorno, posto.canale, posto.stato, secondi);
+      }
     }
 
     // Settimana nuova: quella di prima si chiude e si scrive su file.
@@ -154,8 +203,94 @@ export function avviaOreLavoro({ db, presenze, servizi, config, log = null }) {
     await mkdir(cartella, { recursive: true });
     const percorso = join(cartella, `settimana-${lunedi}.json`);
     await writeFile(percorso, `${JSON.stringify(righe, null, 2)}\n`, 'utf8');
-    log?.info({ settimana: lunedi, persone: righe.persone.length }, 'ore: settimana scritta');
+    // Il dettaglio e' un secondo file e non una sezione di questo, per la
+    // ragione piu' concreta che ci sia: il totale si allega a una mail, il
+    // dettaglio no. Tenerli insieme vorrebbe dire che chiunque riceva il primo
+    // riceve anche il secondo.
+    const dettagliato = await scriviDettaglio(lunedi, righe.persone);
+    log?.info(
+      { settimana: lunedi, persone: righe.persone.length, dettaglio: Boolean(dettagliato) },
+      'ore: settimana scritta',
+    );
     return percorso;
+  }
+
+  /**
+   * Il dettaglio di tutti, in una busta chiusa.
+   *
+   * Un file per settimana con dentro tutti, e non uno per persona: i nomi dei
+   * file non si cifrano, e una cartella con dentro `dettaglio-2026-09-07-u12`
+   * racconterebbe da sola chi ha lavorato quella settimana e chi no.
+   */
+  async function scriviDettaglio(lunedi, persone) {
+    const dentro = persone
+      .map((p) => ({ utente: p.utente, nome: p.nome, ...dettaglio(lunedi, p.utente) }))
+      .filter((p) => p.canali.length > 0);
+    if (dentro.length === 0) return null;
+    await mkdir(cartella, { recursive: true });
+    const percorso = join(cartella, `dettaglio-${lunedi}.json`);
+    const busta = await cassaforte.cifra({ settimana: lunedi, persone: dentro });
+    await writeFile(percorso, `${JSON.stringify(busta, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    return percorso;
+  }
+
+  /**
+   * Riapre una busta gia' scritta.
+   *
+   * Non la usa nessuna rotta - le rotte leggono dal database, che e' piu'
+   * fresco - e serve invece a chi un domani si trovera' davanti quei file:
+   * `node src/cli.mjs ore-dettaglio 2026-09-07`. Una cifratura senza il modo
+   * di tornare indietro non e' una cassaforte, e' un cestino.
+   */
+  async function leggiDettaglio(lunedi) {
+    const percorso = join(cartella, `dettaglio-${lunedi}.json`);
+    const busta = JSON.parse(await readFile(percorso, 'utf8'));
+    return cassaforte.decifra(busta);
+  }
+
+  /**
+   * Dove sono andate le ore di **una** persona, e con che microfono.
+   *
+   * Sempre di una sola, e chi chiama deve avere gia' deciso che ha diritto di
+   * vederle. Non esiste una versione «di tutti», e non e' una mancanza: il
+   * totale della settimana lo vede anche chi amministra, questo no. E' la
+   * differenza fra sapere quante ore ha fatto una persona e sapere in quali
+   * stanze le ha passate, che sono due cose diverse anche in un'azienda.
+   */
+  function dettaglio(lunedi, utente) {
+    const giorni = giorniDellaSettimana(lunedi);
+    const righe = db.dettaglioVocaleFra(giorni[0], giorni[giorni.length - 1], utente);
+
+    const per = new Map();
+    for (const riga of righe) {
+      const canale = per.get(riga.canale) ?? {
+        canale: riga.canale,
+        // Vuoto vuol dire cancellato: chi disegna lo dice a parole, invece di
+        // far sparire delle ore che sono state fatte davvero.
+        nome: riga.canaleNome ?? null,
+        spazio: riga.spazioNome ?? null,
+        secondi: 0,
+        attivo: 0,
+        muto: 0,
+        basso: 0,
+        giorni: {},
+      };
+      canale.secondi += riga.secondi;
+      if (riga.stato in canale) canale[riga.stato] += riga.secondi;
+      canale.giorni[riga.giorno] = (canale.giorni[riga.giorno] ?? 0) + riga.secondi;
+      per.set(riga.canale, canale);
+    }
+
+    const canali = [...per.values()].sort((a, b) => b.secondi - a.secondi);
+    const somma = (campo) => canali.reduce((tot, c) => tot + c[campo], 0);
+    return {
+      canali,
+      // Le stesse cifre gia' sommate: la domanda «quanto sono stato muto
+      // questa settimana» non deve costare un giro di addizioni a chi disegna,
+      // e soprattutto non deve poter essere sommata in due modi diversi qui e
+      // di la'.
+      totali: { attivo: somma('attivo'), muto: somma('muto'), basso: somma('basso') },
+    };
   }
 
   /** Cosa c'e' nel registro per quella settimana, gia' pronto da leggere. */
@@ -205,6 +340,8 @@ export function avviaOreLavoro({ db, presenze, servizi, config, log = null }) {
 
   return {
     riepilogo,
+    dettaglio,
+    leggiDettaglio,
     scriviSettimana,
     settimaneSuDisco,
     /** Un battito subito, per i test: non aspetta il minuto. */

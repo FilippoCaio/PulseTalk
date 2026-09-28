@@ -8,6 +8,7 @@
 // standard di OpenAI, che i servizi compatibili implementano quando li hanno.
 
 import { scegliDialetto } from './ai-dialetti.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 /** Quanto testo si accetta indietro, per non far esplodere un messaggio. */
 const TESTO_MAX = 12_000;
@@ -20,28 +21,30 @@ export function creaProviderAi(config) {
   const headers = { authorization: `Bearer ${c.apiKey}`, 'content-type': 'application/json' };
 
   const json = async (percorso, body, signal) => {
-    if (!disponibile) throw errore('provider AI non configurato', 501);
+    if (!disponibile) throw errore(frase('AI provider not configured'), 501);
     const controllo = AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(c.timeoutMs)]);
     let risposta;
     try {
       risposta = await fetch(`${c.baseUrl}${percorso}`, { method: 'POST', headers, body: JSON.stringify(body), signal: controllo });
     } catch (e) {
-      if (e.name === 'AbortError' || e.name === 'TimeoutError') throw errore('richiesta AI annullata o scaduta', 504);
-      throw errore('provider AI non raggiungibile', 502);
+      if (e.name === 'AbortError' || e.name === 'TimeoutError') throw errore(frase('AI request cancelled or timed out'), 504);
+      throw errore(frase('AI provider unreachable'), 502);
     }
     if (!risposta.ok) {
-      if (risposta.status === 429) throw errore('quota o limite del provider AI esaurito', 429);
+      if (risposta.status === 429) throw errore(frase('AI provider quota or limit used up'), 429);
       // Un 404 sul percorso della generazione e' quasi sempre il dialetto
       // sbagliato, ed e' un errore che senza questa riga si scopre leggendo la
       // documentazione di qualcun altro.
       if (risposta.status === 404) {
         throw errore(
-          `il provider AI non conosce ${percorso}: probabilmente parla l'altro formato. ` +
-            `Prova a impostare TALK_AI_FORMATO=${dialetto.nome === 'responses' ? 'chat' : 'responses'}.`,
+          riempi(
+            'the AI provider does not know {percorso}: it probably speaks the other format. Try setting TALK_AI_FORMATO={formato}.',
+            { percorso, formato: dialetto.nome === 'responses' ? 'chat' : 'responses' },
+          ),
           502,
         );
       }
-      throw errore(`il provider AI ha risposto ${risposta.status}`, 502);
+      throw errore(riempi('the AI provider answered {stato}', { stato: risposta.status }), 502);
     }
     return risposta.json();
   };
@@ -54,7 +57,7 @@ export function creaProviderAi(config) {
       signal,
     );
     const testo = dialetto.testo(dati);
-    if (!testo) throw errore('il provider AI non ha restituito testo', 502);
+    if (!testo) throw errore(frase('the AI provider returned no text'), 502);
     return { testo, fonti: ricercaWeb ? dialetto.fonti(dati) : [] };
   };
 
@@ -78,7 +81,7 @@ export function creaProviderAi(config) {
     },
 
     async chat({ prompt, contesto, signal }) {
-      if (!this.capabilities.chat) throw errore('AI Chat non configurata', 501);
+      if (!this.capabilities.chat) throw errore(frase('AI Chat not configured'), 501);
       const messaggi = [
         {
           ruolo: 'sistema',
@@ -106,17 +109,17 @@ export function creaProviderAi(config) {
     },
 
     async immagine({ prompt, signal }) {
-      if (!this.capabilities.immagini) throw errore('generazione immagini non configurata', 501);
+      if (!this.capabilities.immagini) throw errore(frase('image generation not configured'), 501);
       const dati = await json('/images/generations', { model: c.imageModel, prompt, size: '1024x1024', n: 1 }, signal);
       const b64 = dati.data?.[0]?.b64_json;
-      if (!b64) throw errore('il provider non ha restituito i byte dell immagine', 502);
+      if (!b64) throw errore(frase('the provider did not return the image bytes'), 502);
       const corpo = Buffer.from(b64, 'base64');
-      if (!corpo.length || corpo.length > config.limiti.allegatoMax) throw errore('immagine generata non valida o troppo grande', 502);
+      if (!corpo.length || corpo.length > config.limiti.allegatoMax) throw errore(frase('generated image invalid or too big'), 502);
       return { corpo, tipo: 'image/png', nome: `immagine-ai-${Date.now()}.png` };
     },
 
     async trascrivi({ corpo, tipo, signal }) {
-      if (!this.capabilities.stt) throw errore('speech-to-text non configurato', 501);
+      if (!this.capabilities.stt) throw errore(frase('speech-to-text not configured'), 501);
       const controllo = AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(c.timeoutMs)]);
       const modulo = new FormData();
       modulo.append('model', c.sttModel);
@@ -128,16 +131,16 @@ export function creaProviderAi(config) {
           method: 'POST', headers: { authorization: `Bearer ${c.apiKey}` }, body: modulo, signal: controllo,
         });
       } catch (e) {
-        if (e.name === 'AbortError' || e.name === 'TimeoutError') throw errore('trascrizione annullata o scaduta', 504);
-        throw errore('provider STT non raggiungibile', 502);
+        if (e.name === 'AbortError' || e.name === 'TimeoutError') throw errore(frase('transcription cancelled or timed out'), 504);
+        throw errore(frase('STT provider unreachable'), 502);
       }
-      if (risposta.status === 429) throw errore('quota o limite STT esaurito', 429);
-      if (!risposta.ok) throw errore(`il provider STT ha risposto ${risposta.status}`, 502);
+      if (risposta.status === 429) throw errore(frase('STT quota or limit used up'), 429);
+      if (!risposta.ok) throw errore(riempi('the STT provider answered {stato}', { stato: risposta.status }), 502);
       return String((await risposta.json()).text ?? '').trim().slice(0, 8000);
     },
 
     async riassumi({ trascrizione, signal }) {
-      if (!this.capabilities.riassunto) throw errore('riassunto AI non configurato', 501);
+      if (!this.capabilities.riassunto) throw errore(frase('AI summary not configured'), 501);
 
       // L'istruzione va nel ruolo di sistema e la trascrizione in quello
       // dell'utente: un modello locale piccolo, con tutto impastato in un
@@ -163,7 +166,7 @@ export function creaProviderAi(config) {
           k, Array.isArray(valore[k]) ? valore[k].map(String).slice(0, 20) : [],
         ]));
       } catch {
-        throw errore('il provider non ha restituito un riassunto strutturato valido', 502);
+        throw errore(frase('the provider did not return a valid structured summary'), 502);
       }
     },
   };

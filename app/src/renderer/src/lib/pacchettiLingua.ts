@@ -1,6 +1,7 @@
 import { LINGUA_SORGENTE, type Dizionario } from '@shared/lingue'
 import { impostaLingua } from './usaLingua'
-import en from '../lingue/en'
+import { leggiCsv } from './modelloLingua'
+import it from '../lingue/it'
 
 /**
  * Da dove arrivano le traduzioni: da dentro, e dal server.
@@ -34,7 +35,7 @@ import en from '../lingue/en'
  */
 
 /** I pacchetti che escono insieme all'applicazione. */
-const DENTRO: Record<string, Dizionario> = { en }
+const DENTRO: Record<string, Dizionario> = { it }
 
 /** Quanto si aspetta il server prima di lasciar perdere e usare cio' che si ha. */
 const ATTESA_MS = 4000
@@ -48,7 +49,7 @@ const ATTESA_MS = 4000
  */
 export async function caricaLingua(codice: string, server?: string | null): Promise<void> {
   if (codice === LINGUA_SORGENTE) {
-    // L'italiano e' la lingua in cui e' scritto il sorgente: la chiave *e'* la
+    // L'inglese e' la lingua in cui e' scritto il sorgente: la chiave *e'* la
     // frase, quindi il dizionario vuoto e' esattamente la traduzione giusta.
     impostaLingua(codice, {})
     return
@@ -63,13 +64,29 @@ export async function caricaLingua(codice: string, server?: string | null): Prom
   if (daFuori) impostaLingua(codice, { ...dentro, ...daFuori })
 }
 
+/**
+ * Il pacchetto che chi amministra ha lasciato nella cartella del server.
+ *
+ * Si prova prima il JSON e poi il CSV, e sono due strade per due persone
+ * diverse: il JSON lo genera un programma, il CSV lo riempie qualcuno con un
+ * foglio di calcolo — che e' il modo in cui una lingua nuova nasce davvero.
+ * Vedi `modelloLingua.ts`, che il modello lo scrive e lo rilegge.
+ */
 async function dalServer(codice: string, server: string): Promise<Dizionario | null> {
   const base = server.replace(/\/+$/, '')
+  return (await scarica(`${base}/lingue/${codice}.json`, 'json'))
+    ?? (await scarica(`${base}/lingue/${codice}.csv`, 'csv'))
+}
+
+async function scarica(dove: string, come: 'json' | 'csv'): Promise<Dizionario | null> {
   try {
-    const risposta = await fetch(`${base}/lingue/${codice}.json`, {
-      signal: AbortSignal.timeout(ATTESA_MS)
-    })
+    const risposta = await fetch(dove, { signal: AbortSignal.timeout(ATTESA_MS) })
     if (!risposta.ok) return null
+
+    if (come === 'csv') {
+      const pulito = leggiCsv(await risposta.text())
+      return Object.keys(pulito).length > 0 ? pulito : null
+    }
 
     const letto: unknown = await risposta.json()
     if (!letto || typeof letto !== 'object' || Array.isArray(letto)) return null

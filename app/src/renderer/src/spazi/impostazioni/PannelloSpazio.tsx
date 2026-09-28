@@ -3,7 +3,7 @@ import type { Membro } from '../../lib/api'
 import type { Api } from '../../lib/api'
 import type { Ruolo, Spazio, Utente } from '@shared/tipi'
 import { puo, puoQualcosa, type Permesso } from '@shared/permessi'
-import { BottoneIcona } from '../../ui'
+import { BottoneIcona, Titoletto } from '../../ui'
 import {
   Calendario,
   Registra,
@@ -23,6 +23,7 @@ import Struttura from './Struttura'
 import InvitiSpazio from './InvitiSpazio'
 import EventiSpazio from './EventiSpazio'
 import Registrazioni from './Registrazioni'
+import { frase, usaT } from '../../lib/usaLingua'
 
 /**
  * Le impostazioni di un server.
@@ -57,18 +58,18 @@ interface Voce {
 }
 
 const VOCI: Voce[] = [
-  { id: 'panoramica', nome: 'Panoramica', Icona: Ingranaggio, serve: ['manageServerSettings'] },
+  { id: 'panoramica', nome: frase('Overview'), Icona: Ingranaggio, serve: ['manageServerSettings'] },
   {
     id: 'membri',
     nome: 'Membri',
     Icona: Utenti,
     serve: ['manageMembers', 'kickMembers', 'banMembers', 'manageRoles']
   },
-  { id: 'ruoli', nome: 'Ruoli', Icona: Scudo, serve: ['manageRoles'] },
-  { id: 'permessi', nome: 'Permessi', Icona: Lucchetto, serve: ['managePermissions'] },
+  { id: 'ruoli', nome: frase('Roles'), Icona: Scudo, serve: ['manageRoles'] },
+  { id: 'permessi', nome: frase('Permissions'), Icona: Lucchetto, serve: ['managePermissions'] },
   {
     id: 'struttura',
-    nome: 'Categorie e canali',
+    nome: frase('Categories and channels'),
     Icona: Cartella,
     serve: [
       'createCategories',
@@ -82,8 +83,8 @@ const VOCI: Voce[] = [
       'deleteVoiceChannels'
     ]
   },
-  { id: 'inviti', nome: 'Inviti', Icona: Catena, serve: ['createInvites'] },
-  { id: 'eventi', nome: 'Eventi', Icona: Calendario, serve: ['createEvents', 'manageEvents'] },
+  { id: 'inviti', nome: frase('Invites'), Icona: Catena, serve: ['createInvites'] },
+  { id: 'eventi', nome: frase('Events'), Icona: Calendario, serve: ['createEvents', 'manageEvents'] },
   // Ultima, e con i permessi di chi risponde delle persone: e' la pagina che
   // si apre quando qualcuno chiede «chi mi ha registrato», e chi la apre e'
   // quello a cui la domanda arriva.
@@ -115,6 +116,7 @@ export default function PannelloSpazio({
   chiudi: () => void
   eliminaSpazio: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const visibili = VOCI.filter((v) => puoQualcosa(spazio.permessiMiei, v.serve))
   const [sezione, setSezione] = useState<Sezione>(
     (visibili.find((v) => v.id === sezioneIniziale)?.id ?? visibili[0]?.id ?? 'panoramica') as Sezione
@@ -151,9 +153,9 @@ export default function PannelloSpazio({
   return (
     <div className="pannello absolute inset-0 z-40 flex flex-col bg-fondo sm:flex-row">
       <nav className="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-bordo bg-fondo-2 p-2 sm:w-56 sm:flex-col sm:gap-0.5 sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-3">
-        <p className="hidden mb-2 truncate px-2 text-[11px] font-semibold tracking-wider text-testo-3 uppercase sm:block">
+        <Titoletto come="p" className="hidden mb-2 truncate px-2 sm:block">
           {spazio.nome}
-        </p>
+        </Titoletto>
         {visibili.map(({ id, nome, Icona }) => (
           <button
             key={id}
@@ -173,13 +175,13 @@ export default function PannelloSpazio({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-bordo px-5 py-4">
           <h2 className="font-semibold">{VOCI.find((v) => v.id === sezione)?.nome}</h2>
-          <BottoneIcona tono="fantasma" onClick={chiudi} title="Chiudi le impostazioni del server">
+          <BottoneIcona tono="fantasma" onClick={chiudi} title={t('Close the server settings')}>
             <Chiudi />
           </BottoneIcona>
         </header>
 
         <div className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 sm:p-5">
-          {errore && <p className="text-sm text-male">{errore}</p>}
+          {errore && <p className="text-sm text-male">{t(errore)}</p>}
 
           {sezione === 'panoramica' && (
             <Panoramica

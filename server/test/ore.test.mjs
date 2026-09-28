@@ -69,6 +69,15 @@ async function accesso(talk, base, { nome, ruolo }) {
   return { ...corpo, chiama: conToken(base, corpo.token) };
 }
 
+/** Una SFU finta con una stanza vera, e uno stato del microfono che si puo' girare. */
+function presenzeInCanale(chiave, identita, stato) {
+  return {
+    async leggi() {
+      return new Map([[chiave, [{ identita, ...stato }]]]);
+    },
+  };
+}
+
 /** Una SFU finta: dice che in una stanza ci sono queste identita'. */
 function presenzeFinte(identita) {
   return {
@@ -143,6 +152,100 @@ describe('il contatore delle ore', () => {
     assert.equal(dentro.persone.length, 1);
     assert.equal(dentro.persone[0].secondi, 120);
     assert.equal(ore.settimaneSuDisco()[0], lunediDi());
+  });
+});
+
+describe('il dettaglio delle ore', () => {
+  // Quello che questi difendono e' la riga fra le due domande: «quante ore» la
+  // vede anche chi amministra, «dove e con che microfono» no. Sbagliarla non
+  // fa comparire nessun errore, fa solo vedere a qualcuno una cosa che non gli
+  // spetta - ed e' il tipo di guasto che nessuno scopre finche' non e' tardi.
+  it('conta il canale e lo stato del microfono, e la SFU vince sull attributo', async (t) => {
+    const { talk, base, dir } = await conServer(t, { TALK_LAVORO: '1' });
+    const tale = await accesso(talk, base, { nome: 'Tale', ruolo: 'membro' });
+    const id = tale.utente.id;
+
+    const { spazio } = talk.db.creaSpazio({ nome: 'Casa', creatoDa: id, canaliIniziali: false });
+    const { canale } = talk.db.creaCanale(spazio.id, { nome: 'Sala', tipo: 'voce' });
+    const chiave = talk.db.chiaveSfu(canale);
+
+    const stato = { microfono: true, attributi: {} };
+    const config = { ...talk.config, lavoro: { attivo: true, oreSettimana: 40 } };
+    const ore = avviaOreLavoro({
+      db: talk.db,
+      presenze: presenzeInCanale(chiave, `u${id}`, stato),
+      servizi: { config },
+      config,
+    });
+    t.after(() => ore.ferma());
+
+    await ore.battito();
+    stato.attributi = { voce: 'bassa' };
+    await ore.battito();
+    // Muto e con l'attributo che dice ancora «bassa»: deve valere la SFU, che
+    // e' l'unica delle due a non passare dal client.
+    stato.microfono = false;
+    await ore.battito();
+
+    const mio = ore.dettaglio(lunediDi(), id);
+    assert.equal(mio.canali.length, 1);
+    assert.equal(mio.canali[0].canale, canale.id);
+    assert.equal(mio.canali[0].nome, 'Sala');
+    assert.equal(mio.canali[0].secondi, 180);
+    assert.deepEqual(mio.totali, { attivo: 60, basso: 60, muto: 60 });
+
+    // Il totale resta il totale: le due tabelle contano gli stessi minuti.
+    assert.equal(talk.db.oreVocaleFra(giornoDi(), giornoDi())[0].secondi, 180);
+  });
+
+  it('sul disco e cifrato, e si riapre solo con la sua chiave', async (t) => {
+    const { talk, base, dir } = await conServer(t, { TALK_LAVORO: '1' });
+    const tale = await accesso(talk, base, { nome: 'Tale', ruolo: 'membro' });
+    const id = tale.utente.id;
+
+    const { spazio } = talk.db.creaSpazio({ nome: 'Casa', creatoDa: id, canaliIniziali: false });
+    const { canale } = talk.db.creaCanale(spazio.id, { nome: 'Riservato', tipo: 'voce' });
+    const config = { ...talk.config, lavoro: { attivo: true, oreSettimana: 40 } };
+    const ore = avviaOreLavoro({
+      db: talk.db,
+      presenze: presenzeInCanale(talk.db.chiaveSfu(canale), `u${id}`, { microfono: true, attributi: {} }),
+      servizi: { config },
+      config,
+    });
+    t.after(() => ore.ferma());
+
+    await ore.battito();
+    await ore.scriviSettimana(lunediDi());
+
+    const grezzo = readFileSync(join(dir, 'ore', `dettaglio-${lunediDi()}.json`), 'utf8');
+    assert.ok(!grezzo.includes('Riservato'), 'il nome del canale non deve leggersi aprendo il file');
+    assert.equal(JSON.parse(grezzo).cifrato, 'aes-256-gcm');
+
+    const chiaro = await ore.leggiDettaglio(lunediDi());
+    assert.equal(chiaro.persone[0].utente, id);
+    assert.equal(chiaro.persone[0].canali[0].nome, 'Riservato');
+
+    // Il totale invece resta in chiaro, ed e' voluto: quel file si allega a
+    // una mail.
+    const totali = readFileSync(join(dir, 'ore', `settimana-${lunediDi()}.json`), 'utf8');
+    assert.ok(totali.includes('Tale'));
+  });
+
+  it('viaggia solo sulla rotta di chi le ha fatte', async (t) => {
+    const { talk, base } = await conServer(t, { TALK_LAVORO: '1' });
+    const tale = await accesso(talk, base, { nome: 'Tale', ruolo: 'membro' });
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    const mie = await (await tale.chiama('/api/ore/mie')).json();
+    assert.ok(Array.isArray(mie.canali), 'le proprie ore portano il dettaglio');
+    assert.ok(mie.totali, 'e i suoi totali');
+
+    const tutte = await (await capo.chiama('/api/ore')).json();
+    assert.ok(Array.isArray(tutte.persone));
+    assert.equal(tutte.canali, undefined, 'chi amministra non riceve il dettaglio di nessuno');
+    for (const persona of tutte.persone) {
+      assert.equal(persona.canali, undefined, 'nemmeno dentro alle singole persone');
+    }
   });
 });
 

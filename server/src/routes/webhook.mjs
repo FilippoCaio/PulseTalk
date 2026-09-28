@@ -10,6 +10,7 @@
 // la prova. Verificare la firma non e' opzionale — la rotta e' raggiungibile
 // da chiunque arrivi al container, e senza verifica sarebbe un modo per far
 // dire al server qualsiasi cosa.
+import { frase } from '../frasi.mjs';
 
 const EVENTI_DI_PRESENZA = new Set([
   'room_started',
@@ -46,7 +47,7 @@ export function rotteWebhook(app, { verificatore, presenze, eventi, db, chiamate
       evento = await verificatore.receive(richiesta.body, richiesta.headers.authorization);
     } catch (errore) {
       richiesta.log.warn({ err: errore }, 'webhook con firma non valida');
-      return risposta.code(401).send({ errore: 'firma non valida' });
+      return risposta.code(401).send({ errore: frase('invalid signature') });
     }
 
     if (EVENTI_DI_PRESENZA.has(evento.event)) {

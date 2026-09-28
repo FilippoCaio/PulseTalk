@@ -11,6 +11,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { RUOLI } from '../config.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 // Il tetto per un invito che una scadenza ce l'ha. Un anno: oltre, la data
 // smette di voler dire qualcosa. Prima era un mese, per non lasciare porte
@@ -35,20 +36,20 @@ export function rotteInviti(app, { db }) {
       const { ruolo = 'membro', giorni = 14, usi = 1, nome = '' } = richiesta.body ?? {};
 
       if (!RUOLI.includes(ruolo)) {
-        return risposta.code(400).send({ errore: `ruolo sconosciuto: ${ruolo}` });
+        return risposta.code(400).send({ errore: riempi('unknown role: {ruolo}', { ruolo }) });
       }
 
       const giorniValidi = Number(giorni);
       const nonScade = giorniValidi === A_VITA;
       if (!Number.isInteger(giorniValidi) || giorniValidi < A_VITA || giorniValidi > GIORNI_MAX) {
         return risposta.code(400).send({
-          errore: `i giorni devono stare fra 1 e ${GIORNI_MAX}, oppure 0 per un invito che non scade`,
+          errore: riempi('days must be between 1 and {massimo}, or 0 for an invite that never expires', { massimo: GIORNI_MAX }),
         });
       }
 
       const usiValidi = Number(usi);
       if (!Number.isInteger(usiValidi) || usiValidi < 1 || usiValidi > USI_MAX) {
-        return risposta.code(400).send({ errore: `gli usi devono stare fra 1 e ${USI_MAX}` });
+        return risposta.code(400).send({ errore: riempi('uses must be between 1 and {massimo}', { massimo: USI_MAX }) });
       }
 
       const codice = db.creaInvito({
@@ -86,7 +87,7 @@ export function rotteInviti(app, { db }) {
     { onRequest: richiedeRuolo('admin') },
     async (richiesta, risposta) => {
       const eliminati = db.eliminaInvito(Number(richiesta.params.id));
-      if (eliminati === 0) return risposta.code(404).send({ errore: 'invito inesistente' });
+      if (eliminati === 0) return risposta.code(404).send({ errore: frase('invite not found') });
       richiesta.log.info({ da: richiesta.utente.id, invito: richiesta.params.id }, 'invito annullato');
       return { eliminato: Number(richiesta.params.id) };
     },

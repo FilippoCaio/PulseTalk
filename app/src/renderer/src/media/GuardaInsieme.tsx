@@ -2,8 +2,9 @@ import { useState } from 'react'
 import type { SessioneMedia } from '@shared/tipi'
 import type { ComandoMedia, SessioniMedia } from '../lib/usaSessioniMedia'
 import { idDaUrl, secondiDaUrl } from '../lib/youtube'
-import { Avviso, Bottone, classiInput } from '../ui'
+import { Avviso, Bottone, Didascalia, Titoletto, classiInput } from '../ui'
 import { Avanti, Cestino, Chiudi, Pausa, Play, Riavvolgi } from '../icone'
+import { frase, usaT } from '../lib/usaLingua'
 
 /**
  * Guardare un video di YouTube insieme.
@@ -41,6 +42,7 @@ export default function GuardaInsieme({
   puoComandare: boolean
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [errore, setErrore] = useState<string | null>(null)
   const [incolla, setIncolla] = useState('')
 
@@ -52,7 +54,7 @@ export default function GuardaInsieme({
   const metti = (): void => {
     const id = idDaUrl(incolla)
     if (!id) {
-      setErrore('Non riconosco questo indirizzo di YouTube.')
+      setErrore(t('I do not recognise this YouTube address.'))
       return
     }
     setErrore(null)
@@ -68,13 +70,13 @@ export default function GuardaInsieme({
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="rounded-xl border border-bordo bg-fondo-2 p-3 text-sm text-testo-2">
         {riferimento ? (
-          <p>Il video e' aperto come riquadro condiviso nella chiamata.</p>
+          <p>{t('The video is open as a shared tile in the call.')}</p>
         ) : (
-          <p>Incolla un indirizzo di YouTube: il video comparira' nella chiamata come una condivisione.</p>
+          <p>{t('Paste a YouTube address: the video will appear in the call as a share.')}</p>
         )}
       </div>
 
-      {errore && <Avviso tono="attenzione">{errore}</Avviso>}
+      {errore && <Avviso tono="attenzione">{t(errore)}</Avviso>}
       {media.errore && <Avviso>{media.errore}</Avviso>}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -86,24 +88,24 @@ export default function GuardaInsieme({
               disabled={!riferimento}
             >
               {stato.inRiproduzione ? <Pausa className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              {stato.inRiproduzione ? 'Pausa' : 'Riprendi'}
+              {stato.inRiproduzione ? t('Pause') : t('Resume')}
             </Bottone>
 
             <Bottone tono="fantasma" onClick={() => comanda({ azione: 'riparti' })} disabled={!riferimento}>
               <Riavvolgi className="h-4 w-4" />
-              Da capo
+              {t('From the start')}
             </Bottone>
 
             {sessione.coda.length > 0 && (
               <Bottone tono="fantasma" onClick={() => comanda({ azione: 'prossimo' })}>
                 <Avanti className="h-4 w-4" />
-                Prossimo
+                {t('Next')}
               </Bottone>
             )}
           </>
         ) : (
           <span className="text-xs text-testo-3">
-            Qui puoi guardare: i comandi sono di chi ha il permesso di condividere.
+            {t('You can watch here: the controls belong to whoever may share.')}
           </span>
         )}
 
@@ -111,7 +113,7 @@ export default function GuardaInsieme({
 
         <Bottone tono="fantasma" className="py-1 text-xs" onClick={chiudi}>
           <Chiudi className="h-3.5 w-3.5" />
-          Chiudi la sessione
+          {t('Close the session')}
         </Bottone>
       </div>
 
@@ -121,32 +123,32 @@ export default function GuardaInsieme({
           value={incolla}
           onChange={(e) => setIncolla(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && metti()}
-          placeholder="Incolla un indirizzo di YouTube"
+          placeholder={t('Paste a YouTube address')}
         />
         <Bottone tono="vivo" disabled={!incolla.trim() || !puoComandare} onClick={metti}>
-          Metti
+          {t('Play')}
         </Bottone>
         <Bottone
           tono="normale"
           disabled={!incolla.trim()}
           onClick={() => {
             const id = idDaUrl(incolla)
-            if (!id) return setErrore('Non riconosco questo indirizzo di YouTube.')
+            if (!id) return setErrore(frase('I do not recognise this YouTube address.'))
             setErrore(null)
             setIncolla('')
             void media.accoda(sessione.id, { riferimento: id })
           }}
-          title="In coda: parte quando finisce quello di adesso"
+          title={t('Queued: starts when the current one ends')}
         >
-          In coda
+          {t('Queued')}
         </Bottone>
       </div>
 
       {sessione.coda.length > 0 && (
         <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-bordo bg-fondo-2 p-2">
-          <p className="mb-1 px-1 text-[11px] font-semibold tracking-wider text-testo-3 uppercase">
-            In coda ({sessione.coda.filter((v) => !v.suonato).length})
-          </p>
+          <Titoletto come="p" className="mb-1 px-1">
+            {t('Queued')} ({sessione.coda.filter((v) => !v.suonato).length})
+          </Titoletto>
           {sessione.coda.map((voce) => (
             <div
               key={voce.id}
@@ -156,12 +158,12 @@ export default function GuardaInsieme({
             >
               <span className="min-w-0 flex-1 truncate">{voce.titolo || voce.riferimento}</span>
               {voce.nomeAggiunto && (
-                <span className="shrink-0 text-[11px] text-testo-3">da {voce.nomeAggiunto}</span>
+                <Didascalia className="shrink-0">{t('from {nome}', { nome: voce.nomeAggiunto })}</Didascalia>
               )}
               <button
                 onClick={() => void media.togliDallaCoda(sessione.id, voce.id)}
-                title="Togli dalla coda"
-                aria-label="Togli dalla coda"
+                title={t('Remove from the queue')}
+                aria-label={t('Remove from the queue')}
                 className="shrink-0 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-male"
               >
                 <Cestino className="h-3.5 w-3.5" />

@@ -37,12 +37,29 @@
   --pt-bordo: #232b3d;
   --pt-testo: #e6e9f0;
   --pt-testo-2: #98a2b8;
-  --pt-testo-3: #6b7590;
+  --pt-testo-3: #7e879f;
   --pt-vivo: #4f9cf9;
   --pt-vivo-2: #7cb8ff;
   --pt-ok: #3ecf8e;
   --pt-attenzione: #f5a524;
   --pt-male: #f4525a;
+
+  /*
+   * Le due manopole dell'accessibilita' che passano di qui.
+   *
+   * `--pt-testo-scala` moltiplica ogni misura di testo, `--pt-densita` ogni
+   * misura di spazio. Stanno accanto ai colori e non in un foglio a parte
+   * perche' sono la stessa specie di cosa: manopole che l'applicazione gira a
+   * schermo acceso (`lib/accessibilita.ts`), e che il resto del foglio legge
+   * senza sapere chi le ha girate.
+   *
+   * Lo **zoom** invece non e' qui, ed e' voluto: quello e' lo zoom della
+   * pagina — lo stesso di Ctrl+rotellina — e lo fa Chromium, non il CSS. Un
+   * ingrandimento scritto in CSS lascerebbe indietro tutto cio' che e' scritto
+   * in pixel, che in questa applicazione e' parecchio.
+   */
+  --pt-testo-scala: 1;
+  --pt-densita: 1;
 }
 
 @theme {
@@ -78,6 +95,49 @@
    * portate a raggi piu' PICCOLI e ammorbidirle di nuovo disferebbe la cosa
    * che si era chiesta.
    */
+  /*
+   * L'unita' con cui Tailwind misura ogni spazio: `p-3`, `gap-2`, `h-10`.
+   *
+   * Moltiplicata dalla densita', cioe' da una manopola sola: `p-3` diventa
+   * dodici pixel a densita' normale, dieci in compatta, quattordici e mezzo in
+   * comoda, e tutto il resto dell'interfaccia la segue senza che nessun file
+   * sappia che esiste una densita'.
+   *
+   * Tocca anche le misure delle scatole — `h-10` e' dieci volte questa unita'
+   * — e non e' un difetto: un pulsante che resta grande uguale mentre lo spazio
+   * attorno si stringe non fa un'interfaccia piu' compatta, fa un'interfaccia
+   * piu' stretta con dentro gli stessi pulsanti.
+   */
+  --spacing: calc(0.25rem * var(--pt-densita));
+
+  /*
+   * Le misure del testo, moltiplicate dalla loro manopola.
+   *
+   * Riscritte tutte e sette con lo stesso fattore invece di cambiare la
+   * dimensione della radice: la radice muoverebbe anche gli spazi, e allora
+   * «testo piu' grande» e «tutto piu' grande» diventerebbero la stessa
+   * manopola. Qui sono due, e chi ha bisogno di leggere puo' ingrandire le
+   * parole senza far crescere i pannelli.
+   *
+   * Le interlinee sono ripetute per esteso, con gli stessi rapporti di serie:
+   * un'interlinea in pixel accanto a un testo che cresce sarebbe righe
+   * sovrapposte al primo giro di manopola.
+   */
+  --text-xs: calc(0.75rem * var(--pt-testo-scala));
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: calc(0.875rem * var(--pt-testo-scala));
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: calc(1rem * var(--pt-testo-scala));
+  --text-base--line-height: calc(1.5 / 1);
+  --text-lg: calc(1.125rem * var(--pt-testo-scala));
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: calc(1.25rem * var(--pt-testo-scala));
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-2xl: calc(1.5rem * var(--pt-testo-scala));
+  --text-2xl--line-height: calc(2 / 1.5);
+  --text-3xl: calc(1.875rem * var(--pt-testo-scala));
+  --text-3xl--line-height: calc(2.25 / 1.875);
+
   --radius-sm: 0.3125rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.6875rem;
@@ -107,7 +167,7 @@ body {
   color: var(--color-testo);
   font-family:
     'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  font-size: 14px;
+  font-size: calc(14px * var(--pt-testo-scala));
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
@@ -124,7 +184,7 @@ body {
 
 @media (max-width: 767px) {
   body {
-    font-size: 15px;
+    font-size: calc(15px * var(--pt-testo-scala));
   }
 
   button,
@@ -178,6 +238,71 @@ label {
 input,
 textarea {
   user-select: text;
+}
+
+/*
+ * Dove si e' arrivati col Tab.
+ *
+ * Un anello Chromium ce l'ha gia', ma e' il suo: pensato per pagine chiare, su
+ * questo fondo si distingue appena, e sopra a un pulsante `vivo` sparisce
+ * dentro al pulsante. Per un pezzo l'unico `:focus-visible` di questo foglio
+ * stava sotto `data-contrasto='si'` — cioe' duecento pulsanti senza un segno
+ * di dove si e', a meno di accendere l'alto contrasto per averlo.
+ *
+ * E la tastiera non e' solo di chi non puo' usare il mouse: e' anche di chi
+ * sta parlando in chiamata con le mani ferme sui tasti. Senza anello il Tab
+ * sposta un fuoco che non si vede, e l'Invio preme un pulsante a caso.
+ *
+ * `:focus-visible` e non `:focus`, ed e' la parte che rende la cosa
+ * accettabile: il browser lo accende dopo la tastiera e non dopo il clic,
+ * quindi l'anello non compare a chi ha appena premuto col mouse — che era poi
+ * il motivo per cui gli anelli venivano tolti.
+ *
+ * `outline` per lo stesso motivo dell'alto contrasto qui sotto: si disegna
+ * sopra, quindi una fila di dodici pulsanti non si sposta di due pixel quando
+ * uno dei dodici prende il fuoco. Stesso `outline-offset` di quello, o
+ * passando da una modalita' all'altra l'anello salterebbe.
+ */
+:focus-visible {
+  outline: 2px solid var(--color-vivo);
+  outline-offset: 1px;
+}
+
+/*
+ * Tranne dentro a un campo di testo, dove il fuoco si vede gia'.
+ *
+ * Chromium accende `:focus-visible` sui campi di testo anche quando ci si
+ * arriva **col mouse**, ed e' l'unico posto in cui lo fa: un campo che riceve
+ * il fuoco lo riceve per scriverci, e il browser da' per scontato che chi
+ * scrive voglia sapere dov'e'. Il risultato pero' era un rettangolo blu fisso
+ * intorno al campo dei messaggi per tutto il tempo in cui si scrive — cioe'
+ * sempre, in una chat — per dire una cosa che il cursore lampeggiante dice
+ * gia', e che il bordo `focus:border-vivo` dei campi delle impostazioni dice
+ * una seconda volta.
+ *
+ * Solo i campi in cui si scrive. Le caselle, gli interruttori e i cursori
+ * restano con l'anello: li' non c'e' nessun segno d'inserimento, e senza
+ * anello il fuoco non si vede affatto.
+ *
+ * E resta sotto all'alto contrasto, che piu' avanti in questo foglio rimette
+ * l'anello a tutto: chi lo accende vuole un segno su ogni cosa, campi di testo
+ * compresi. Quella regola e' piu' specifica di questa, quindi vince senza che
+ * serva scriverlo due volte.
+ */
+textarea:focus-visible,
+input:is(
+    :not([type]),
+    [type='text'],
+    [type='search'],
+    [type='url'],
+    [type='email'],
+    [type='password'],
+    [type='number'],
+    [type='tel'],
+    [type='date'],
+    [type='time']
+  ):focus-visible {
+  outline: none;
 }
 
 @keyframes respiro {
@@ -552,16 +677,36 @@ textarea {
   overflow: hidden;
   transition:
     width var(--tempo-corto) var(--dolce),
+    margin-right var(--tempo-corto) var(--dolce),
     opacity var(--tempo-lampo) var(--dolce);
 }
 
-/* Il bordo verticale sparisce insieme alla colonna: a larghezza zero
-   resterebbe la sua riga da un pixel, cioe' una colonna chiusa che si vede
-   ancora. */
+/* Il bordo sparisce insieme alla colonna: a larghezza zero resterebbero le sue
+   due righe da un pixel, cioe' una colonna chiusa che si vede ancora. E con lui
+   se ne va lo stacco dal pannello accanto, o al posto della colonna resterebbe
+   una fessura di otto pixel senza niente dentro. */
 .colonna-collassata {
   opacity: 0;
   pointer-events: none;
-  border-right-width: 0;
+  border-width: 0;
+  margin-right: 0;
+}
+
+/*
+ * Il guscio dei tre pannelli.
+ *
+ * L'imbottitura che li stacca dal bordo della finestra se ne va quando la
+ * chiamata si prende tutto, e ci mette lo stesso tempo delle colonne che si
+ * ritirano: sono un movimento solo, e due durate diverse si vedono.
+ */
+.guscio-pannelli {
+  transition: padding var(--tempo-corto) var(--dolce);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guscio-pannelli {
+    transition: none;
+  }
 }
 
 /*
@@ -572,8 +717,18 @@ textarea {
  * per chi ha molti server: la stessa barra si leggerebbe in due modi diversi a
  * seconda di quanti spazi hai.
  *
- * Si scorre con la rotellina, e non e' un ripiego: su un contenitore che
- * scorre solo in orizzontale, Chromium gira da solo il movimento verticale.
+ * Si scorre con la rotellina, con le due frecce ai capi, o col dito.
+ *
+ * La rotellina pero' non arriva gratis, e per un pezzo qui c'era scritto il
+ * contrario: «su un contenitore che scorre solo in orizzontale, Chromium gira
+ * da solo il movimento verticale». La scorciatoia esiste davvero, ma su questa
+ * scatola non scatta — ha `overflow-x: auto` e nient'altro, e il CSS porta ad
+ * `auto` anche l'asse lasciato `visible`, quindi per il browser scorre su due
+ * assi. Il risultato e' che la rotellina non spostava niente e, senza barra di
+ * scorrimento, con molti spazi non c'era proprio modo di arrivare in fondo.
+ *
+ * Adesso la rotellina la gira `BarraSpazi` a mano, e le frecce ai due capi
+ * sono li' per dire cio' che la barra non dice piu': che c'e' un «di la'».
  */
 .barra-spazi::-webkit-scrollbar {
   height: 0;
@@ -596,10 +751,17 @@ textarea {
  * toglie opacita' al contenuto vero, quindi sfuma su qualunque cosa ci sia
  * sotto.
  *
- * Ventiquattro pixel: abbastanza da spegnere una riga di testo prima del
- * bordo, troppo pochi per nascondere qualcosa che si stava leggendo. Sono il
- * doppio dei dodici di imbottitura del riquadro, quindi la sfumatura comincia
- * dov'e' il bordo del testo e si spegne poco dentro.
+ * Ventiquattro pixel in fondo: abbastanza da spegnere una riga di testo prima
+ * del bordo, troppo pochi per nascondere qualcosa che si stava leggendo. Sono
+ * il doppio dei dodici di imbottitura del riquadro, quindi la sfumatura
+ * comincia dov'e' il bordo del testo e si spegne poco dentro.
+ *
+ * In cima ne bastano dieci, e la differenza si vede nei messaggi diretti.
+ * Sopra c'e' una fascia con il solo pulsante per chiamare — niente nome,
+ * niente riga divisoria — e ventiquattro pixel di sfumatura sotto a quella
+ * fascia sembravano un'ombra spessa appoggiata sul primo messaggio, invece che
+ * il bordo di una lista che continua. Dieci spengono comunque la riga che
+ * esce, e la tolgono di dosso a quella che si sta leggendo.
  *
  * La classe stava gia' addosso al riquadro della chat: la regola era sparita
  * per sbaglio insieme al CSS della freccetta delle colonne, e da allora
@@ -609,7 +771,7 @@ textarea {
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 24px,
+    #000 10px,
     #000 calc(100% - 24px),
     transparent 100%
   );
@@ -708,6 +870,86 @@ textarea {
   scrollbar-gutter: stable;
 }
 
+/*
+ * Il segno del riquadro che si sta spostando: bordo giallo e righette oblique
+ * lungo il perimetro interno. Lavori in corso.
+ *
+ * ## Perche' una fascia e non un tratteggio
+ *
+ * Il contorno tratteggiato di prima si confondeva con quello del posto lasciato
+ * libero, e sopra a un video in movimento un tratteggio sottile sparisce: le
+ * lineette cadono sul contenuto e non si distinguono piu' dal rumore
+ * dell'immagine. La fascia obliqua ha una direzione, e quella direzione non ce
+ * l'ha nessun video: si vede anche sopra a una faccia che si muove.
+ *
+ * ## Le righette entrano e si spengono
+ *
+ * Erano corte e nette: cinque pixel di giallo, poi il bordo netto della fascia,
+ * cioe' una seconda riga di contorno oltre a quella del riquadro. Adesso sono
+ * lunghe tre volte tanto e sfumano andando verso il centro, quindi non hanno un
+ * dentro: il segno finisce dove smette di vedersi invece che dove finisce una
+ * misura.
+ *
+ * La sfumatura non e' lineare. I primi tre pixel restano pieni, a meta' strada
+ * il giallo e' gia' sceso a poco piu' di un quarto, e il resto e' una coda che
+ * si perde: cosi' il segno ha un orlo netto - che e' cio' che si vede da
+ * lontano - e insieme non ha un bordo interno.
+ */
+/* La fascia e' un figlio assoluto: senza questo si aggrapperebbe al primo
+   antenato posizionato, che e' la sala intera. */
+.cantiere {
+  position: relative;
+}
+
+/*
+ * ## Come si disegna solo il perimetro
+ *
+ * Il riempimento e' un `repeating-linear-gradient` che coprirebbe tutta la
+ * scatola. A ridurlo alla cornice e' la maschera, e sono quattro strati: uno
+ * per lato, ciascuno alto (o largo) quanto la fascia e sfumato verso l'interno.
+ * Gli strati di una maschera si sommano, quindi l'unione dei quattro e' la
+ * cornice; negli angoli due strati si sovrappongono e il giallo li' e' un po'
+ * piu' pieno, che e' il verso giusto in cui sbagliare - gli angoli sono la
+ * parte che dice «questo oggetto e' in mano».
+ *
+ * Il vecchio ritaglio - due strati identici sottratti l'uno dall'altro, uno su
+ * `content-box` - dava una fascia di spessore esatto e con i due bordi netti.
+ * Serviva finche' la fascia era una fascia; una sfumatura non ha un bordo
+ * interno da tagliare, e con la sottrazione avrebbe avuto comunque quello del
+ * `padding`.
+ *
+ * `-webkit-mask` accanto a `mask` per il web su Safari, dove quella senza
+ * prefisso e' arrivata tardi: qui dentro e' Chromium e basterebbe la seconda.
+ */
+.cantiere::after {
+  /* Quanto entrano le righette, e quanto restano piene prima di spegnersi. */
+  --fascia: 17px;
+  --pieno: 3px;
+  /* La sfumatura di un lato, scritta una volta e letta dai quattro. */
+  --spegne: #000 0, #000 var(--pieno), rgb(0 0 0 / 0.28) 45%, transparent var(--fascia);
+
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-attenzione) 0 2px,
+    transparent 2px 7.5px
+  );
+  -webkit-mask:
+    linear-gradient(to bottom, var(--spegne)) top / 100% var(--fascia) no-repeat,
+    linear-gradient(to top, var(--spegne)) bottom / 100% var(--fascia) no-repeat,
+    linear-gradient(to right, var(--spegne)) left / var(--fascia) 100% no-repeat,
+    linear-gradient(to left, var(--spegne)) right / var(--fascia) 100% no-repeat;
+  mask:
+    linear-gradient(to bottom, var(--spegne)) top / 100% var(--fascia) no-repeat,
+    linear-gradient(to top, var(--spegne)) bottom / 100% var(--fascia) no-repeat,
+    linear-gradient(to right, var(--spegne)) left / var(--fascia) 100% no-repeat,
+    linear-gradient(to left, var(--spegne)) right / var(--fascia) 100% no-repeat;
+  pointer-events: none;
+}
+
 .griglia-sala {
   --s: 8px;
   /*
@@ -788,4 +1030,230 @@ textarea {
   .pannello-scorrevole {
     transition: none;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * L'apertura: le lineette, il nome, e poi via.
+ *
+ * I tempi non stanno qui ma in `atrio/Apertura.tsx`, scritti in linea: sono
+ * tre numeri che si susseguono — un secondo di lineette, sette decimi di nome,
+ * quattro di dissolvenza — e uno sbaglio di trecento millisecondi si vede solo
+ * leggendoli uno sotto l'altro. Qui restano i fotogrammi, che in un foglio di
+ * stile ci devono stare per forza.
+ * ------------------------------------------------------------------------- */
+
+.marchio-parla line {
+  /*
+   * L'origine della scala e' un punto scritto in coordinate del disegno, e va
+   * detto in quale spazio leggerlo.
+   *
+   * `view-box` e non `fill-box` — che e' quello che usa il misuratore audio
+   * qui sopra — perche' un segmento orizzontale ha una scatola alta zero: la
+   * sua "destra al centro" e' un punto dentro a un rettangolo degenere, e
+   * dove finisca dipende dal browser. La cornice del `viewBox`, invece, e' la
+   * stessa in cui sono scritte le coordinate.
+   */
+  transform-box: view-box;
+  animation-duration: 1000ms;
+  animation-timing-function: ease-in-out;
+  /* `both` e non `forwards`: le lineette partono gia' corte nel primo
+     fotogramma, invece di apparire lunghe e accorciarsi di scatto. */
+  animation-fill-mode: both;
+}
+
+/*
+ * Tre ritmi diversi, e la stessa riga d'arrivo.
+ *
+ * Tre volte la stessa animazione sfalsata darebbe un'onda che scorre — un
+ * segnale di caricamento, cioe' una cosa che gira a vuoto. Tre andamenti
+ * scorrelati danno una voce: nessuno riesce a prevedere quale sara' la
+ * prossima lineetta a salire, che e' esattamente cio' che succede guardando
+ * qualcuno parlare.
+ *
+ * Tutti e tre finiscono a `scaleX(1)` nello stesso istante, ed e' la parte che
+ * serve davvero: e' li' che compare il nome, e tre lineette sorprese a meta'
+ * corsa sembrerebbero un'animazione interrotta invece di una che si posa.
+ */
+@keyframes voce-alta {
+  0% {
+    transform: scaleX(0.28);
+  }
+  22% {
+    transform: scaleX(0.92);
+  }
+  44% {
+    transform: scaleX(0.4);
+  }
+  70% {
+    transform: scaleX(0.78);
+  }
+  88% {
+    transform: scaleX(0.5);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+@keyframes voce-media {
+  0% {
+    transform: scaleX(0.5);
+  }
+  16% {
+    transform: scaleX(0.34);
+  }
+  38% {
+    transform: scaleX(1);
+  }
+  58% {
+    transform: scaleX(0.46);
+  }
+  80% {
+    transform: scaleX(0.86);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+@keyframes voce-bassa {
+  0% {
+    transform: scaleX(0.36);
+  }
+  28% {
+    transform: scaleX(0.66);
+  }
+  46% {
+    transform: scaleX(0.3);
+  }
+  64% {
+    transform: scaleX(0.94);
+  }
+  86% {
+    transform: scaleX(0.42);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.marchio-parla line:nth-child(1) {
+  animation-name: voce-alta;
+}
+.marchio-parla line:nth-child(2) {
+  animation-name: voce-media;
+}
+.marchio-parla line:nth-child(3) {
+  animation-name: voce-bassa;
+}
+
+/* Il nome: sale di sei pixel e si accende. Il ritardo lo mette il componente,
+   perche' e' il secondo tempo di una sequenza e va letto accanto agli altri
+   due. `both` lo tiene invisibile per tutta l'attesa. */
+@keyframes apertura-nome {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.apertura-nome {
+  animation-name: apertura-nome;
+  animation-duration: var(--tempo);
+  animation-timing-function: var(--dolce);
+  animation-fill-mode: both;
+}
+
+/* E il congedo: solo opacita'. Il foglio copre tutta la finestra, e un velo
+   che si sposta o si ingrandisce sembra la finestra stessa che si muove.
+   `forwards` lo tiene trasparente finche' il componente non si smonta. */
+@keyframes apertura-via {
+  to {
+    opacity: 0;
+  }
+}
+.apertura {
+  animation-name: apertura-via;
+  animation-timing-function: var(--uscita);
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /*
+   * Spenta, non accorciata: quel che resta e' il marchio col nome sotto, fermo
+   * per due secondi, e poi l'applicazione. Un'apertura statica e' ancora
+   * un'apertura; queste tre animazioni, no.
+   */
+  .apertura,
+  .apertura-nome,
+  .marchio-parla line {
+    animation: none;
+  }
+}
+
+/* -- Accessibilita' ---------------------------------------------------------
+ *
+ * Tre interruttori che non passano per una variabile ma per una regola: due
+ * attributi sulla radice del documento, scritti da `lib/accessibilita.ts`.
+ *
+ * Perche' non variabili come la scala del testo e la densita': quelle sono
+ * numeri che moltiplicano qualcosa che gia' esiste, queste sono decorazioni
+ * che non esistono affatto finche' non le si chiede. Un bordo che c'e' sempre
+ * ma con opacita' zero costerebbe una regola in piu' su ogni elemento della
+ * pagina, sempre, per chi non lo usa mai.
+ */
+
+/*
+ * I link sottolineati.
+ *
+ * Il colore da solo non basta a chi non lo distingue dal testo intorno — ed e'
+ * l'obiezione piu' vecchia dell'accessibilita' del web. Qui e' una scelta e
+ * non una regola fissa: in una chat piena di indirizzi, cento sottolineature
+ * sono cento righe che tagliano il testo.
+ *
+ * Solo dentro ai contenuti, non ovunque: i pulsanti di navigazione scritti
+ * come `<a>` non sono link da leggere, sono comandi da premere, e
+ * sottolinearli farebbe sembrare la barra laterale un elenco di riferimenti.
+ */
+:root[data-link='sottolineati'] a[href^='http'],
+:root[data-link='sottolineati'] a[target='_blank'] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/*
+ * Il contrasto elevato: un contorno su tutto cio' che si puo' premere.
+ *
+ * `outline` e non `border`, ed e' la parte che conta: un bordo occupa spazio e
+ * sposterebbe di un pixel ogni pulsante dell'applicazione — con dodici
+ * pulsanti in fila, dodici pixel che spostano la fila. Un contorno si disegna
+ * sopra, quindi la geometria non cambia e accendere l'interruttore non
+ * ridisegna nessuna schermata.
+ *
+ * `outline-offset: -1px` lo porta *dentro* al bordo dell'elemento: cosi' segue
+ * gli angoli tondi invece di disegnare un rettangolo intorno a una pastiglia.
+ *
+ * Il colore e' il testo mescolato al fondo e non un bianco fisso: con una
+ * tavolozza chiara un contorno bianco sarebbe un contorno invisibile, cioe'
+ * l'esatto contrario di cio' che l'interruttore promette.
+ */
+:root[data-contrasto='si'] button,
+:root[data-contrasto='si'] [role='button'],
+:root[data-contrasto='si'] input,
+:root[data-contrasto='si'] select,
+:root[data-contrasto='si'] textarea,
+:root[data-contrasto='si'] .pannello,
+:root[data-contrasto='si'] .menu-comparsa,
+:root[data-contrasto='si'] [role='menu'],
+:root[data-contrasto='si'] [role='dialog'] {
+  outline: 1px solid color-mix(in srgb, var(--color-testo) 55%, transparent);
+  outline-offset: -1px;
+}
+
+/* Il fuoco resta piu' forte del contorno di serie, o premendo Tab non si
+   capirebbe piu' dove si e': due segni uguali non sono due segni. */
+:root[data-contrasto='si'] :focus-visible {
+  outline: 2px solid var(--color-vivo);
+  outline-offset: 1px;
 }

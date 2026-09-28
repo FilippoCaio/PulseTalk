@@ -53,14 +53,31 @@ export function creaRegistroMusica() {
       return per.get(nome) ?? null;
     },
 
-    /** Quelli che questa installazione puo' davvero usare, per l'interfaccia. */
-    disponibili() {
-      return [...per.values()].map((p) => ({
-        nome: p.nome,
-        etichetta: p.etichetta,
-        configurato: p.configurato,
-        limiti: p.limiti ?? null,
-      }));
+    /**
+     * Quelli che questa installazione puo' davvero usare, per l'interfaccia.
+     *
+     * `modo` e' la scelta di chi amministra — 'tutti', 'spotify', 'biblioteca'
+     * — e toglie dall'elenco quello che non si vuole offrire anche se e'
+     * configurato. E' una cosa diversa da `configurato`, e vanno tenute
+     * distinte: la prima e' una decisione, la seconda uno stato di fatto, e
+     * confonderle vorrebbe dire non poter piu' dire "c'e' ma l'abbiamo spento".
+     */
+    disponibili(modo = 'tutti') {
+      return [...per.values()]
+        .filter((p) => modo === 'tutti' || p.nome === modo)
+        .map((p) => ({
+          nome: p.nome,
+          etichetta: p.etichetta,
+          configurato: p.configurato,
+          limiti: p.limiti ?? null,
+          // Chi suona: il servizio dall'altra parte, o il computer di chi
+          // ascolta. Cambia tutto cio' che il client fa dopo, quindi viaggia
+          // insieme al provider invece di essere un elenco di nomi noti
+          // scritto nel client — che e' il modo in cui il terzo provider
+          // diventa una caccia al tesoro.
+          riproduzioneLocale: p.riproduzioneLocale === true,
+          richiedeCollegamento: p.richiedeCollegamento !== false,
+        }));
     },
   };
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
+  AtlanteBocca,
   Impostazioni,
   PosizioneStriscia,
   Sessione,
@@ -15,33 +16,61 @@ import {
   PROFILI_AUDIO,
   type ModoAudio
 } from '@shared/qualita'
+import { nomeDaIndirizzo, stessoServer, trovaServer } from '@shared/collegamenti'
 import type { Api } from './lib/api'
 import { coloreDi, inizialiDi } from './lib/avatar'
 import { ponte } from './ponte'
 import { fraseAggiornamento } from './lib/usaAggiornamenti'
-import { STATI } from './PopupProfilo'
+import { A_TEMPO, DURATE, quantoManca, STATI } from './PopupProfilo'
+import { frase, usaT } from './lib/usaLingua'
 import { avviaProva, type Prova } from './lib/provaMicrofono'
 import { usaMisuratore } from './lib/misuratoreMicrofono'
+import { nomeTasto } from './lib/usaPremiPerParlare'
+import { PASSO_BOCCA_MS, passoBocca } from './lib/vociAttive'
+import { SUONI_DI_SERIE } from './lib/bocche'
+import Personaggio from './sala/Personaggio'
+import SchedaBrowserSource from './BrowserSource'
+import type { Sorgenti } from './lib/usaBrowserSource'
+import BancoDiProva from './BancoDiProva'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
-import { Avviso, Bottone, BottoneIcona, Campo, classiInput, Interruttore, Sezione } from './ui'
+import {
+  Avviso,
+  Bottone,
+  BottoneIcona,
+  Campo,
+  Didascalia,
+  Etichetta,
+  Interruttore,
+  Numero,
+  Sezione,
+  Tendina,
+  classiInput
+} from './ui'
 import {
   Altoparlante,
   Camera,
+  Catena,
   Chiudi,
   Esci,
   Ingranaggio,
+  Matita,
   Persona,
   Calendario,
   Scintille,
   Scudo,
+  Occhio,
   Tavolozza,
+  Torna,
   Utenti
 } from './icone'
 import ImpostazioniOverlay from './ImpostazioniOverlay'
 import { MieOre } from './Ore'
 import { ImpostazioniServer, MiaAi } from './ChiaviAi'
 import Aspetto from './Aspetto'
+import Accessibilita from './Accessibilita'
 import ScegliLingua from './atrio/ScegliLingua'
+import { modelloCsv } from './lib/modelloLingua'
+import { dizionarioAcceso } from './lib/usaLingua'
 import { configuraSuoni, suona } from './lib/suoni'
 
 /**
@@ -57,6 +86,8 @@ export default function PannelloImpostazioni({
   utente,
   salva,
   inChiamata,
+  sorgentiObs,
+  personeInChiamata,
   chiudi,
   esciDallAccount,
   quandoCambiaUtente,
@@ -68,6 +99,10 @@ export default function PannelloImpostazioni({
   utente: Utente
   salva: (modifiche: Partial<Impostazioni>) => Promise<Impostazioni>
   inChiamata: boolean
+  /** Le browser source: nascono nell'applicazione, perche' le guarda anche la sala. */
+  sorgentiObs: Sorgenti
+  /** Chi c'e' in chiamata adesso, per la scheda delle browser source. */
+  personeInChiamata: { identita: string; nome: string; locale: boolean }[]
   chiudi: () => void
   esciDallAccount: () => Promise<void>
   quandoCambiaUtente: (utente: Utente) => void
@@ -76,6 +111,7 @@ export default function PannelloImpostazioni({
   /** Con quale sezione aprirsi. Senza, quella di sempre. */
   paginaIniziale?: Pagina
 }): React.JSX.Element {
+  const { t } = usaT()
   // L'elenco arriva dall'hook, che ne teneva gia' una copia identica per la
   // barra della chiamata — con in piu' l'ascolto di `devicechange`, che qui
   // mancava: le cuffie attaccate a pannello aperto adesso compaiono da sole.
@@ -88,7 +124,66 @@ export default function PannelloImpostazioni({
   // togliere.
   const [pagina, setPagina] = useState<Pagina>(paginaIniziale ?? 'audio')
 
+  /**
+   * Se su questo server si contano le ore.
+   *
+   * Decide se «Le mie ore» esiste. Si chiede al server invece di dedurlo dal
+   * ruolo o dalle impostazioni locali, perche' e' una cosa che riguarda
+   * l'istanza e che chi amministra puo' spegnere mentre il pannello e' aperto.
+   *
+   * Comincia da `false`: una voce che compare mezzo secondo dopo e' meglio di
+   * una che c'e' e poi sparisce sotto al dito di chi la stava per premere.
+   */
+  const [contaLeOre, setContaLeOre] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    void api
+      .servizi()
+      .then((s) => vivo && setContaLeOre(s.lavoro?.attivo === true))
+      // Un server piu' vecchio non conosce questo campo e non conta le ore:
+      // sono la stessa risposta, e nessuna delle due e' un guasto da mostrare.
+      .catch(() => undefined)
+    return () => {
+      vivo = false
+    }
+  }, [api])
+
+  /**
+   * Le voci del menu, divise in due gruppi che non si mescolano.
+   *
+   * Sopra le pagine di chi usa l'applicazione, sotto quelle che cambiano il
+   * server per tutti. Erano una fila sola, con «Server» in coda: in coda a un
+   * elenco vuol dire «l'ultima di quelle», e questa non e' l'ultima di quelle
+   * — e' un'altra cosa. Il gruppo di sotto sta appoggiato al fondo della
+   * colonna, con una riga sopra, e quella distanza dice cio' che l'ordine da
+   * solo non diceva.
+   */
+  const mie = PAGINE.filter((p) => !p.soloAdmin && (!p.soloLavoro || contaLeOre))
+  const daAdmin = utente.ruolo === 'admin' ? PAGINE.filter((p) => p.soloAdmin) : []
+
+  // Se il registro delle ore si spegne mentre si sta guardando quella pagina,
+  // si torna dove si entra sempre invece di restare su una voce che non c'e'
+  // piu' nel menu.
+  useEffect(() => {
+    if (pagina === 'ore' && !contaLeOre) setPagina('audio')
+  }, [contaLeOre, pagina])
+
+  /** Una voce del menu. Una sola volta, perche' i due gruppi devono essere identici. */
+  const voce = ({ id, nome, Icona }: (typeof PAGINE)[number]): React.JSX.Element => (
+    <button
+      key={id}
+      onClick={() => setPagina(id)}
+      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors sm:w-full ${
+        pagina === id ? 'bg-fondo-3 text-testo' : 'text-testo-2 hover:bg-fondo-3/60 hover:text-testo'
+      }`}
+    >
+      <Icona className="h-4 w-4 shrink-0 text-testo-3" />
+      {t(nome)}
+    </button>
+  )
+
   const profilo = PROFILI_AUDIO[impostazioni.modoAudio]
+  const eco = impostazioni.cancellazioneEco ?? 'auto'
 
   return (
     <div
@@ -103,27 +198,49 @@ export default function PannelloImpostazioni({
             Qui le parole restano parole: un elenco di sezioni fatto di sole
             icone si impara a memoria, e le impostazioni si aprono una volta al
             mese — il tempo esatto per dimenticarsele. */}
-        <nav className="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-bordo bg-fondo p-2 sm:block sm:w-52 sm:space-y-0.5 sm:overflow-y-auto sm:border-r sm:border-b-0">
-          {PAGINE.filter((p) => !p.soloAdmin || utente.ruolo === 'admin').map(({ id, nome, Icona }) => (
-            <button
-              key={id}
-              onClick={() => setPagina(id)}
-              className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors sm:w-full ${
-                pagina === id
-                  ? 'bg-fondo-3 text-testo'
-                  : 'text-testo-2 hover:bg-fondo-3/60 hover:text-testo'
-              }`}
-            >
-              <Icona className="h-4 w-4 shrink-0 text-testo-3" />
-              {nome}
-            </button>
-          ))}
+        <nav className="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-bordo bg-fondo p-2 sm:w-52 sm:flex-col sm:gap-0.5 sm:overflow-y-auto sm:border-r sm:border-b-0">
+          {mie.map(voce)}
+
+          {/* Cio' che cambia il server per tutti, staccato e in fondo.
+              Il `mt-auto` lo spinge contro al fondo della colonna invece di
+              lasciarlo appeso sotto all'ultima voce: fra le due cose ci sta
+              tutto lo spazio che avanza, ed e' quello spazio — piu' della riga
+              — a dire che si sta passando da una parte all'altra.
+
+              Sul telefono la barra e' una fila orizzontale e la stessa riga
+              diventa verticale, che li' e' il modo in cui una fila si divide.
+              La riga c'e' in tutti e due i casi: cambia il verso, non il
+              mestiere. */}
+          {daAdmin.length > 0 && (
+            <div className="flex shrink-0 items-stretch gap-1 sm:mt-auto sm:flex-col sm:gap-0.5 sm:pt-2">
+              <span className="w-px shrink-0 self-stretch bg-bordo sm:mb-2 sm:h-px sm:w-full sm:self-auto" />
+              {daAdmin.map(voce)}
+            </div>
+          )}
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex items-center justify-between border-b border-bordo px-5 py-4">
-            <h2 className="font-semibold">{PAGINE.find((p) => p.id === pagina)?.nome}</h2>
-            <BottoneIcona tono="fantasma" onClick={chiudi} title="Chiudi le impostazioni">
+          <header className="flex items-center justify-between gap-2 border-b border-bordo px-5 py-4">
+            <span className="flex min-w-0 items-center gap-2">
+              {/* La freccia c'e' solo dentro alle pagine che non stanno nel
+                  menu: da li' non si torna indietro cliccando una voce, perche'
+                  la voce non esiste. Il banco di prova e' l'unica per ora. */}
+              {pagina === 'prova' && (
+                <BottoneIcona
+                  tono="fantasma"
+                  onClick={() => setPagina('video')}
+                  title={t('Back to the video settings')}
+                >
+                  <Torna />
+                </BottoneIcona>
+              )}
+              <h2 className="truncate font-semibold">
+                {pagina === 'prova'
+                  ? t('Test bench')
+                  : t(PAGINE.find((p) => p.id === pagina)?.nome ?? '')}
+              </h2>
+            </span>
+            <BottoneIcona tono="fantasma" onClick={chiudi} title={t('Close the settings')}>
               <Chiudi />
             </BottoneIcona>
           </header>
@@ -132,29 +249,27 @@ export default function PannelloImpostazioni({
             {pagina === 'audio' && (
               <>
                 <Sezione
-                  titolo="Entrata"
-                  sotto="Il tuo microfono: quale, e quanto forte esce da te."
+                  titolo={t('Input')}
+                  sotto={t('Your microphone: which one, and how loud it comes out of you.')}
                 >
-                  <Campo etichetta="Microfono">
-                    <select
+                  <Campo etichetta={t('Microphone')}>
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.microfonoId ?? ''}
-                      onChange={(e) => void salva(scegli('microfono', tutti, e.target.value))}
+                      valore={impostazioni.microfonoId ?? ''}
+                      cambia={(v) => void salva(scegli('microfono', tutti, v))}
                     >
-                      <option value="">Predefinito di Windows</option>
+                      <option value="">{t('Windows default')}</option>
                       {vociTendina('microfono', tutti, impostazioni).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
 
                   <Cursore
-                    etichetta="Volume in entrata"
-                    aiuto="Un guadagno vero, applicato prima che la voce parta. Sopra il 100% si alza
-                      davvero — e' l'unica strada per un microfono debole — ma oltre il 150% sale anche
-                      il fruscio insieme alla voce. Si sposta durante una chiamata, senza interruzioni."
+                    etichetta={t('Input volume')}
+                    aiuto={t('A real gain, applied before the voice leaves. Above 100% it really does go up — it is the only way for a weak microphone — but beyond 150% the hiss rises along with the voice. It can be moved during a call, with no interruption.')}
                     valore={impostazioni.volumeMicrofono ?? 1}
                     minimo={0}
                     massimo={2}
@@ -173,51 +288,44 @@ export default function PannelloImpostazioni({
                   <Interruttore
                     acceso={impostazioni.microfonoAllIngresso}
                     cambia={(v) => void salva({ microfonoAllIngresso: v })}
-                    titolo="Entra con il microfono acceso"
-                    sotto="Acceso, si entra parlando. Spento, il microfono viene comunque preparato ma
-                      resta zittito: fuori non esce niente, e al primo clic si parla senza aspettare che
-                      Windows apra il dispositivo."
+                    titolo={t('Join with the microphone on')}
+                    sotto={t('On, you join talking. Off, the microphone is still prepared but stays muted: nothing goes out, and at the first click you talk without waiting for Windows to open the device.')}
                   />
 
                   <Interruttore
                     acceso={impostazioni.disattivaMediaCambioCanale ?? false}
                     cambia={(v) => void salva({ disattivaMediaCambioCanale: v })}
-                    titolo="Spegni audio e video quando cambio canale"
-                    sotto="Nel passaggio diretto fra due canali vocali, il nuovo canale parte sempre con
-                      microfono e videocamera spenti. Non cambia i dispositivi scelti ne' la semplice
-                      navigazione fra canali testuali."
+                    titolo={t('Turn audio and video off when I switch channel')}
+                    sotto={t('When switching straight from one voice channel to another, the new channel always starts with microphone and camera off. It does not change the chosen devices or plain browsing between text channels.')}
                   />
 
                   <Interruttore
                     acceso={impostazioni.mostraAnteprimeLink ?? true}
                     cambia={(v) => void salva({ mostraAnteprimeLink: v })}
-                    titolo="Carica automaticamente le anteprime dei link"
-                    sotto="Il server legge titolo e immagine con protezione dalla rete privata. Se spento, il link resta semplice e l'anteprima viene richiesta solo passandoci sopra."
+                    titolo={t('Load link previews automatically')}
+                    sotto={t('The server reads the title and image with private-network protection. Switched off, the link stays plain and the preview is only fetched on hover.')}
                   />
                 </Sezione>
 
-                <Sezione titolo="Uscita" sotto="Quello che arriva dagli altri, e da dove esce.">
-                  <Campo etichetta="Altoparlanti">
-                    <select
+                <Sezione titolo={t('Output')} sotto={t('What comes in from other people, and where it comes out.')}>
+                  <Campo etichetta={t('Speakers')}>
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.altoparlanteId ?? ''}
-                      onChange={(e) => void salva(scegli('altoparlante', tutti, e.target.value))}
+                      valore={impostazioni.altoparlanteId ?? ''}
+                      cambia={(v) => void salva(scegli('altoparlante', tutti, v))}
                     >
-                      <option value="">Predefiniti di Windows</option>
+                      <option value="">{t('Windows defaults')}</option>
                       {vociTendina('altoparlante', tutti, impostazioni).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
 
                   <Cursore
-                    etichetta="Volume in uscita"
-                    aiuto="Vale per tutti insieme, e si moltiplica con i volumi delle singole persone.
-                      Si ferma a 100%: un elemento audio non accetta di piu', e per alzare oltre
-                      bisognerebbe far passare ogni voce dentro a un AudioContext — con l'eco di Chrome
-                      che comincia a tornare indietro."
+                    etichetta={t('Output volume')}
+                    aiuto={t('It applies to everyone together, and multiplies with each person’s volume. It stops at 100%: an audio element does not accept more, and going higher would mean passing every voice through an AudioContext — with Chrome’s echo starting to come back.')}
                     valore={impostazioni.volumeUscita ?? 1}
                     minimo={0}
                     massimo={1}
@@ -227,14 +335,18 @@ export default function PannelloImpostazioni({
                 </Sezione>
 
                 <Sezione
-                  titolo="Come suona"
-                  sotto="La differenza fra parlare e suonare, e sono davvero due mestieri diversi."
+                  titolo={t('How it sounds')}
+                  sotto={t('The difference between speaking and playing, and they really are two different trades.')}
                 >
                   <div className="grid grid-cols-2 gap-2">
                     {(
                       [
-                        ['voce', 'Voce', 'Eco cancellata, rumore soppresso. Per le riunioni.'],
-                        ['musica', 'Musica', 'Tutto spento, stereo, 510 kbit/s. Vuole le cuffie.']
+                        ['voce', frase('Voice'), frase('Echo cancelled, noise suppressed. For meetings.')],
+                        [
+                          'musica',
+                          frase('Music'),
+                          frase('Everything off, stereo, 510 kbit/s. It wants headphones.')
+                        ]
                       ] as [ModoAudio, string, string][]
                     ).map(([valore, nome, sotto]) => (
                       <button
@@ -247,75 +359,160 @@ export default function PannelloImpostazioni({
                         }`}
                       >
                         <span className="block text-sm font-medium">{nome}</span>
-                        <span className="mt-1 block text-[11px] leading-snug text-testo-3">
+                        <Didascalia className="mt-1 block leading-snug">
                           {sotto}
-                        </span>
+                        </Didascalia>
                       </button>
                     ))}
                   </div>
 
-                  <p className="numeri text-[11px] text-testo-3">
-                    adesso: {bitrateLeggibile(profilo.bitrate)} ·{' '}
-                    {profilo.stereo ? 'stereo' : 'mono'} ·{' '}
-                    {profilo.soppressioneRumore ? 'rumore soppresso' : 'nessun filtro'}
-                  </p>
+                  {/* La cancellazione dell'eco fuori dal modo, perche' e'
+                      l'unica delle tre che ha un motivo chiaro per essere
+                      girata al contrario di cio' che il modo decide: cuffie
+                      chiuse in riunione (spenta), casse accese mentre si suona
+                      (accesa). Rumore e guadagno restano dentro al modo — tre
+                      interruttori sarebbero tre modi di rompersi l'audio senza
+                      poi sapere quale. */}
+                  <Campo
+                    etichetta={t('Echo cancellation')}
+                    aiuto={
+                      eco === 'auto'
+                        ? profilo.cancellazioneEco
+                          ? t('The mode decides: on right now. Turn it off if you have closed headphones and the filter eats your consonants; turn it on if you play through speakers and hear yourself come back.'
+                            )
+                          : t('The mode decides: off right now. Turn it off if you have closed headphones and the filter eats your consonants; turn it on if you play through speakers and hear yourself come back.'
+                            )
+                        : eco === 'accesa'
+                          ? t('Always on, even in music mode. For people playing through speakers instead of headphones.'
+                            )
+                          : t('Always off, even in voice mode. With speakers on, other people will hear themselves come back.'
+                            )
+                    }
+                  >
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ['auto', frase('As the mode says')],
+                          ['accesa', frase('Always on')],
+                          ['spenta', frase('Always off')]
+                        ] as [Impostazioni['cancellazioneEco'], string][]
+                      ).map(([valore, nome]) => (
+                        <button
+                          key={valore}
+                          onClick={() => void salva({ cancellazioneEco: valore })}
+                          className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                            eco === valore
+                              ? 'border-vivo bg-vivo/10 text-testo'
+                              : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
+                          }`}
+                        >
+                          {nome}
+                        </button>
+                      ))}
+                    </div>
+                  </Campo>
+
+                  <Numero come="p">
+                    {t('now:')} {bitrateLeggibile(profilo.bitrate)} ·{' '}
+                    {profilo.stereo ? t('stereo') : t('mono')} ·{' '}
+                    {profilo.soppressioneRumore ? t('noise suppressed') : t('no filter')} ·{' '}
+                    {(eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa')
+                      ? t('echo cancelled')
+                      : t('echo untouched')}
+                  </Numero>
 
                   {inChiamata && (
                     <Avviso tono="neutro">
-                      Il modo dell'audio si applica alla prossima accensione del microfono: spegnilo e
-                      riaccendilo dalla barra.
+                      {t('The audio mode applies the next time the microphone comes on: switch it off and on again from the bar.'
+                      )}
                     </Avviso>
                   )}
                 </Sezione>
 
                 <Sezione
-                  titolo="Riascolto"
-                  sotto="La risposta a 'cosa hai detto?', che nessun'altra app ha."
+                  titolo={t('Push to talk')}
+                  sotto={t('The microphone open only while you hold a key down.')}
+                >
+                  <Interruttore
+                    acceso={impostazioni.premiPerParlare === true}
+                    cambia={(v) => void salva({ premiPerParlare: v })}
+                    titolo={t('Push to talk')}
+                    sotto={t('On, the microphone starts closed and opens while you hold the key down. Off, it stays as you leave it.')}
+                  />
+
+                  {impostazioni.premiPerParlare && (
+                    <>
+                      <Campo
+                        etichetta={t('Keyboard key')}
+                        aiuto={t('Press the key you want to use. Ctrl, Shift and Alt work even while you type in the chat; a letter, instead, just gets typed, and there the microphone stays closed.')}
+                      >
+                        <ScegliTasto
+                          tasto={impostazioni.tastoPremiPerParlare ?? t('ControlLeft')}
+                          cambia={(code) => void salva({ tastoPremiPerParlare: code })}
+                        />
+                      </Campo>
+
+                      <Cursore
+                        etichetta={t('Tail after release')}
+                        aiuto={t('How long it stays open after you let go of the key. It is not a courtesy: the key always gets released while the last word is still finishing.')}
+                        valore={impostazioni.codaPremiPerParlare ?? 250}
+                        minimo={0}
+                        massimo={1000}
+                        passo={50}
+                        cambia={(v) => void salva({ codaPremiPerParlare: Math.round(v) })}
+                      />
+
+                      <Avviso tono="neutro">
+                        {t('It works with the PulseTalk window in front. With the app behind other windows you still have the global mute shortcut, which the system does hear from anywhere.'
+                        )}
+                      </Avviso>
+                    </>
+                  )}
+                </Sezione>
+
+                <Sezione
+                  titolo={t('Replay')}
+                  sotto={t('The answer to ’what did you say?’, which no other app has.')}
                 >
                   <Interruttore
                     acceso={impostazioni.riascolto !== false}
                     cambia={(v) => void salva({ riascolto: v })}
-                    titolo="Tieni in memoria gli ultimi secondi di voce"
-                    sotto="Un anello di suono che si sovrascrive da solo: niente file, niente disco,
-                      niente server, e sparisce uscendo dalla stanza. Ctrl+Shift+R lo risuona, anche
-                      mentre stai leggendo una chat. Resta pur sempre la voce di altre persone: finche'
-                      e' acceso, la stanza lo dichiara in alto."
+                    titolo={t('Keep the last few seconds of voice in memory')}
+                    sotto={t('A ring of sound that overwrites itself: no file, no disk, no server, and it vanishes when you leave the room. Ctrl+Shift+R plays it back, even while you are reading a chat. It is still other people’s voice: while it is on, the room says so at the top.')}
                   />
 
                   <Campo
-                    etichetta="Quanto indietro"
-                    aiuto="Quanto lontano puoi tornare. La memoria e' quella del computer, non del
-                      disco, e si libera uscendo dalla stanza. Cambiarlo mentre sei in chiamata
-                      riparte da vuoto: vale per le frasi che verranno, non per quelle gia' dette."
+                    etichetta={t('How far back')}
+                    aiuto={t('How far back you can go. The memory is the computer’s, not the disk’s, and it is freed when you leave the room. Changing it during a call starts again from empty: it applies to the sentences to come, not to those already said.')}
                   >
-                    <select
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.secondiRiascolto || 30}
-                      onChange={(e) => void salva({ secondiRiascolto: Number(e.target.value) })}
+                      valore={impostazioni.secondiRiascolto || 30}
+                      cambia={(v) => void salva({ secondiRiascolto: Number(v) })}
                     >
                       {DURATE_RIASCOLTO.map(({ secondi, nome }) => (
                         <option key={secondi} value={secondi}>
-                          {nome} — {memoria(secondi)}
+                          {t(nome)} — {memoria(secondi)}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
                 </Sezione>
 
                 <Sezione
-                  titolo="Suoni"
-                  sotto="Salgono quando qualcosa si apre, scendono quando si chiude."
+                  titolo={t('Sounds')}
+                  sotto={t('They rise when something opens, and fall when it closes.')}
                 >
                   <Interruttore
                     acceso={impostazioni.suoni !== false}
                     cambia={(v) => void salva({ suoni: v })}
-                    titolo="Suona le azioni"
-                    sotto="Muto, camera, condivisione, chi entra e chi esce. Quello che fanno gli altri
-                      suona un'ottava sotto e a meta' volume: la tua azione conferma, la loro avvisa."
+                    titolo={t('Sound the actions')}
+                    sotto={t('Mute, camera, sharing, people coming and going. What other people do sounds an octave lower and at half volume: your own action confirms, theirs notifies.'
+                    )}
                   />
 
                   <Cursore
-                    etichetta="Volume dei suoni"
+                    etichetta={t('Sound volume')}
                     valore={impostazioni.volumeSuoni ?? 0.6}
                     minimo={0}
                     massimo={1}
@@ -332,71 +529,119 @@ export default function PannelloImpostazioni({
 
             {pagina === 'video' && (
               <>
-                <Sezione titolo="Camera">
-                  <Campo etichetta="Dispositivo">
-                    <select
+                <Sezione titolo={t('Camera')}>
+                  <Campo etichetta={t('Device')}>
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.cameraId ?? ''}
-                      onChange={(e) => void salva(scegli('camera', tutti, e.target.value))}
+                      valore={impostazioni.cameraId ?? ''}
+                      cambia={(v) => void salva(scegli('camera', tutti, v))}
                     >
-                      <option value="">Predefinita</option>
+                      <option value="">{t('Default')}</option>
                       {vociTendina('camera', tutti, impostazioni).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
 
-                  <Campo etichetta="Qualita'">
-                    <select
+                  <Campo etichetta={t('Quality')}>
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.presetCamera}
-                      onChange={(e) => void salva({ presetCamera: e.target.value })}
+                      valore={impostazioni.presetCamera}
+                      cambia={(v) => void salva({ presetCamera: v })}
                     >
                       {PRESET_CAMERA.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.nome} — {bitrateLeggibile(p.bitrate)}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
                 </Sezione>
 
                 <Sezione
-                  titolo="Disposizione"
-                  sotto="Come si mettono i riquadri quando uno e' in sovraimpressione."
+                  titolo={t('When the camera is off')}
+                  sotto={t('What other people see instead of your video. It is a choice about how you show yourself, so it applies to everyone in the room and not just to you.')}
+                >
+                  <div className="flex flex-wrap items-start gap-5">
+                    <AnteprimaAspetto
+                      quale={impostazioni.aspettoSenzaCamera ?? 'immagine'}
+                      utente={utente}
+                      atlante={
+                        impostazioni.boccaStile === 'atlante'
+                          ? (impostazioni.atlanteBocca ?? null)
+                          : null
+                      }
+                    />
+                    <div className="min-w-0 flex-1 space-y-3">
+                      <Campo etichetta={t('Instead of the camera')}>
+                        <Tendina
+                          className={classiInput}
+                          valore={impostazioni.aspettoSenzaCamera ?? 'immagine'}
+                          cambia={(v) =>
+                            void salva({
+                              aspettoSenzaCamera: v as 'immagine' | 'personaggio'
+                            })
+                          }
+                        >
+                          <option value="immagine">{t('The profile photo')}</option>
+                          <option value="personaggio">{t('A character that speaks')}</option>
+                        </Tendina>
+                      </Campo>
+                      <p className="text-xs leading-relaxed text-testo-3">
+                        {t("The character opens its mouth on your voice, and turns its eyes towards whoever is speaking closest to you in the grid. The viewer's own computer draws it, using audio it is already receiving: no extra video goes out and it costs nobody any bandwidth."
+                        )}
+                      </p>
+
+                      {/* Si apre solo con il personaggio scelto, e non e' una
+                          gentilezza: il banco di prova regola bocche, occhi e
+                          colori di quel personaggio li'. Con la foto del profilo
+                          non c'e' niente da tarare, e un pulsante che apre una
+                          pagina di comandi che non toccano niente e' peggio di
+                          un pulsante che non c'e'. */}
+                      {(impostazioni.aspettoSenzaCamera ?? 'immagine') === 'personaggio' && (
+                        <Bottone tono="fantasma" onClick={() => setPagina('prova')}>
+                          <Matita className="h-4 w-4" />
+                          {t('Edit the character')}
+                        </Bottone>
+                      )}
+                    </div>
+                  </div>
+                </Sezione>
+
+                <Sezione
+                  titolo={t('Layout')}
+                  sotto={t('Where the tiles go when one of them is in the foreground.')}
                 >
                   <Campo
-                    etichetta="Gli altri riquadri stanno"
-                    aiuto="Su uno schermo largo la striscia di lato lascia tutta l'altezza a quello che
-                      stai guardando. Dentro alla stanza puoi anche trascinare un riquadro sopra a un
-                      altro per scambiarli di posto."
+                    etichetta={t('The other tiles sit')}
+                    aiuto={t('On a wide screen the strip at the side leaves all the height to what you are watching. Inside the room you can also drag one tile onto another to swap them.')}
                   >
-                    <select
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.posizioneStriscia ?? 'sotto'}
-                      onChange={(e) =>
-                        void salva({ posizioneStriscia: e.target.value as PosizioneStriscia })
+                      valore={impostazioni.posizioneStriscia ?? 'sotto'}
+                      cambia={(v) =>
+                        void salva({ posizioneStriscia: v as PosizioneStriscia })
                       }
                     >
-                      <option value="sotto">sotto</option>
-                      <option value="sopra">sopra</option>
-                      <option value="sinistra">a sinistra</option>
-                      <option value="destra">a destra</option>
-                    </select>
+                      <option value="sotto">{t('below')}</option>
+                      <option value="sopra">{t('above')}</option>
+                      <option value="sinistra">{t('on the left')}</option>
+                      <option value="destra">{t('on the right')}</option>
+                    </Tendina>
                   </Campo>
                 </Sezione>
 
-                <Sezione titolo="Schermo condiviso">
+                <Sezione titolo={t('Shared screen')}>
                   <Campo
-                    etichetta="Qualita' di serie"
-                    aiuto="Si puo' cambiare anche al volo, ogni volta che si condivide."
+                    etichetta={t('Default quality')}
+                    aiuto={t('It can also be changed on the fly, every time you share.')}
                   >
-                    <select
+                    <Tendina
                       className={classiInput}
-                      value={impostazioni.presetSchermo}
-                      onChange={(e) => void salva({ presetSchermo: e.target.value })}
+                      valore={impostazioni.presetSchermo}
+                      cambia={(v) => void salva({ presetSchermo: v })}
                     >
                       {PRESET_SCHERMO.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -404,34 +649,29 @@ export default function PannelloImpostazioni({
                           {bitrateLeggibile(p.bitrate)}, {p.codec.toUpperCase()}
                         </option>
                       ))}
-                    </select>
+                    </Tendina>
                   </Campo>
 
                   <Interruttore
                     acceso={impostazioni.adattaAllaFinestra}
                     cambia={(v) => void salva({ adattaAllaFinestra: v })}
-                    titolo="Adatta la qualita' alla dimensione del riquadro"
-                    sotto="Spento, quello che ricevi resta alla qualita' che manda chi trasmette, anche in
-                      un riquadro piccolo. Acceso, si risparmia banda e il testo in un angolo diventa
-                      illeggibile — che e' esattamente quello che fa Discord. Ha effetto alla prossima
-                      stanza."
+                    titolo={t('Match quality to the tile size')}
+                    sotto={t('Off, what you receive stays at the quality the sender puts out, even in a small tile. On, you save bandwidth and text in a corner becomes unreadable — which is exactly what Discord does. It takes effect in the next room.'
+                    )}
                   />
 
                   <Interruttore
                     acceso={impostazioni.mostraStatistiche}
                     cambia={(v) => void salva({ mostraStatistiche: v })}
-                    titolo="Mostra i numeri veri sui riquadri"
-                    sotto="Risoluzione, fotogrammi, bitrate e codec misurati sulla connessione, passando
-                      il puntatore sopra a un riquadro. E' l'unico modo per sapere se stai davvero
-                      mandando quello che hai chiesto."
+                    titolo={t('Show the real numbers on the tiles')}
+                    sotto={t('Resolution, frames, bitrate and codec measured on the connection, when you move the pointer over a tile. It is the only way to know whether you are really sending what you asked for.')}
                   />
 
                   <Interruttore
                     acceso={impostazioni.specchiaCamera ?? true}
                     cambia={(v) => void salva({ specchiaCamera: v })}
-                    titolo="Specchia la mia anteprima video"
-                    sotto="Cambia soltanto come vedi la tua webcam su questo dispositivo. Gli altri
-                      ricevono sempre la traccia originale."
+                    titolo={t('Mirror my video preview')}
+                    sotto={t('It only changes how you see your webcam on this device. The others always receive the original track.')}
                   />
                 </Sezione>
               </>
@@ -449,28 +689,36 @@ export default function PannelloImpostazioni({
             {pagina === 'app' && (
               <>
                 <Sezione
-                  titolo="Lingua"
-                  sotto="Le lingue oltre all'italiano arrivano con l'app, e il server puo' aggiungerne o correggerne senza aspettare una versione nuova."
+                  titolo={t('Language')}
+                  sotto={t('The app ships with English and Italian. Anything else is added by whoever runs the server, without waiting for a new version.')}
                 >
                   <ScegliLingua server={impostazioni.server || null} />
+                  <ModelloDiTraduzione />
                 </Sezione>
 
                 <SezioneAggiornamenti inChiamata={inChiamata} />
 
                 {ponte.elettrone ? (
-                  <Sezione titolo="Applicazione">
+                  <Sezione titolo={t('Application')}>
                     <Interruttore
                       acceso={impostazioni.avvioAutomatico}
                       cambia={(v) => void salva({ avvioAutomatico: v })}
-                      titolo="Parti insieme a Windows"
-                      sotto="La finestra si apre da sola all'accesso, non resta solo un'icona nella
-                        barra."
+                      titolo={t('Start with Windows')}
+                      sotto={t('The window opens on its own at sign-in, instead of leaving just an icon in the tray.'
+                      )}
+                    />
+
+                    <Interruttore
+                      acceso={impostazioni.avvisiDiretti !== false}
+                      cambia={(v) => void salva({ avvisiDiretti: v })}
+                      titolo={t('Direct message tiles')}
+                      sotto={t('A tile on the main screen for every direct message, above everything. It only shows up when PulseTalk is minimised or on another monitor: in front of your eyes the message is already visible in its column.')}
                     />
 
                     <div className="grid grid-cols-2 gap-3">
                       <Campo
-                        etichetta="Muto"
-                        aiuto="Funziona anche con l'app dietro ad altre finestre."
+                        etichetta={t('Muted')}
+                        aiuto={t('It works even with the app behind other windows.')}
                       >
                         <input
                           className={classiInput}
@@ -479,7 +727,7 @@ export default function PannelloImpostazioni({
                           spellCheck={false}
                         />
                       </Campo>
-                      <Campo etichetta="Sordina">
+                      <Campo etichetta={t('Deafened')}>
                         <input
                           className={classiInput}
                           value={impostazioni.scorciatoiaSordina}
@@ -490,10 +738,10 @@ export default function PannelloImpostazioni({
                     </div>
                   </Sezione>
                 ) : (
-                  <Sezione titolo="Applicazione">
+                  <Sezione titolo={t('Application')}>
                     <Avviso tono="neutro">
-                      Avvio automatico e scorciatoie globali esistono solo nell'app installata: sono le
-                      due cose che una pagina web non puo' fare, ed e' giusto cosi'.
+                      {t('Auto-start and global shortcuts only exist in the installed app: they are the two things a web page cannot do, and rightly so.'
+                      )}
                     </Avviso>
                   </Sezione>
                 )}
@@ -506,9 +754,27 @@ export default function PannelloImpostazioni({
 
             {pagina === 'aspetto' && <Aspetto impostazioni={impostazioni} salva={salva} />}
 
+            {pagina === 'accessibilita' && (
+              <Accessibilita impostazioni={impostazioni} salva={salva} />
+            )}
+
             {pagina === 'ai' && <MiaAi api={api} />}
 
             {pagina === 'ore' && <MieOre api={api} />}
+
+            {pagina === 'prova' && (
+              <BancoDiProva impostazioni={impostazioni} utente={utente} salva={salva} />
+            )}
+
+            {pagina === 'obs' && (
+              <SchedaBrowserSource
+                accesa={impostazioni.browserSource ?? false}
+                cambia={(v) => void salva({ browserSource: v })}
+                sorgenti={sorgentiObs}
+                persone={personeInChiamata}
+                inChiamata={inChiamata}
+              />
+            )}
 
             {pagina === 'server' && utente.ruolo === 'admin' && (
               <ImpostazioniServer api={api} server={impostazioni.server} />
@@ -519,11 +785,66 @@ export default function PannelloImpostazioni({
                 <Sessioni api={api} />
                 <CodiceDispositivo api={api} />
 
-                <Sezione titolo="Accesso">
+                <Sezione titolo={t('Sign-in')}>
+                  {/* Chi sei, e **dove**.
+
+                      Prima qui c'era solo l'indirizzo, e un indirizzo non e' il
+                      nome di un posto: `192.168.1.10:8080` non dice «casa», lo
+                      dice solo a chi se lo ricorda a memoria. Il nome — quello
+                      scelto nell'elenco dei server — sta davanti, e l'indirizzo
+                      resta sotto perche' serve comunque: e' l'unica cosa che
+                      distingue due server chiamati uguale. */}
                   <p className="text-sm text-testo-2">
                     {utente.utente ? `@${utente.utente}` : utente.nome} · {utente.ruolo}
-                    <span className="mt-0.5 block text-xs text-testo-3">{impostazioni.server}</span>
+                    <span className="mt-0.5 block text-xs text-testo-3">
+                      {t('on')}{' '}
+                      <span className="text-testo-2">
+                        {trovaServer(impostazioni.serverCollegati, impostazioni.server)?.nome ??
+                          nomeDaIndirizzo(impostazioni.server)}
+                      </span>{' '}
+                      · {impostazioni.server}
+                    </span>
                   </p>
+
+                  {/* Tutti i server collegati, non solo quello in cui si sta.
+
+                      Sono account separati con credenziali separate — vedi
+                      `shared/collegamenti.ts` — e questa scheda parla di
+                      credenziali: sapere quali altri ce ne sono, e con che nome
+                      utente ci si sta dentro, e' esattamente cio' che serve
+                      prima di premere «esci». Si cambia server dal pulsante
+                      sotto, che apre l'elenco vero: due posti che ci passano
+                      sarebbero due elenchi da tenere d'accordo. */}
+                  {impostazioni.serverCollegati.length > 0 && (
+                    <div className="space-y-1.5">
+                      {impostazioni.serverCollegati.map((collegato) => {
+                        const qui = stessoServer(collegato.indirizzo, impostazioni.server)
+                        return (
+                          <div
+                            key={collegato.indirizzo}
+                            className={`flex items-center gap-2 rounded-lg border px-3 py-2 ${
+                              qui ? 'border-vivo/40 bg-vivo/10' : 'border-bordo bg-fondo-2'
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm text-testo">
+                                {collegato.nome}
+                              </span>
+                              <span className="block truncate text-xs text-testo-3">
+                                {collegato.indirizzo}
+                                {collegato.utente && ` · @${collegato.utente}`}
+                              </span>
+                            </span>
+                            {qui && (
+                              <Etichetta tono="vivo" className="shrink-0">
+                                {t('here')}
+                              </Etichetta>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
 
                   {/* Le credenziali qui sopra valgono per questo server e per
                       nessun altro: e' il posto giusto per ricordare che ce ne
@@ -532,8 +853,8 @@ export default function PannelloImpostazioni({
                     <div className="flex items-center gap-2">
                       <Bottone tono="fantasma" onClick={apriServer}>
                         {impostazioni.serverCollegati.length > 1
-                          ? `Cambia server (${impostazioni.serverCollegati.length} collegati)`
-                          : 'Collega un altro server'}
+                          ? t('Switch server ({quanti} connected)', { quanti: impostazioni.serverCollegati.length })
+                          : t('Connect another server')}
                       </Bottone>
                     </div>
                   )}
@@ -541,21 +862,21 @@ export default function PannelloImpostazioni({
                   {confermaUscita ? (
                     <div className="space-y-2">
                       <Avviso tono="attenzione">
-                        Uscendo, questa sessione viene chiusa sul server e il token dimenticato qui. Per
-                        rientrare bastano il tuo nome utente e la tua password — nessun codice nuovo.
+                        {t('On the way out, this session is closed on the server and the token forgotten here. To come back your username and password are enough — no new code.'
+                        )}
                       </Avviso>
                       <div className="flex gap-2">
                         <Bottone tono="male" onClick={() => void esciDallAccount()}>
-                          Esci
+                          {t('Sign out')}
                         </Bottone>
                         <Bottone tono="fantasma" onClick={() => setConfermaUscita(false)}>
-                          Annulla
+                          {t('Cancel')}
                         </Bottone>
                       </div>
                     </div>
                   ) : (
                     <Bottone tono="fantasma" onClick={() => setConfermaUscita(true)}>
-                      Esci da questo dispositivo
+                      {t('Sign out of this device')}
                     </Bottone>
                   )}
                 </Sezione>
@@ -577,13 +898,13 @@ export default function PannelloImpostazioni({
  * diventano abbastanza da volerlo decidere invece di scoprirlo.
  */
 const DURATE_RIASCOLTO = [
-  { secondi: 15, nome: '15 secondi — una frase' },
-  { secondi: 30, nome: '30 secondi — uno scambio' },
-  { secondi: 60, nome: '1 minuto — un discorso intero' },
-  { secondi: 120, nome: '2 minuti' },
-  { secondi: 300, nome: '5 minuti' },
-  { secondi: 600, nome: '10 minuti' },
-  { secondi: 900, nome: '15 minuti — mezza riunione' }
+  { secondi: 15, nome: frase('15 seconds -- one sentence') },
+  { secondi: 30, nome: frase('30 seconds -- an exchange') },
+  { secondi: 60, nome: frase('1 minute -- a whole speech') },
+  { secondi: 120, nome: frase('2 minutes') },
+  { secondi: 300, nome: frase('5 minutes') },
+  { secondi: 600, nome: frase('10 minutes') },
+  { secondi: 900, nome: frase('15 minutes -- half a meeting') }
 ]
 
 /**
@@ -603,11 +924,14 @@ type Pagina =
   | 'video'
   | 'overlay'
   | 'aspetto'
+  | 'accessibilita'
   | 'profilo'
   | 'app'
   | 'account'
   | 'ai'
   | 'ore'
+  | 'prova'
+  | 'obs'
   | 'server'
 
 const PAGINE: {
@@ -616,29 +940,146 @@ const PAGINE: {
   Icona: (p: { className?: string }) => React.JSX.Element
   /** Non compare a chi non amministra l'istanza. */
   soloAdmin?: boolean
+  /** Non compare dove il registro delle ore e' spento, cioe' quasi ovunque. */
+  soloLavoro?: boolean
 }[] = [
-  { id: 'audio', nome: 'Audio', Icona: Altoparlante },
-  { id: 'video', nome: 'Video', Icona: Camera },
+  { id: 'audio', nome: frase('Audio'), Icona: Altoparlante },
+  { id: 'video', nome: frase('Video'), Icona: Camera },
   // Subito dopo le due che parlano di come si vede e si sente: l'overlay e'
   // la terza faccia della stessa domanda - cosa si vede della chiamata, e
   // dove - solo che riguarda i minuti in cui la finestra non si guarda.
-  { id: 'overlay', nome: 'Overlay', Icona: Utenti },
+  //
+  // Il banco di prova non e' piu' una voce di questo elenco: e' una pagina
+  // sola dentro al Video, e ci si arriva dalla matita accanto al personaggio.
+  // Una voce di menu permanente per una cosa che si apre due volte in tutto
+  // costava una riga a chiunque non l'avesse mai aperta, e per giunta a due
+  // righe di distanza dal posto in cui si sceglie il personaggio.
+  { id: 'overlay', nome: frase('Overlay'), Icona: Utenti },
+  // Accanto all'overlay perche' e' la stessa domanda: come questa chiamata si
+  // vede da fuori. Sempre presente e non solo a chi trasmette — l'interruttore
+  // sta dentro, e una pagina che compare solo dopo aver acceso qualcosa che si
+  // accende da dentro quella pagina non si trova piu'.
+  { id: 'obs', nome: frase('Browser source'), Icona: Catena },
   // Fra le due che parlano di come si vede e si sente, e prima di quelle che
   // parlano di chi si e': i colori riguardano lo schermo, non l'account.
-  { id: 'aspetto', nome: 'Aspetto', Icona: Tavolozza },
-  { id: 'profilo', nome: 'Profilo', Icona: Persona },
-  { id: 'app', nome: 'Applicazione', Icona: Ingranaggio },
-  { id: 'ai', nome: 'La mia AI', Icona: Scintille },
-  { id: 'account', nome: 'Account', Icona: Esci },
+  { id: 'aspetto', nome: frase('Appearance'), Icona: Tavolozza },
+  // Subito dopo l'Aspetto, e non in fondo con le cose rare: e' la stessa
+  // domanda vista dall'altra parte. L'Aspetto decide di che colore e'
+  // l'applicazione, l'Accessibilita' decide se si riesce a leggerla — e chi ha
+  // bisogno della seconda la cerca accanto alla prima, non dopo l'Account.
+  { id: 'accessibilita', nome: frase('Accessibility'), Icona: Occhio },
+  { id: 'profilo', nome: frase('Profile'), Icona: Persona },
+  { id: 'app', nome: frase('Application'), Icona: Ingranaggio },
+  { id: 'ai', nome: frase('My AI'), Icona: Scintille },
   // Le proprie ore stanno fra le pagine di tutti i giorni e non fra quelle di
   // chi amministra: sono i propri numeri, e chi lavora qui dentro deve poterli
-  // leggere senza chiedere niente a nessuno.
-  { id: 'ore', nome: 'Le mie ore', Icona: Calendario },
-  // Ultima, e solo per chi amministra: e' la pagina da cui si spegne un
-  // servizio per tutti, e non deve stare a un pixel da quelle di tutti i
-  // giorni.
-  { id: 'server', nome: 'Server', Icona: Scudo, soloAdmin: true }
+  // leggere senza chiedere niente a nessuno. Ma esistono solo dove qualcuno
+  // conta le ore: altrove sarebbero una pagina che parla di un lavoro che qui
+  // non si fa.
+  //
+  // Prima dell'Account e non dopo: le ore si guardano ogni giorno, l'Account e'
+  // la pagina da cui si esce e si cambia password — una cosa che si fa due
+  // volte l'anno. L'elenco va dal quotidiano al definitivo.
+  { id: 'ore', nome: frase('My hours'), Icona: Calendario, soloLavoro: true },
+  { id: 'account', nome: frase('Account'), Icona: Esci },
+
+  // In fondo, staccata, e solo per chi amministra: e' la pagina da cui si
+  // spegne un servizio per tutti, e non deve stare a un pixel da quelle di
+  // tutti i giorni.
+  { id: 'server', nome: frase('Servers'), Icona: Scudo, soloAdmin: true }
 ]
+
+/**
+ * Come ti vedranno, disegnato qui accanto alla scelta.
+ *
+ * La bocca si muove su una voce finta e non sul microfono vero, ed e' una
+ * decisione e non una scorciatoia: aprire il microfono perche' qualcuno e'
+ * passato dalle impostazioni del **video** sarebbe una sorpresa, e delle
+ * sorprese quella e' la specie peggiore. Il movimento e' lo stesso — passa per
+ * la stessa formula che usa la chiamata, vedi `passoBocca` — cambia solo da
+ * dove arriva il numero.
+ *
+ * Gli occhi restano dritti: guardano verso chi parla, e qui dentro non c'e'
+ * nessuno. Fingere anche quello vorrebbe dire mostrare un movimento che nella
+ * stanza vera non succede mai.
+ */
+function AnteprimaAspetto({
+  quale,
+  utente,
+  atlante = null
+}: {
+  quale: 'immagine' | 'personaggio'
+  utente: Utente
+  /** L'atlante delle bocche, per vedere qui cosa si e' scelto di la'. */
+  atlante?: AtlanteBocca | null
+}): React.JSX.Element {
+  const finta = useRef(0)
+  const applausoFinto = useRef(0)
+  const boccaFinta = useRef(SUONI_DI_SERIE[0].bocca)
+  const leggi = useCallback(() => finta.current, [])
+  const leggiApplauso = useCallback(() => applausoFinto.current, [])
+  const leggiBocca = useCallback(() => boccaFinta.current, [])
+
+  useEffect(() => {
+    if (quale !== 'personaggio') return
+    let quando = 0
+    const giro = window.setInterval(() => {
+      quando += PASSO_BOCCA_MS / 1000
+
+      // Ogni tanto applaude, cosi' le mani si vedono senza dover battere le
+      // proprie davanti al microfono — che qui dentro non e' nemmeno acceso.
+      // Nove secondi di giro: due di applauso e sette di parlato, che e'
+      // grosso modo la proporzione con cui succede davvero.
+      const dentroAlGiro = quando % 9
+      applausoFinto.current = dentroAlGiro > 6.6 && dentroAlGiro < 8.6 ? 1 : 0
+
+      // E gira fra i suoni, uno ogni secondo e mezzo: cosi' l'anteprima fa
+      // vedere tutte le bocche invece di una sola. E' finta e non ha bisogno
+      // di fondere niente — a fondere ci pensa la voce vera.
+      boccaFinta.current = SUONI_DI_SERIE[Math.floor(quando / 1.5) % SUONI_DI_SERIE.length].bocca
+      // Due sinusoidi che non vanno d'accordo: una sola darebbe un pesce, e le
+      // pause fra una parola e l'altra sono meta' di cio' che fa sembrare che
+      // qualcuno stia parlando.
+      const grezza = Math.max(
+        0,
+        Math.abs(Math.sin(quando * 3.1)) * 0.17 + Math.abs(Math.sin(quando * 7.7)) * 0.12 - 0.04
+      )
+      finta.current = passoBocca(finta.current, grezza)
+    }, PASSO_BOCCA_MS)
+    return () => window.clearInterval(giro)
+  }, [quale])
+
+  const identita = `u${utente.id}`
+
+  return (
+    <div className="flex h-32 w-44 shrink-0 items-center justify-center rounded-xl border border-bordo bg-fondo">
+      {quale === 'personaggio' ? (
+        <div className="aspect-square h-[86%]">
+          <Personaggio
+            identita={identita}
+            livello={leggi}
+            bocca={leggiBocca}
+            applauso={leggiApplauso}
+            atlante={atlante}
+          />
+        </div>
+      ) : (
+        <div className="aspect-square h-[56%]">
+          {utente.avatar ? (
+            <img src={utente.avatar} alt="" className="h-full w-full rounded-full object-cover" />
+          ) : (
+            <span
+              className="flex h-full w-full items-center justify-center rounded-full text-lg font-semibold text-black/75"
+              style={{ background: coloreDi(identita) }}
+            >
+              {inizialiDi(utente.nome)}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 /**
  * Un cursore che scrive su disco solo quando lo lasci.
@@ -648,6 +1089,54 @@ const PAGINE: {
  * impostazioni e cento messaggi verso il processo principale. Qui il valore
  * vive nello stato locale mentre lo si muove, e si posa quando si molla.
  */
+/**
+ * Il campo che si compila premendo un tasto invece che scrivendone il nome.
+ *
+ * Scriverlo a mano vorrebbe dire conoscere i nomi di `KeyboardEvent.code` —
+ * «ControlLeft», «Backquote» — che non li sa nessuno e che sbagliati non danno
+ * nessun errore: il push-to-talk semplicemente non risponderebbe, e non ci
+ * sarebbe niente da guardare per capire perche'.
+ *
+ * In ascolto solo mentre aspetta: un ascoltatore sempre acceso su `keydown`
+ * ruberebbe ogni tasto premuto nella pagina delle impostazioni.
+ */
+function ScegliTasto({
+  tasto,
+  cambia
+}: {
+  tasto: string
+  cambia: (code: string) => void
+}): React.JSX.Element {
+  const { t } = usaT()
+  const [inAscolto, setInAscolto] = useState(false)
+
+  useEffect(() => {
+    if (!inAscolto) return
+    const premuto = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      // Escape esce senza cambiare niente: e' l'unica via d'uscita per chi ha
+      // premuto il pulsante per sbaglio, e come tasto per parlare non lo
+      // vorrebbe nessuno.
+      if (e.code !== 'Escape' && e.code) cambia(e.code)
+      setInAscolto(false)
+    }
+    window.addEventListener('keydown', premuto, true)
+    return () => window.removeEventListener('keydown', premuto, true)
+  }, [cambia, inAscolto])
+
+  return (
+    <button
+      type="button"
+      onClick={() => setInAscolto((v) => !v)}
+      className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+        inAscolto ? 'border-vivo bg-vivo/10 text-testo' : 'border-bordo bg-fondo text-testo'
+      }`}
+    >
+      {inAscolto ? t('Press a key...') : t(nomeTasto(tasto))}
+    </button>
+  )
+}
+
 function Cursore({
   etichetta,
   aiuto,
@@ -715,6 +1204,7 @@ function Profilo({
   utente: Utente
   quandoCambia: (utente: Utente) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [nome, setNome] = useState(utente.nome)
   const [errore, setErrore] = useState<string | null>(null)
   const [inCorso, setInCorso] = useState(false)
@@ -738,12 +1228,12 @@ function Profilo({
       const ridotta = await riduci(scelto, 256)
       await salva({ avatar: ridotta })
     } catch {
-      setErrore('Non sono riuscito a leggere quell\'immagine.')
+      setErrore(frase('I could not read that image.'))
     }
   }
 
   return (
-    <Sezione titolo="Profilo" sotto="Come ti vedono gli altri nelle stanze.">
+    <Sezione titolo={t('Profile')} sotto={t('How other people see you in the rooms.')}>
       <div className="flex items-center gap-4">
         {utente.avatar ? (
           <img
@@ -773,17 +1263,17 @@ function Profilo({
             }}
           />
           <Bottone disabled={inCorso} onClick={() => file.current?.click()}>
-            {utente.avatar ? 'Cambia foto' : 'Carica una foto'}
+            {utente.avatar ? t('Change the photo') : t('Upload a photo')}
           </Bottone>
           {utente.avatar && (
             <Bottone tono="fantasma" disabled={inCorso} onClick={() => void salva({ avatar: null })}>
-              Togli
+              {t('Remove')}
             </Bottone>
           )}
         </div>
       </div>
 
-      <Campo etichetta="Nome visibile">
+      <Campo etichetta={t('Display name')}>
         <div className="flex gap-2">
           <input
             className={classiInput}
@@ -795,12 +1285,12 @@ function Profilo({
             disabled={inCorso || !nome.trim() || nome === utente.nome}
             onClick={() => void salva({ nome })}
           >
-            Salva
+            {t('Save')}
           </Bottone>
         </div>
       </Campo>
 
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
     </Sezione>
   )
 }
@@ -809,10 +1299,10 @@ function Profilo({
 function riduci(scelto: File, lato: number): Promise<string> {
   return new Promise((risolvi, rifiuta) => {
     const lettore = new FileReader()
-    lettore.onerror = () => rifiuta(new Error('lettura fallita'))
+    lettore.onerror = () => rifiuta(new Error('read failed'))
     lettore.onload = () => {
       const immagine = new Image()
-      immagine.onerror = () => rifiuta(new Error('immagine illeggibile'))
+      immagine.onerror = () => rifiuta(new Error('unreadable image'))
       immagine.onload = () => {
         // Ritaglio quadrato dal centro: un avatar sta dentro a un cerchio, e
         // schiacciare un rettangolo in un cerchio deforma le facce.
@@ -821,7 +1311,9 @@ function riduci(scelto: File, lato: number): Promise<string> {
         tela.width = lato
         tela.height = lato
         const pennello = tela.getContext('2d')
-        if (!pennello) return rifiuta(new Error('canvas non disponibile'))
+        // Non tradotto: e' un guasto del browser, non una frase detta a
+        // qualcuno. Se compare, quello che serve e' il nome tecnico.
+        if (!pennello) return rifiuta(new Error('canvas not available'))
         pennello.drawImage(
           immagine,
           (immagine.width - corto) / 2,
@@ -842,6 +1334,7 @@ function riduci(scelto: File, lato: number): Promise<string> {
 }
 
 function CambioPassword({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [aperto, setAperto] = useState(false)
   const [vecchia, setVecchia] = useState('')
   const [nuova, setNuova] = useState('')
@@ -853,15 +1346,15 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
   const cambia = async (): Promise<void> => {
     setErrore(null)
     setEsito(null)
-    if (nuova !== conferma) return setErrore('Le due password non coincidono.')
+    if (nuova !== conferma) return setErrore(t('The two passwords do not match.'))
 
     setInCorso(true)
     try {
       const { sessioniChiuse } = await api.cambiaPassword(vecchia, nuova)
       setEsito(
         sessioniChiuse === 0
-          ? 'Password cambiata.'
-          : `Password cambiata. Chiuse ${sessioniChiuse} sessioni sugli altri dispositivi.`
+          ? t('Password changed.')
+          : t('Password changed. {quante} sessions on the other devices were closed.', { quante: sessioniChiuse })
       )
       setVecchia('')
       setNuova('')
@@ -875,16 +1368,16 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
   }
 
   return (
-    <Sezione titolo="Password">
+    <Sezione titolo={t('Password')}>
       {esito && <Avviso tono="neutro">{esito}</Avviso>}
 
       {!aperto ? (
         <Bottone tono="fantasma" onClick={() => setAperto(true)}>
-          Cambia la password
+          {t('Change the password')}
         </Bottone>
       ) : (
         <div className="space-y-3">
-          <Campo etichetta="Password attuale">
+          <Campo etichetta={t('Current password')}>
             <input
               className={classiInput}
               type="password"
@@ -894,7 +1387,7 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
               autoFocus
             />
           </Campo>
-          <Campo etichetta="Nuova password" aiuto="Almeno 10 caratteri.">
+          <Campo etichetta={t('New password')} aiuto={t('At least 10 characters.')}>
             <input
               className={classiInput}
               type="password"
@@ -903,7 +1396,7 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
               autoComplete="new-password"
             />
           </Campo>
-          <Campo etichetta="Ripeti la nuova password">
+          <Campo etichetta={t('Repeat the new password')}>
             <input
               className={classiInput}
               type="password"
@@ -914,19 +1407,19 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
             />
           </Campo>
 
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           <Avviso tono="attenzione">
-            Cambiare la password chiude le sessioni su tutti gli altri dispositivi. Questo resta
-            aperto.
+            {t('Changing the password closes the sessions on every other device. This one stays open.'
+            )}
           </Avviso>
 
           <div className="flex gap-2">
             <Bottone tono="vivo" disabled={inCorso} onClick={() => void cambia()}>
-              Cambia
+              {t('Change')}
             </Bottone>
             <Bottone tono="fantasma" onClick={() => setAperto(false)}>
-              Annulla
+              {t('Cancel')}
             </Bottone>
           </div>
         </div>
@@ -951,6 +1444,7 @@ function CambioPassword({ api }: { api: Api }): React.JSX.Element {
  * copiando deve sapere quanto tempo ha invece di scoprirlo fallendo.
  */
 function CodiceDispositivo({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [codice, setCodice] = useState<string | null>(null)
   const [restano, setRestano] = useState(0)
   const [errore, setErrore] = useState<string | null>(null)
@@ -975,10 +1469,10 @@ function CodiceDispositivo({ api }: { api: Api }): React.JSX.Element {
 
   return (
     <Sezione
-      titolo="Collega un dispositivo"
-      sotto="Per entrare da un telefono o da un altro computer senza riscrivere la password."
+      titolo={t('Connect a device')}
+      sotto={t('To get in from a phone or another computer without typing the password again.')}
     >
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       {codice ? (
         <div className="space-y-2">
@@ -986,17 +1480,18 @@ function CodiceDispositivo({ api }: { api: Api }): React.JSX.Element {
             {codice}
           </p>
           <p className="text-center text-xs text-testo-3">
-            scade fra {Math.floor(restano / 60)}:{String(restano % 60).padStart(2, '0')} · si usa
-            una volta sola
+            {t('expires in {tempo} · it works once only', {
+              tempo: `${Math.floor(restano / 60)}:${String(restano % 60).padStart(2, '0')}`
+            })}
           </p>
           <p className="text-sm text-testo-2">
-            Sull&apos;altro dispositivo apri PulseTalk, scegli lo stesso server e usa{' '}
-            <span className="text-testo">Ho un codice da un altro dispositivo</span>.
+            {t('On the other device open PulseTalk, choose the same server and use')}{' '}
+            <span className="text-testo">{t('I have a code from another device')}</span>.
           </p>
         </div>
       ) : (
         <Bottone tono="fantasma" onClick={chiedi}>
-          Mostrami un codice
+          {t('Show me a code')}
         </Bottone>
       )}
     </Sezione>
@@ -1016,6 +1511,7 @@ function CodiceDispositivo({ api }: { api: Api }): React.JSX.Element {
  * manderebbe la chiave di casa a uno sconosciuto.
  */
 function Email({ api }: { api: Api }): React.JSX.Element | null {
+  const { t } = usaT()
   const [stato, setStato] = useState<StatoEmail | null>(null)
   const [aperto, setAperto] = useState(false)
   const [indirizzo, setIndirizzo] = useState('')
@@ -1056,29 +1552,31 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
 
   return (
     <Sezione
-      titolo="Indirizzo di posta"
-      sotto="Serve a due cose: rientrare se dimentichi la password, e — solo se lo accendi tu — sapere quando qualcuno entra in un canale vocale mentre non sei collegato. Non lo vede nessun altro."
+      titolo={t('Email address')}
+      sotto={t('It is good for two things: getting back in if you forget your password, and -- only if you switch it on -- knowing when somebody joins a voice channel while you are away. Nobody else sees it.')}
     >
       {esito && <Avviso tono="neutro">{esito}</Avviso>}
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       {stato.indirizzo && (
         <div className="flex items-center gap-3 rounded-lg border border-bordo bg-fondo px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm">{stato.indirizzo}</p>
-            <p className="text-[11px] text-testo-3">
+            <Didascalia come="p">
               {stato.confermato ? (
-                <span className="text-ok">confermato</span>
+                <span className="text-ok">{t('confirmed')}</span>
               ) : (
-                <span className="text-attenzione">manca la conferma: cosi&apos; non serve a rientrare</span>
+                <span className="text-attenzione">
+                  {t('the confirmation is missing: like this it is no use for getting back in')}
+                </span>
               )}
-            </p>
+            </Didascalia>
           </div>
           <button
             className="shrink-0 text-xs text-male hover:underline"
-            onClick={() => void fai(() => api.togliEmail(), 'Indirizzo tolto.')}
+            onClick={() => void fai(() => api.togliEmail(), t('Address removed.'))}
           >
-            togli
+            {t('remove')}
           </button>
         </div>
       )}
@@ -1086,8 +1584,8 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
       {daConfermare && (
         <div className="space-y-3">
           <Campo
-            etichetta="Il codice che ti e' arrivato"
-            aiuto="Sei caratteri. Vale un quarto d'ora, e si usa una volta sola."
+            etichetta={t('The code you were given')}
+            aiuto={t('Six characters. Good for fifteen minutes, and used once.')}
           >
             <input
               className={`${classiInput} numeri tracking-[0.3em] uppercase`}
@@ -1099,7 +1597,7 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
             />
           </Campo>
           <Bottone tono="vivo" disabled={inCorso} onClick={() => void confermaOra()}>
-            Conferma
+            {t('Confirm')}
           </Bottone>
         </div>
       )}
@@ -1129,13 +1627,13 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
 
       {!aperto && !daConfermare && (
         <Bottone tono="fantasma" onClick={() => setAperto(true)}>
-          {stato.indirizzo ? 'Cambia indirizzo' : 'Aggiungi un indirizzo'}
+          {stato.indirizzo ? t('Change the address') : t('Add an address')}
         </Bottone>
       )}
 
       {aperto && !daConfermare && (
         <div className="space-y-3">
-          <Campo etichetta="Indirizzo">
+          <Campo etichetta={t('Address')}>
             <input
               className={classiInput}
               type="email"
@@ -1149,7 +1647,7 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
               strada per rientrare, quindi cambiarlo vale quanto cambiare la
               password. Senza questa domanda, una sessione lasciata aperta su un
               computer altrui basterebbe a dirottare tutti i recuperi futuri. */}
-          <Campo etichetta="La tua password" aiuto="Serve perche' questo indirizzo e' la strada per rientrare.">
+          <Campo etichetta={t('Your password')} aiuto={t('It matters because this address is the way back in.')}>
             <input
               className={classiInput}
               type="password"
@@ -1161,10 +1659,10 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
           </Campo>
           <div className="flex gap-2">
             <Bottone tono="vivo" disabled={inCorso} onClick={() => void scriviOra()}>
-              Mandami il codice
+              {t('Send me the code')}
             </Bottone>
             <Bottone tono="fantasma" onClick={() => setAperto(false)}>
-              Annulla
+              {t('Cancel')}
             </Bottone>
           </div>
         </div>
@@ -1173,13 +1671,13 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
   )
 
   async function scriviOra(): Promise<void> {
-    await fai(() => api.scriviEmail(indirizzo, password), 'Ti ho mandato un codice.')
+    await fai(() => api.scriviEmail(indirizzo, password), t('I sent you a code.'))
     setPassword('')
     setAperto(false)
   }
 
   async function confermaOra(): Promise<void> {
-    await fai(() => api.confermaEmail(codice), 'Indirizzo confermato.')
+    await fai(() => api.confermaEmail(codice), t('Address confirmed.'))
     setCodice('')
   }
 }
@@ -1192,6 +1690,7 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
  * e' si', la si chiude da qui senza cambiare password a nessuno.
  */
 function Sessioni({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [sessioni, setSessioni] = useState<Sessione[] | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
 
@@ -1208,9 +1707,9 @@ function Sessioni({ api }: { api: Api }): React.JSX.Element {
     t ? new Date(t * 1000).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '—'
 
   return (
-    <Sezione titolo="Dispositivi collegati">
-      {errore && <Avviso>{errore}</Avviso>}
-      {sessioni === null && <p className="respiro text-sm text-testo-3">guardo…</p>}
+    <Sezione titolo={t('Connected devices')}>
+      {errore && <Avviso>{t(errore)}</Avviso>}
+      {sessioni === null && <p className="respiro text-sm text-testo-3">{t('looking…')}</p>}
 
       <div className="space-y-1.5">
         {sessioni?.map((s) => (
@@ -1220,10 +1719,10 @@ function Sessioni({ api }: { api: Api }): React.JSX.Element {
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm">
-                {s.dispositivo ?? 'dispositivo sconosciuto'}
-                {s.questa && <span className="text-ok"> · questo</span>}
+                {s.dispositivo ?? t('unknown device')}
+                {s.questa && <span className="text-ok"> · {t('this one')}</span>}
               </p>
-              <p className="numeri text-[11px] text-testo-3">ultimo uso {quando(s.ultimoUso)}</p>
+              <Numero come="p">{t('last used {quando}', { quando: quando(s.ultimoUso) })}</Numero>
             </div>
             {!s.questa && (
               <button
@@ -1235,7 +1734,7 @@ function Sessioni({ api }: { api: Api }): React.JSX.Element {
                     .catch((e) => setErrore((e as Error).message))
                 }}
               >
-                disconnetti
+                {t('disconnect')}
               </button>
             )}
           </div>
@@ -1253,7 +1752,59 @@ function Sessioni({ api }: { api: Api }): React.JSX.Element {
  * ma trecento megabyte scaricati senza chiedere mentre uno e' in chiamata
  * sono un modo sicuro di far saltare la chiamata.
  */
+/**
+ * Il foglio da riempire per fare una lingua nuova.
+ *
+ * ## Perche' si scarica invece di essere gia' pronto
+ *
+ * Il modello contiene le frasi della **versione che si sta usando**. Uno
+ * preparato in fabbrica invecchierebbe a ogni rilascio, e chi lo scarica non
+ * avrebbe modo di accorgersene: si troverebbe righe che non servono piu' e
+ * senza quelle nuove, e la lingua verrebbe fuori tradotta a meta' senza che
+ * nessuno abbia sbagliato niente. Generandolo qui, il foglio e' sempre esatto.
+ *
+ * ## Perche' si riparte da cio' che c'e'
+ *
+ * La colonna della traduzione arriva gia' piena per la lingua scelta. Correggere
+ * una riga e' il caso frequente — molto piu' che tradurre da zero — e ripartire
+ * dal vuoto vorrebbe dire ritradurre milletrecento frasi per aggiustarne una.
+ *
+ * ## Il salvataggio
+ *
+ * Un `blob:` e un `<a download>`, che e' l'unico modo che funziona sia
+ * nell'applicazione installata sia nel browser. L'indirizzo si revoca subito
+ * dopo: e' un puntatore a milletrecento righe tenute in memoria, e non c'e'
+ * ragione di tenerlo vivo per tutta la sessione.
+ */
+function ModelloDiTraduzione(): React.JSX.Element {
+  const { t, codice } = usaT()
+
+  const scarica = (): void => {
+    const testo = modelloCsv(codice, dizionarioAcceso())
+    const indirizzo = URL.createObjectURL(new Blob([testo], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = indirizzo
+    link.download = `pulsetalk-${codice}.csv`
+    link.click()
+    URL.revokeObjectURL(indirizzo)
+  }
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-bordo pt-3">
+      <p className="text-xs leading-relaxed text-testo-3">
+        {t(
+          'Want the app in a language that is not listed? Download the sheet, write your translation in the column next to each phrase, and leave the file in the server’s «lingue» folder. Nothing to compile, no new version to wait for.'
+        )}
+      </p>
+      <Bottone tono="fantasma" className="h-8 px-3 text-xs" onClick={scarica}>
+        {t('Download the translation sheet')}
+      </Bottone>
+    </div>
+  )
+}
+
 function SezioneAggiornamenti({ inChiamata }: { inChiamata: boolean }): React.JSX.Element | null {
+  const { t } = usaT()
   const aggiornamenti = ponte.aggiornamenti
   const [stato, setStato] = useState<StatoAggiornamento | null>(null)
 
@@ -1275,7 +1826,7 @@ function SezioneAggiornamenti({ inChiamata }: { inChiamata: boolean }): React.JS
   const bloccato = inChiamata
 
   return (
-    <Sezione titolo="Aggiornamenti" sotto={`Stai usando la versione ${stato.versione}.`}>
+    <Sezione titolo={t('Updates')} sotto={t('You are using version {versione}.', { versione: stato.versione })}>
       {/* Ogni fase ha la sua frase, e la frase e' la stessa che si legge
           nell'avviso in alto: due parole diverse per lo stesso stato fanno
           credere che siano due stati diversi. */}
@@ -1295,14 +1846,15 @@ function SezioneAggiornamenti({ inChiamata }: { inChiamata: boolean }): React.JS
           {fase === 'aggiornato' && <Avviso tono="neutro">{fraseAggiornamento(stato)}</Avviso>}
           {fase === 'pronto' && (
             <Avviso tono="neutro">
-              {fraseAggiornamento(stato)} Si installa da sola al riavvio: nessuna schermata da
-              leggere, nessuna conferma da dare.
-              {bloccato ? " Prima pero' devi uscire dalla stanza vocale." : ''}
+              {fraseAggiornamento(stato)}{' '}
+              {t('It installs by itself on restart: no screen to read, no confirmation to give.'
+              )}
+              {bloccato ? ' ' + t('First, though, you have to leave the voice room.') : ''}
             </Avviso>
           )}
           {fase === 'errore' && (
             <Avviso tono="attenzione">
-              Non sono riuscito a controllare: {fraseAggiornamento(stato)}
+              {t('I could not check:')} {fraseAggiornamento(stato)}
             </Avviso>
           )}
 
@@ -1314,26 +1866,26 @@ function SezioneAggiornamenti({ inChiamata }: { inChiamata: boolean }): React.JS
                   style={{ width: `${stato.percento ?? 0}%` }}
                 />
               </div>
-              <p className="text-xs text-testo-3">Scarico… {stato.percento ?? 0}%</p>
+              <p className="text-xs text-testo-3">{t('Downloading…')} {stato.percento ?? 0}%</p>
             </div>
           )}
 
           <div className="flex gap-2">
             {fase === 'disponibile' ? (
               <Bottone onClick={() => void aggiornamenti.scarica()}>
-                Scarica la {stato.disponibile}
+                {t('Download {versione}', { versione: stato.disponibile ?? '' })}
               </Bottone>
             ) : fase === 'pronto' ? (
               <Bottone
                 disabled={bloccato}
                 title={
                   bloccato
-                    ? 'Sei in una stanza vocale: il riavvio chiuderebbe la chiamata.'
+                    ? t('You are in a voice room: restarting would end the call.')
                     : undefined
                 }
                 onClick={() => void aggiornamenti.installa()}
               >
-                {bloccato ? 'Esci dalla chiamata per installare' : 'Riavvia per usare la nuova versione'}
+                {bloccato ? t('Leave the call to install') : t('Restart to use the new version')}
               </Bottone>
             ) : (
               <Bottone
@@ -1341,7 +1893,7 @@ function SezioneAggiornamenti({ inChiamata }: { inChiamata: boolean }): React.JS
                 disabled={fase === 'controllo' || fase === 'scarico'}
                 onClick={() => void aggiornamenti.controlla()}
               >
-                {fase === 'controllo' ? 'Controllo…' : 'Controlla adesso'}
+                {fase === 'controllo' ? t('Checking...') : t('Check now')}
               </Bottone>
             )}
           </div>
@@ -1392,6 +1944,7 @@ function ProvaMicrofono({
   /** Con una chiamata aperta il misuratore parte da solo e non chiede niente. */
   inChiamata?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const [acceso, setAcceso] = useState(inChiamata)
   const [ritorno, setRitorno] = useState(false)
   const barra = useRef<HTMLDivElement | null>(null)
@@ -1479,10 +2032,8 @@ function ProvaMicrofono({
 
   return (
     <Campo
-      etichetta="Livello e automute"
-      aiuto="Parla e guarda dove arriva la barra. Il segno e' la soglia: sotto, il microfono non
-        trasmette e la barra diventa grigia. Si alza finche' il silenzio resta a sinistra del segno e
-        la voce lo supera."
+      etichetta={t('Level and auto-mute')}
+      aiuto={t('Talk and watch where the bar gets to. The mark is the threshold: below it the microphone does not transmit and the bar turns grey. Raise it until the silence stays left of the mark and the voice goes past it.')}
     >
       <div className="space-y-2">
         {/* La barra e la soglia sullo stesso righello: e' l'unico modo per
@@ -1497,7 +2048,7 @@ function ProvaMicrofono({
             <div
               className="absolute inset-y-0 w-0.5 bg-attenzione"
               style={{ left: `${perCento(soglia)}%` }}
-              title="Soglia dell'automute"
+              title={t('Auto-mute threshold')}
             />
           )}
         </div>
@@ -1510,19 +2061,19 @@ function ProvaMicrofono({
           value={soglia}
           onChange={(e) => cambiaSoglia(Number(e.target.value))}
           className="w-full"
-          aria-label="Soglia dell'automute"
+          aria-label={t('Auto-mute threshold')}
         />
 
         <div className="flex flex-wrap items-center gap-2">
           {!inChiamata && (
             <Bottone tono="fantasma" onClick={() => setAcceso((v) => !v)}>
-              {acceso ? 'Ferma la prova' : 'Prova il microfono'}
+              {acceso ? t('Stop the test') : t('Test the microphone')}
             </Bottone>
           )}
 
           {acceso && !inChiamata && (
             <Bottone tono="fantasma" onClick={() => setRitorno((v) => !v)}>
-              {ritorno ? 'Smetti di sentirti' : 'Sentiti'}
+              {ritorno ? t('Stop hearing yourself') : t('Hear yourself')}
             </Bottone>
           )}
 
@@ -1532,22 +2083,22 @@ function ProvaMicrofono({
               className="inline-block h-1.5 w-1.5 rounded-full"
               style={{ background: 'var(--color-testo-3)' }}
             />
-            {soglia <= 0 ? 'automute spento' : `soglia ${Math.round(soglia * 100)}`}
+            {soglia <= 0 ? t('auto-mute off') : t('threshold {valore}', { valore: Math.round(soglia * 100) })}
           </span>
 
           {misuratore?.daChiamata && (
             <span className="text-xs text-testo-3">
-              — dal microfono della chiamata, senza riaprirlo
+              {t('— from the call microphone, without reopening it')}
             </span>
           )}
         </div>
 
         {ritorno && (
           <p className="text-xs text-attenzione">
-            Con le casse accese questo fischia: e' un microfono che si risente da solo.
+            {t('With the speakers on this howls: it is a microphone hearing itself.')}
           </p>
         )}
-        {errore && <Avviso tono="attenzione">Non riesco ad aprire il microfono: {errore}</Avviso>}
+        {errore && <Avviso tono="attenzione">{t('I cannot open the microphone:')} {t(errore)}</Avviso>}
       </div>
     </Campo>
   )
@@ -1570,12 +2121,13 @@ function StatoDiProfilo({
   quandoCambia: (utente: Utente) => void
 }): React.JSX.Element {
   const [errore, setErrore] = useState<string | null>(null)
+  const { t } = usaT()
   const attuale = utente.stato ?? 'online'
 
-  const scegli = async (stato: StatoUtente): Promise<void> => {
+  const scegli = async (stato: StatoUtente, minuti: number | null = null): Promise<void> => {
     setErrore(null)
     try {
-      const { utente: nuovo } = await api.profilo({ stato })
+      const { utente: nuovo } = await api.profilo({ stato, statoMinuti: minuti })
       quandoCambia(nuovo)
     } catch (e) {
       setErrore((e as Error).message)
@@ -1584,8 +2136,8 @@ function StatoDiProfilo({
 
   return (
     <Sezione
-      titolo="Stato"
-      sotto="Resta quello che scegli finche' non lo cambi. Inattivo non c'e' perche' non si sceglie: lo mette l'applicazione dopo dieci minuti senza parlare."
+      titolo={t('Status')}
+      sotto={t('It lasts as long as you say, then goes back online on its own. Idle is not here because you do not choose it: the app sets it after ten minutes without speaking.')}
     >
       <div className="grid grid-cols-2 gap-2">
         {(['online', 'occupato', 'invisibile'] as StatoUtente[]).map((quale) => (
@@ -1605,13 +2157,54 @@ function StatoDiProfilo({
             <span className="min-w-0">
               <span className="block text-sm text-testo">{STATI[quale].nome}</span>
               {STATI[quale].sotto && (
-                <span className="block text-[11px] text-testo-3">{STATI[quale].sotto}</span>
+                <Didascalia className="block">{STATI[quale].sotto}</Didascalia>
               )}
             </span>
           </button>
         ))}
       </div>
-      {errore && <Avviso tono="attenzione">{errore}</Avviso>}
+
+      {/* La durata sotto e non dentro alle sei caselle: sono due domande
+          diverse — cosa sei, e per quanto — e mescolarle avrebbe voluto dire
+          diciotto pulsanti per una scelta che ne vale due. Compare solo per gli
+          stati che possono scadere: «online per un'ora, poi online» non vuol
+          dire niente, ed e' anche il posto in cui si torna quando scade. */}
+      {A_TEMPO.has(attuale) && (
+        <Campo
+          etichetta={t('How long for')}
+          aiuto={
+            utente.statoFino
+              ? t('{quanto}, then you go back online on your own.', {
+                  quanto: quantoManca(utente.statoFino, t)
+                })
+              : t('Until you change it. It is also the quickest way to forget it is on.')
+          }
+        >
+          <div className="flex flex-wrap gap-2">
+            {DURATE.map((d) => {
+              // «Per sempre» e' acceso quando non c'e' nessuna scadenza; gli
+              // altri non si possono confrontare al minuto — una scadenza gia'
+              // partita non corrisponde piu' a nessuna delle durate scritte qui.
+              const acceso = d.minuti === null && !utente.statoFino
+              return (
+                <button
+                  key={d.nome}
+                  onClick={() => void scegli(attuale, d.minuti)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                    acceso
+                      ? 'border-vivo bg-vivo/10 text-testo'
+                      : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
+                  }`}
+                >
+                  {d.nome}
+                </button>
+              )
+            })}
+          </div>
+        </Campo>
+      )}
+
+      {errore && <Avviso tono="attenzione">{t(errore)}</Avviso>}
     </Sezione>
   )
 }

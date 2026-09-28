@@ -14,6 +14,8 @@ import {
   MicrofonoSpento,
   SchermoCondividi
 } from '../icone'
+import { usaT } from '../lib/usaLingua'
+import { Didascalia, Numero } from '../ui'
 
 /**
  * Il pannello della chiamata, in fondo alla colonna di sinistra.
@@ -92,6 +94,7 @@ export default function PannelloVoce({
   salva: (modifiche: Partial<Impostazioni>) => void
   apriImpostazioni: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   /**
    * Il volume d'entrata sta sotto la soglia, quindi il cancello non si aprira'
    * mai. Il conto e' spiegato per esteso in `pubblica.ts`, accanto a
@@ -105,6 +108,10 @@ export default function PannelloVoce({
   // due `premi`), ma tenerle in due stati separati e' cio' che permette alla
   // freccetta di ciascuna di sapere se e' la sua a essere aperta.
   const [menuUscita, setMenuUscita] = useState(false)
+  const chiudiMenu = (): void => {
+    setMenuMicrofono(false)
+    setMenuUscita(false)
+  }
   const collegando = stato === ConnectionState.Reconnecting
 
   return (
@@ -112,14 +119,55 @@ export default function PannelloVoce({
     // 19rem quando c'e' uno spazio aperto e 64 pixel quando non c'e', e la
     // finestra non cambia di un pixel fra i due casi. Cio' che sta dentro deve
     // guardare il proprio contenitore, non lo schermo.
-    <div className="@container border-t border-bordo bg-fondo-2/95 p-1.5 backdrop-blur">
+    //
+    // Il verde e' il pannello, non una riga dentro al pannello. Prima erano due
+    // scatole annidate — un riquadro neutro con dentro il riquadro verde — cioe'
+    // due bordi e due angoli a sei pixel di distanza per una cosa sola: in fondo
+    // a una colonna stretta si legge come una cornice attorno a una cornice.
+    //
+    // Il fondo mescola il verde al fondo dei pannelli invece di velarlo sopra.
+    // Velato, la trasparenza del verde si sarebbe sommata a quella del pannello
+    // e da sotto sarebbe passata la sala; mescolato, il colore e' lo stesso che
+    // si vedeva prima — un velo verde su `fondo-2` — ma l'opacita' resta quella
+    // di tutti gli altri pannelli.
+    // `rounded-xl` come le due colonne accanto: adesso che questo e' un pannello
+    // fra pannelli, e non piu' un riquadro dentro a uno, il raggio e' una cosa
+    // che si legge in fila con gli altri. Con `2xl` era l'unico piu' morbido dei
+    // suoi vicini, e in fondo alla colonna la differenza si vedeva.
+    <div className="@container relative rounded-xl border border-ok/25 bg-[color-mix(in_srgb,var(--pt-ok)_6%,var(--pt-fondo-2))]/95 p-1 backdrop-blur">
+      {/* La tendina dei dispositivi sta qui, alla radice del pannello, e non
+          accanto al pulsante che la apre.
+
+          Accanto al pulsante era dentro alla striscia che si ritira, e quella
+          striscia ha `overflow-hidden` — le serve per poter essere tagliata
+          mentre si chiude. Un menu che si apre verso l'alto da li' dentro
+          veniva tagliato al bordo della striscia: ne restava visibile una
+          fetta di dieci pixel sopra ai pulsanti, e sembrava che il pannello
+          sopra lo coprisse. Da qui esce dal pannello e sale libero.
+
+          Una sola tendina per due pulsanti: `lato` dice quale meta' dei
+          controlli mostrare, e i due stati restano separati perche' e' da
+          quelli che ogni freccetta sa se e' la sua a essere aperta. */}
+      {(menuMicrofono || menuUscita) && (
+        <MenuRapido
+          lato={menuMicrofono ? 'entrata' : 'uscita'}
+          impostazioni={impostazioni}
+          salva={salva}
+          chiudi={chiudiMenu}
+          apriImpostazioni={() => {
+            chiudiMenu()
+            apriImpostazioni()
+          }}
+        />
+      )}
+
       {/* Dove si sta parlando, e come si torna a guardarlo.
 
           Due righe e non una: il canale in grande, lo spazio sotto in piccolo.
           Tutto il blocco e' il pulsante che riporta dentro — non "dentro alla
           chiamata", che non si e' mai usciti, ma alla pagina di quella
           chiamata, nel server giusto. */}
-      <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-ok/25 bg-ok/[0.06] p-1">
+      <div className="flex flex-wrap items-center gap-1">
         {/* Il nome e i millisecondi stanno insieme, a sinistra, e il vuoto
             resta fra loro e l'uscita.
 
@@ -138,13 +186,13 @@ export default function PannelloVoce({
           <button
             onClick={torna}
             disabled={guardando}
-            title={guardando ? `${canale} — ${spazio}` : `Torna in ${canale} — ${spazio}`}
+            title={guardando ? `${canale} — ${spazio}` : t('Back to {canale} — {spazio}', { canale, spazio })}
             className="flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 text-left transition-colors disabled:cursor-default enabled:hover:bg-ok/10"
           >
             <Altoparlante className="h-4 w-4 shrink-0 text-ok" />
             <span className="min-w-0 leading-tight">
               <span className="block truncate text-xs font-semibold text-ok">{canale}</span>
-              <span className="block truncate text-[10px] text-testo-3">{spazio}</span>
+              <Didascalia misura={10} className="block truncate">{spazio}</Didascalia>
             </span>
           </button>
 
@@ -160,7 +208,15 @@ export default function PannelloVoce({
               Il cronometro sotto risponde all'altra domanda che ci si fa
               guardando quel riquadro mentre si sta leggendo altrove: non «come
               va la linea» ma «da quanto sono qui». */}
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
+          {/* `py-1.5`, cioe' l'imbottitura del pulsante qui accanto.
+
+              Senza, questa colonna partiva dal bordo della riga mentre il nome
+              del canale parte sei pixel piu' sotto — dentro all'imbottitura del
+              suo pulsante — e i millisecondi restavano sfalsati in alto rispetto
+              al nome, con il cronometro sfalsato allo stesso modo rispetto al
+              nome dello spazio. Due colonne che devono leggersi in riga vanno
+              allineate al testo, non alla scatola che lo contiene. */}
+          <div className="flex shrink-0 flex-col items-end py-1.5">
             <Latenza
               valore={latenza}
               collegando={collegando}
@@ -168,12 +224,9 @@ export default function PannelloVoce({
               alterna={() => salva({ mostraStatistiche: !impostazioni.mostraStatistiche })}
             />
             {secondiInChiamata !== null && (
-              <span
-                className="numeri px-1 text-[10px] leading-tight text-testo-3"
-                title="Da quanto sei in questa chiamata"
-              >
+              <Numero misura={10} className="px-1 leading-tight" title={t('How long you have been in this call')}>
                 {scriviTempoInsieme(secondiInChiamata)}
-              </span>
+              </Numero>
             )}
           </div>
         </div>
@@ -189,8 +242,8 @@ export default function PannelloVoce({
             chiamata, alla fine. */}
         <button
           onClick={esci}
-          title="Esci dalla chiamata"
-          aria-label="Esci dalla chiamata"
+          title={t('Leave the call')}
+          aria-label={t('Leave the call')}
           className="mx-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-male/40 bg-male/10 text-male transition-colors hover:bg-male/20 [&>svg]:h-[18px] [&>svg]:w-[18px]"
         >
           <Esci />
@@ -212,7 +265,13 @@ export default function PannelloVoce({
           era il nome a dire di chi fossero quei tre. Senza, erano due file di
           quadrati identici divise da un confine che non si vedeva piu'.
 
-          `basis-9` e non `basis-0`: la base e' la misura che avevano da sole,
+          Alti trentadue pixel e non trentasei, con l'icona a sedici: qui non
+          sono i comandi principali della chiamata — quelli stanno in fondo
+          alla sala, e sono grandi apposta — ma il ripiego che si preme mentre
+          si sta guardando altro. A trentasei riempivano meta' del pannello e
+          se ne prendevano il peso.
+
+          `basis-8` e non `basis-0`: la base e' la misura che avevano da sole,
           ed e' quella che `flex-wrap` guarda per decidere quando andare a
           capo. Con base zero nessuno supera mai la larghezza disponibile,
           quindi non si andrebbe a capo mai - e nella colonna stretta le cinque
@@ -228,7 +287,14 @@ export default function PannelloVoce({
 
           Lo stacco dalla riga verde sta dentro alla parte che si chiude
           (`pt-1.5` sul figlio): fuori resterebbe un gradino di sei pixel sotto
-          alla riga verde anche a comandi ritirati. */}
+          alla riga verde anche a comandi ritirati.
+
+          E stanno dentro al verde, sotto al nome del canale. Erano fuori, in
+          una scatola loro con bordo e fondo propri, e da li' si leggevano come
+          un secondo attrezzo appoggiato sotto alla chiamata invece che come i
+          comandi *di quella chiamata li'*. Al posto della scatola divide una
+          riga sottile dello stesso verde: separa senza recintare, e sparisce
+          insieme ai pulsanti quando si torna a guardare la stanza. */}
       <div
         className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
           guardando ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
@@ -236,101 +302,75 @@ export default function PannelloVoce({
         inert={guardando}
       >
         <div className="overflow-hidden">
-          <div className="mt-1.5 rounded-2xl border border-bordo bg-fondo-3/40 p-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="relative flex grow basis-9">
-            {/* Lo stesso giallo della barra della chiamata, e per la stessa
-                ragione: sono due pulsanti per un microfono solo, e uno dei due
-                che tace mentre l'altro avverte e' peggio di nessuno dei due. */}
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 border-t border-ok/15 pt-1.5">
+            <span className="relative flex grow basis-8">
+              {/* Lo stesso giallo della barra della chiamata, e per la stessa
+                  ragione: sono due pulsanti per un microfono solo, e uno dei due
+                  che tace mentre l'altro avverte e' peggio di nessuno dei due. */}
+              <Scatola
+                tono={!microfonoAcceso ? 'male' : strozzato ? 'attenzione' : 'normale'}
+                titolo={
+                  !microfonoAcceso
+                    ? t('Turn the microphone back on')
+                    : strozzato
+                      ? t('The microphone volume is below the threshold: nobody can hear you')
+                      : t('Mute the microphone')
+                }
+                premi={alternaMicrofono}
+                secondario={{
+                  titolo: t('Microphone: device and input volume'),
+                  premi: () => {
+                    setMenuUscita(false)
+                    setMenuMicrofono((v) => !v)
+                  }
+                }}
+              >
+                {microfonoAcceso ? <Microfono /> : <MicrofonoSpento />}
+              </Scatola>
+            </span>
+
+            {/* L'unico posto in cui si spegne l'ascolto, e anche quello in cui si
+                sceglie da dove esce. La freccetta e' la stessa del microfono
+                perche' la domanda e' la stessa, dall'altro lato: prima
+                l'altoparlante stava dentro alla tendina del microfono, cioe'
+                l'ultimo posto in cui uno va a cercarlo. */}
+            <span className="relative flex grow basis-8">
+              <Scatola
+                tono={sordina ? 'male' : 'normale'}
+                titolo={sordina ? t('Unmute everything') : t('Silence everything: you do not hear and are not heard')}
+                premi={alternaSordina}
+                secondario={{
+                  titolo: t('Listening: output device and volume'),
+                  premi: () => {
+                    setMenuMicrofono(false)
+                    setMenuUscita((v) => !v)
+                  }
+                }}
+              >
+                {sordina ? <CuffieSpente /> : <Cuffie />}
+              </Scatola>
+            </span>
+
             <Scatola
-              tono={!microfonoAcceso ? 'male' : strozzato ? 'attenzione' : 'normale'}
+              acceso={cameraAccesa}
+              titolo={cameraAccesa ? t('Turn the camera off') : t('Turn the camera on')}
+              premi={alternaCamera}
+            >
+              {cameraAccesa ? <Camera /> : <CameraSpenta />}
+            </Scatola>
+
+            <Scatola
+              acceso={condivide}
               titolo={
-                !microfonoAcceso
-                  ? 'Riaccendi il microfono'
-                  : strozzato
-                    ? 'Il volume del microfono sta sotto la soglia: nessuno ti sente'
-                    : 'Zittisci il microfono'
+                condivide
+                  ? t('You are sharing: open the choice of what to show again')
+                  : t('Share a screen, a window or some audio')
               }
-              premi={alternaMicrofono}
-              secondario={{
-                titolo: 'Microfono: dispositivo e volume in entrata',
-                premi: () => {
-                  setMenuUscita(false)
-                  setMenuMicrofono((v) => !v)
-                }
-              }}
+              premi={apriCondivisione}
             >
-              {microfonoAcceso ? <Microfono /> : <MicrofonoSpento />}
+              <SchermoCondividi />
             </Scatola>
-            {menuMicrofono && (
-              <MenuRapido
-                lato="entrata"
-                impostazioni={impostazioni}
-                salva={salva}
-                chiudi={() => setMenuMicrofono(false)}
-                apriImpostazioni={() => {
-                  setMenuMicrofono(false)
-                  apriImpostazioni()
-                }}
-              />
-            )}
-          </span>
 
-          {/* L'unico posto in cui si spegne l'ascolto, e anche quello in cui si
-              sceglie da dove esce. La freccetta e' la stessa del microfono
-              perche' la domanda e' la stessa, dall'altro lato: prima
-              l'altoparlante stava dentro alla tendina del microfono, cioe'
-              l'ultimo posto in cui uno va a cercarlo. */}
-          <span className="relative flex grow basis-9">
-            <Scatola
-              tono={sordina ? 'male' : 'normale'}
-              titolo={sordina ? 'Riattiva tutto' : 'Silenzia tutto: non senti e non ti sentono'}
-              premi={alternaSordina}
-              secondario={{
-                titolo: 'Ascolto: dispositivo e volume in uscita',
-                premi: () => {
-                  setMenuMicrofono(false)
-                  setMenuUscita((v) => !v)
-                }
-              }}
-            >
-              {sordina ? <CuffieSpente /> : <Cuffie />}
-            </Scatola>
-            {menuUscita && (
-              <MenuRapido
-                lato="uscita"
-                impostazioni={impostazioni}
-                salva={salva}
-                chiudi={() => setMenuUscita(false)}
-                apriImpostazioni={() => {
-                  setMenuUscita(false)
-                  apriImpostazioni()
-                }}
-              />
-            )}
-          </span>
-
-          <Scatola
-            acceso={cameraAccesa}
-            titolo={cameraAccesa ? 'Spegni la camera' : 'Accendi la camera'}
-            premi={alternaCamera}
-          >
-            {cameraAccesa ? <Camera /> : <CameraSpenta />}
-          </Scatola>
-
-          <Scatola
-            acceso={condivide}
-            titolo={
-              condivide
-                ? 'Stai condividendo: apri di nuovo la scelta di cosa mostrare'
-                : 'Condividi uno schermo, una finestra o un audio'
-            }
-            premi={apriCondivisione}
-          >
-            <SchermoCondividi />
-          </Scatola>
-
-            </div>
           </div>
         </div>
       </div>
@@ -372,6 +412,7 @@ function Latenza({
   statistiche: boolean
   alterna: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const colore = collegando
     ? 'text-attenzione'
     : valore === null
@@ -383,15 +424,15 @@ function Latenza({
           : 'text-male'
 
   const misura = collegando
-    ? 'Sto riprendendo la linea'
+    ? t('Picking the line back up')
     : valore === null
-      ? 'Latenza non ancora misurata'
-      : `${valore} ms verso il server`
+      ? t('Latency not measured yet')
+      : t('{ms} ms to the server', { ms: valore })
 
   const titolo = `${misura} — ${
     statistiche
-      ? 'i numeri sopra ai riquadri sono accesi: premi per spegnerli'
-      : 'i numeri sopra ai riquadri sono spenti: premi per accenderli'
+      ? t('the numbers on the tiles are on: press to turn them off')
+      : t('the numbers on the tiles are off: press to turn them on')
   }`
 
   return (
@@ -400,13 +441,13 @@ function Latenza({
       title={titolo}
       aria-label={titolo}
       aria-pressed={statistiche}
-      className={`hidden shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 transition-colors @min-[11rem]:flex ${
+      className={`hidden shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-0.5 transition-colors @min-[11rem]:flex ${
         statistiche
           ? 'border-ok/40 bg-ok/10 hover:bg-ok/20'
           : 'border-bordo/60 bg-fondo/40 opacity-60 hover:border-bordo hover:opacity-100'
       } ${colore}`}
     >
-      <span className="numeri text-[10px] leading-none tabular-nums">
+      <span className="numeri text-[calc(10px*var(--pt-testo-scala))] leading-none tabular-nums">
         {collegando ? '•••' : valore === null ? '—' : `${valore}ms`}
       </span>
       <span className="flex items-end gap-px" aria-hidden="true">
@@ -442,6 +483,14 @@ function tacche(ms: number): number {
  *
  * Il colore dice lo stato prima del simbolo: rosso cio' che e' spento e non
  * dovrebbe, verde cio' che sta uscendo da qui, neutro il resto.
+ *
+ * E ognuna ha la sua ombra. Da quando la fila sta dentro al pannello verde, il
+ * grigio del passaggio del mouse (`fondo-3`) e il verde del fondo cadono a
+ * distanza troppo corta: il bordo da solo non bastava a dire dove finisce il
+ * pulsante e comincia il pannello, e in una chiamata quello che si sbaglia e'
+ * il pulsante accanto a quello che si voleva. L'ombra stacca la scatola dal
+ * fondo qualunque sia il colore sotto, e cresce di un gradino sotto al mouse:
+ * il pulsante puntato si solleva, invece di limitarsi a schiarirsi.
  */
 function Scatola({
   children,
@@ -489,13 +538,13 @@ function Scatola({
 
   return (
     <span
-      className={`relative inline-flex shrink-0 ${cresce ? 'w-full grow basis-9' : 'w-9'}`}
+      className={`relative inline-flex shrink-0 ${cresce ? 'w-full grow basis-8' : 'w-8'}`}
     >
       <button
         onClick={premi}
         title={titolo}
         aria-label={titolo}
-        className={`flex h-9 w-full items-center justify-center rounded-xl border transition-colors ${colore} [&>svg]:h-[18px] [&>svg]:w-[18px]`}
+        className={`flex h-8 w-full items-center justify-center rounded-lg border shadow-md shadow-black/45 transition-[color,background-color,border-color,box-shadow] hover:shadow-lg hover:shadow-black/55 ${colore} [&>svg]:h-4 [&>svg]:w-4`}
       >
         {children}
       </button>
@@ -507,9 +556,9 @@ function Scatola({
           onClick={secondario.premi}
           title={secondario.titolo}
           aria-label={secondario.titolo}
-          className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-md border border-bordo bg-fondo-2 text-testo-3 transition-colors hover:border-fondo-3 hover:text-testo"
+          className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-md border border-bordo bg-fondo-2 text-testo-3 transition-colors hover:border-fondo-3 hover:text-testo"
         >
-          <span className="text-[8px] leading-none">▾</span>
+          <span className="text-[calc(8px*var(--pt-testo-scala))] leading-none">▾</span>
         </button>
       )}
     </span>
@@ -521,6 +570,11 @@ function Scatola({
  *
  * Contiene gli stessi controlli della barra sospesa della chiamata: sono lo
  * stesso componente, quindi dispositivi e volumi non possono divergere.
+ *
+ * Si ancora al pannello, non al pulsante: sale da sopra al bordo verde e non
+ * da sopra alla freccetta. E' cio' che lo tiene fuori dalla striscia dei
+ * comandi, che ha `overflow-hidden` e lo taglierebbe — vedi il commento alla
+ * radice di `PannelloVoce`.
  */
 function MenuRapido({
   lato,

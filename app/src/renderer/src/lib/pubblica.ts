@@ -1,3 +1,4 @@
+import { configuraAnalizzatoreVoce } from './spettroVoce'
 import {
   LocalAudioTrack,
   LocalVideoTrack,
@@ -8,6 +9,11 @@ import {
   type TrackPublishOptions,
   type VideoCodec
 } from 'livekit-client'
+// La forma delle labbra si calcola con lo stesso conto per tutti: quello di
+// la' e' l'unico posto in cui e' scritto, e questa e' la sola voce che non ci
+// passa mai attraverso — la propria.
+import { PASSO_BOCCA_MS, SOGLIA_BOCCA, boccaDaSpettro } from './vociAttive'
+import { BOCCA_ZITTA, type Bocca } from './bocche'
 import {
   entroILimiti,
   entroILimitiAudio,
@@ -25,6 +31,7 @@ import { ponte } from '../ponte'
 import { catturaAudioDiProcesso } from './audioProcesso'
 import { apriMicrofonoScelto, idDaAprire } from './usaDispositivi'
 import { catturaSchermoAndroid } from './android'
+import { frase } from './usaLingua'
 
 /**
  * Dove i tetti vengono tolti davvero.
@@ -178,24 +185,36 @@ export async function catturaSchermo(
     vincoliVideo.width = { max: Math.ceil((preset.altezza * 16) / 9) }
   }
 
+  // L'audio del processo parte insieme al video, non dopo: l'eseguibile, il
+  // servizio audio di Windows e la cattura dello schermo sono tre attese
+  // indipendenti, e metterle in fila allungava di qualche decimo proprio il
+  // momento in cui chi condivide guarda lo schermo e aspetta.
+  const audioInArrivo =
+    audioDalProcesso && sorgente ? catturaAudioDiProcesso(sorgente.id) : null
+
   let stream: MediaStream
-  if (ponte.android) {
-    const latoMassimo = preset.altezza > 0 ? Math.round((preset.altezza * 16) / 9) : 1600
-    stream = await catturaSchermoAndroid(latoMassimo, preset.fps, preset.indizio)
-  } else if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-    throw new Error(
-      'La condivisione dello schermo non e\' disponibile in questo browser.'
-    )
-  } else {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: vincoliVideo,
-      // Nel browser questo diventa la spunta "condividi l'audio"; dentro
-      // Electron e' il loopback di Windows, gia' deciso da preparaCattura.
-      audio:
-        audioSistema === 'niente' || audioDalProcesso
-          ? false
-          : vincoliAudioCondiviso(audioSistema)
-    })
+  try {
+    if (ponte.android) {
+      const latoMassimo = preset.altezza > 0 ? Math.round((preset.altezza * 16) / 9) : 1600
+      stream = await catturaSchermoAndroid(latoMassimo, preset.fps, preset.indizio)
+    } else if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      throw new Error(frase('Screen sharing is not available in this browser.'))
+    } else {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: vincoliVideo,
+        // Nel browser questo diventa la spunta "condividi l'audio"; dentro
+        // Electron e' il loopback di Windows, gia' deciso da preparaCattura.
+        audio:
+          audioSistema === 'niente' || audioDalProcesso
+            ? false
+            : vincoliAudioCondiviso(audioSistema)
+      })
+    }
+  } catch (errore) {
+    // Senza video la condivisione non c'e', e l'audio partito in parallelo
+    // non deve restare acceso a registrare qualcuno per niente.
+    void audioInArrivo?.then((esito) => ('audio' in esito ? esito.audio.chiudi() : undefined))
+    throw errore
   }
 
   const video = stream.getVideoTracks()[0]
@@ -204,16 +223,16 @@ export async function catturaSchermo(
     video.contentHint = preset.indizio
   }
 
-  if (audioDalProcesso && sorgente) {
-    const esito = await catturaAudioDiProcesso(sorgente.id)
+  if (audioInArrivo) {
+    const esito = await audioInArrivo
     if ('audio' in esito) {
       stream.addTrack(esito.audio.traccia)
     } else {
       // Si condivide lo stesso, senza suono. Ricadere adesso sul loopback non
       // si puo' - `getDisplayMedia` e' gia' passata e l'audio non si aggiunge
       // dopo - e mandare le voci della chiamata dentro alla condivisione
-      // sarebbe comunque il male peggiore.
-      console.warn(`[audio] cattura per processo non riuscita: ${esito.errore}`)
+      // sarebbe comunque il male peggiore. Resta scritto in `audio.log`.
+      ponte.diagnosticaAudio(`cattura per processo non riuscita: ${esito.errore}`)
     }
   }
 
@@ -429,7 +448,7 @@ async function creaCatenaAudioCondiviso(ingresso: MediaStreamTrack): Promise<Cat
     sorgente.disconnect()
     guadagno.disconnect()
     await contesto.close().catch(() => {})
-    throw new Error("Non sono riuscito a preparare l'audio della condivisione.")
+    throw new Error(frase('I could not prepare the audio for the share.'))
   }
 
   let chiusa = false
@@ -480,8 +499,8 @@ export async function pubblicaSoloAudio(
 
   if (!tracceAudio.length) {
     throw new Error(
-      "Questa sorgente non da' audio. Su Windows l'audio si prende da uno schermo intero, " +
-        'oppure da una finestra spuntando "Condividi audio" nella finestra di scelta.'
+      frase('This source gives no audio. On Windows the audio comes from a whole screen, or from a window by ticking "Share audio" in the picker.'
+      )
     )
   }
 
@@ -546,7 +565,7 @@ export async function pubblicaSoloAudio(
     cambiaSorgente: async (nuovoStream, _preset, _limiti, nuovaEtichetta) => {
       if (chiuso) {
         for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error('Questa condivisione e\' gia\' terminata.')
+        throw new Error(frase('This share has already ended.'))
       }
 
       // Chromium consegna comunque il video: per una traccia audio non deve
@@ -555,7 +574,7 @@ export async function pubblicaSoloAudio(
       const nuovoIngresso = nuovoStream.getAudioTracks()[0]
       if (!nuovoIngresso) {
         for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error("La nuova sorgente non da' audio.")
+        throw new Error(frase('The new source gives no audio.'))
       }
 
       const nuovaCatena = await creaCatenaAudioCondiviso(nuovoIngresso)
@@ -637,7 +656,7 @@ export async function pubblicaSchermo(
   const preset = entroILimiti(presetGrezzo, limiti)
 
   const mediaVideo = stream.getVideoTracks()[0]
-  if (!mediaVideo) throw new Error('La cattura non ha restituito nessun video.')
+  if (!mediaVideo) throw new Error(frase('The capture returned no video.'))
 
   const traccia = new LocalVideoTrack(mediaVideo, undefined, false)
 
@@ -753,13 +772,13 @@ export async function pubblicaSchermo(
     cambiaSorgente: async (nuovoStream, nuovoPresetGrezzo, nuoviLimiti, nuovaEtichetta) => {
       if (chiuso) {
         for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error('Questa condivisione e\' gia\' terminata.')
+        throw new Error(frase('This share has already ended.'))
       }
 
       const nuovoVideo = nuovoStream.getVideoTracks()[0]
       if (!nuovoVideo) {
         for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error('La nuova cattura non ha restituito nessun video.')
+        throw new Error(frase('The new capture returned no video.'))
       }
 
       const nuovoPreset = entroILimiti(nuovoPresetGrezzo, nuoviLimiti)
@@ -815,16 +834,12 @@ export async function pubblicaSchermo(
       } else if (nuovoAudio) {
         const nuovaTracciaAudio = new LocalAudioTrack(nuovoAudio, undefined, false)
         try {
+          // Le stesse opzioni della prima pubblicazione, dallo stesso posto:
+          // qui prima erano riscritte a mano, e un audio nato cambiando
+          // sorgente ignorava il profilo e i limiti del server.
           const nuovaPubblicazione = await stanza.localParticipant.publishTrack(
             nuovaTracciaAudio,
-            {
-              source: Track.Source.ScreenShareAudio,
-              name: `${nuovaEtichetta || pubblicato.etichetta} (audio)`,
-              audioPreset: { maxBitrate: Math.min(510_000, nuoviLimiti.bitrateVoce) },
-              forceStereo: true,
-              dtx: false,
-              red: false
-            }
+            opzioniAudioCondiviso(nomeAudioDi(nuovaEtichetta || pubblicato.etichetta), nuoviLimiti)
           )
           tracciaAudio = nuovaTracciaAudio
           audio = nuovaPubblicazione
@@ -944,6 +959,15 @@ let soglia = 0
  */
 let livello = 0
 
+/**
+ * Che forma hanno le proprie labbra: 0 tonde come una «u», 1 larghe come una «i».
+ *
+ * Si misura qui perche' la catena del microfono e' una
+ * sola: e' l'unico posto in cui la propria voce esiste come suono invece che
+ * come traccia gia' spedita.
+ */
+let boccaVoce: Bocca = BOCCA_ZITTA
+
 /** Fino a quando tenere aperto dopo l'ultimo suono sopra soglia. */
 let apertoFino = 0
 
@@ -1009,6 +1033,12 @@ export function livelloMicrofono(): number {
  * dispositivo — che su Windows puo' tornare con impostazioni diverse e mostrare
  * un livello che non e' quello che sta uscendo davvero.
  */
+
+/** Che bocca sta facendo la propria voce adesso. */
+export function boccaMicrofono(): Bocca {
+  return catena ? boccaVoce : BOCCA_ZITTA
+}
+
 export function catenaViva(): boolean {
   return catena !== null
 }
@@ -1057,6 +1087,7 @@ export async function chiudiCatenaMicrofono(): Promise<void> {
   const vecchia = catena
   catena = null
   livello = 0
+  boccaVoce = BOCCA_ZITTA
   if (!vecchia) return
   // Il battito continuerebbe a girare su un contesto chiuso: ogni ingresso in
   // stanza ne lascerebbe uno in piu' acceso per tutta la vita dell'app.
@@ -1081,12 +1112,19 @@ export async function accendiMicrofono(
   dispositivoId: string | null,
   partiMuto = false,
   guadagno = 1,
-  dispositivoNome: string | null = null
+  dispositivoNome: string | null = null,
+  /** L'interruttore delle impostazioni: `auto` lascia decidere al modo. */
+  eco: 'auto' | 'accesa' | 'spenta' = 'auto'
 ): Promise<void> {
   const profilo = entroILimitiAudio(PROFILI_AUDIO[modo], limiti)
 
+  // La scelta a mano vince sul modo, e non e' un capriccio: il modo indovina
+  // per la maggioranza — cuffie chiuse in riunione, casse spente mentre si
+  // suona — e le due minoranze non avevano nessun'altra strada.
+  const cancellaEco = eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa'
+
   const cattura: AudioCaptureOptions = {
-    echoCancellation: profilo.cancellazioneEco,
+    echoCancellation: cancellaEco,
     noiseSuppression: profilo.soppressioneRumore,
     autoGainControl: profilo.guadagnoAutomatico,
     channelCount: profilo.stereo ? 2 : 1
@@ -1116,7 +1154,7 @@ export async function accendiMicrofono(
   )
   if (ripiegato) {
     ponte.diagnosticaAudio(
-      'microfono scelto non apribile: ripiegato sul predefinito di sistema'
+      frase('chosen microphone could not be opened: fell back on the system default')
     )
   }
 
@@ -1132,7 +1170,16 @@ export async function accendiMicrofono(
   // misurare quanto forte parli, non quanto forte esce. Messo dopo il cancello
   // leggerebbe zero appena il cancello chiude, e non riaprirebbe mai piu'.
   const analizzatore = contesto.createAnalyser()
-  analizzatore.fftSize = 1024
+  // Duemilaquarantotto come per le voci degli altri, e per la stessa ragione:
+  // una finestra lunga un periodo glottidale misura dove e' capitata invece del
+  // timbro. Il perche' per esteso sta in `vociAttive.ts`, accanto all'altro
+  // `fftSize` — e i due devono restare uguali, o la faccia tarata qui non
+  // sarebbe la faccia che si vede in chiamata.
+  configuraAnalizzatoreVoce(analizzatore)
+  // Come di la' in `vociAttive`: lo smorzamento di serie di questo nodo e' un
+  // ritardo da cento millisecondi appeso allo spettro, e lo spettro qui serve
+  // a capire che vocale si sta dicendo. Quello che serve lo mette `passoForma`.
+  analizzatore.smoothingTimeConstant = 0
   sorgente.connect(analizzatore)
 
   sorgente.connect(nodo).connect(uscita)
@@ -1142,6 +1189,11 @@ export async function accendiMicrofono(
   apertoFino = 0
 
   const campioni = new Float32Array(analizzatore.fftSize)
+  // Lo spettro serve solo alla forma della bocca. La finestra e' quella che
+  // c'era gia': a 1024 punti una banda vale una quarantina di hertz, che basta
+  // e avanza a distinguere una vocale anteriore da una posteriore.
+  const spettro = new Uint8Array(analizzatore.frequencyBinCount)
+  const hzPerBanda = contesto.sampleRate / analizzatore.fftSize
   const battito = window.setInterval(() => {
     const viva = catena
     if (!viva) return
@@ -1149,9 +1201,22 @@ export async function accendiMicrofono(
 
     // Valore efficace, non il picco: il picco salta a un colpo sul tavolo,
     // l'efficace segue la voce, ed e' la voce che deve aprire il cancello.
+    //
     let somma = 0
     for (let i = 0; i < campioni.length; i++) somma += campioni[i] * campioni[i]
     livello = Math.sqrt(somma / campioni.length)
+
+    // La FFT si chiede solo mentre si parla: nei silenzi non c'e' nessuna
+    // vocale da riconoscere, e la forma resta l'ultima buona invece di
+    // inseguire il fruscio della stanza.
+    // La bocca grezza: lo smorzamento lo mette il rilevatore, che e' l'unico
+    // posto in cui si smorza sia la propria voce sia quella degli altri.
+    if (livello >= SOGLIA_BOCCA) {
+      viva.analizzatore.getByteFrequencyData(spettro)
+      boccaVoce = boccaDaSpettro(spettro, hzPerBanda, livello)
+    } else {
+      boccaVoce = BOCCA_ZITTA
+    }
 
     if (soglia > 0) {
       // Con il livello che esce, non con quello che entra: e' la stessa scala
@@ -1159,7 +1224,11 @@ export async function accendiMicrofono(
       if (livelloMicrofono() >= soglia) apertoFino = performance.now() + CODA_MS
       applicaGuadagno()
     }
-  }, 50)
+    // Lo stesso passo del rilevatore delle voci, e non e' una coincidenza da
+    // lasciare al caso: la propria bocca passa da tutti e due i battiti in
+    // fila, e il piu' lento dei due decide quanto e' pronta. Ne guadagna anche
+    // il cancello dell'automute, che adesso decide il doppio delle volte.
+  }, PASSO_BOCCA_MS)
 
   catena = { contesto, guadagno: nodo, analizzatore, grezzo, battito }
 

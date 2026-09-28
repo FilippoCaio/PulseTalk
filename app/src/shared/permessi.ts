@@ -84,7 +84,12 @@ export const GRUPPI_PERMESSI: GruppoPermessi[] = [
         nome: 'Vede il canale',
         sotto: 'Senza, quel canale non esiste: non compare, non si apre, non si trova cercando.'
       },
-      { chiave: 'sendMessages', nome: 'Scrive messaggi', sotto: '' }
+      { chiave: 'sendMessages', nome: 'Scrive messaggi', sotto: '' },
+      {
+        chiave: 'pinMessages',
+        nome: 'Fissa i messaggi',
+        sotto: 'Mette in cima al canale le cose che devono restare a portata di mano.'
+      }
     ]
   },
   {
@@ -122,6 +127,7 @@ export const PERMESSI: Permesso[] = GRUPPI_PERMESSI.flatMap((g) => g.permessi.ma
 export const PERMESSI_DI_CANALE: Permesso[] = [
   'viewChannel',
   'sendMessages',
+  'pinMessages',
   'connect',
   'speak',
   'stream',

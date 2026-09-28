@@ -28,6 +28,7 @@ import {
   campoIstanza,
   coda,
 } from '../impostazioni-istanza.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
   /**
@@ -55,6 +56,16 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
         tipo: campo.tipo,
         valori: campo.valori ?? null,
         esempio: campo.esempio ?? null,
+        // I numeri viaggiano come li scrive l'ambiente — 50000000, non 50 — e
+        // il pannello li divide per `fattore` solo per mostrarli. Un giro di
+        // conversione in piu' qui dentro vorrebbe dire che il valore in
+        // tabella e quello nel docker-compose non si somigliano piu', e la
+        // prima persona che li confronta ci perde mezz'ora.
+        min: campo.min ?? null,
+        max: campo.max ?? null,
+        passo: campo.passo ?? null,
+        unita: campo.unita ?? null,
+        fattore: campo.fattore ?? null,
         segreta: campo.segreta === true,
         impostata: Boolean(valore),
         origine: daPannello ? 'pannello' : valore ? 'container' : 'niente',
@@ -92,7 +103,7 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
   app.put('/api/admin/impostazioni', { onRequest: richiedeRuolo('admin') }, async (richiesta, risposta) => {
     const modifiche = richiesta.body?.impostazioni;
     if (!modifiche || typeof modifiche !== 'object' || Array.isArray(modifiche)) {
-      return risposta.code(400).send({ errore: 'mi aspettavo un oggetto «impostazioni»' });
+      return risposta.code(400).send({ errore: frase('I expected a «settings» object') });
     }
 
     // Una chiave fuori catalogo non si ignora in silenzio: chi la manda crede
@@ -100,13 +111,25 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
     // e' peggio di un errore adesso.
     const pulite = {};
     for (const [chiave, grezzo] of Object.entries(modifiche)) {
-      if (!campoIstanza(chiave)) {
-        return risposta.code(400).send({ errore: `«${chiave}» non e' una impostazione modificabile da qui` });
+      const campo = campoIstanza(chiave);
+      if (!campo) {
+        return risposta.code(400).send({ errore: riempi('«{chiave}» is not a setting that can be changed from here', { chiave }) });
       }
       if (grezzo !== null && typeof grezzo !== 'string' && typeof grezzo !== 'boolean') {
-        return risposta.code(400).send({ errore: `«${chiave}» deve essere un testo` });
+        return risposta.code(400).send({ errore: riempi('«{chiave}» must be text', { chiave }) });
       }
-      pulite[chiave] = grezzo === null ? '' : typeof grezzo === 'boolean' ? (grezzo ? '1' : '') : grezzo.trim();
+      const valore = grezzo === null ? '' : typeof grezzo === 'boolean' ? (grezzo ? '1' : '') : grezzo.trim();
+
+      // I numeri si controllano qui e non solo in `leggiConfig`, perche' i due
+      // rispondono a domande diverse. `leggiConfig` chiede "il server parte?",
+      // e alla sua scala 300 Mbit/s di tetto e' un valore legittimo — chi lo
+      // scrive nel docker-compose ha una ragione. Il modulo chiede "questo e'
+      // un numero che ha senso premere?", e li' l'intervallo e' piu' stretto:
+      // e' l'unica differenza fra un pannello e un campo di testo.
+      const fuori = numeroFuoriScala(campo, valore);
+      if (fuori) return risposta.code(400).send({ errore: fuori });
+
+      pulite[chiave] = valore;
     }
 
     // Si prova PRIMA di scrivere.
@@ -159,14 +182,14 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
 
     try {
       if (quale === 'chat') {
-        if (!ai.capabilities.chat) return risposta.code(501).send({ errore: 'nessun modello di chat configurato' });
+        if (!ai.capabilities.chat) return risposta.code(501).send({ errore: frase('no chat model configured') });
         const esito = await ai.chat({ prompt: 'Rispondi con una parola sola: funziona.', contesto: [] });
         return { ok: true, cosa: 'chat', risposta: String(esito).slice(0, 200) };
       }
 
       if (quale === 'trascrizione') {
         if (!ai.capabilities.stt) {
-          return risposta.code(501).send({ errore: 'nessun modello di trascrizione configurato' });
+          return risposta.code(501).send({ errore: frase('no transcription model configured') });
         }
         // Mezzo secondo di silenzio in WAV, costruito qui: mandare un file
         // vero vorrebbe dire tenerne uno nel repository, e la prova serve a
@@ -177,7 +200,7 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
 
       if (quale === 'posta') {
         if (!servizi.posta.disponibile) {
-          return risposta.code(501).send({ errore: 'manca l\'indirizzo del server di posta o il mittente' });
+          return risposta.code(501).send({ errore: frase('the mail server address or the sender is missing') });
         }
         // Si arriva fino all'autenticazione e ci si ferma li'. Spedire un
         // messaggio vero vorrebbe dire scegliere a chi mandarlo: all'admin che
@@ -185,10 +208,10 @@ export function rotteAdmin(app, { db, servizi, ambiente = process.env }) {
         // il proprio indirizzo — cioe' proprio mentre lo sta configurando.
         // Host, porta, TLS e credenziali sono dove sbaglia quasi tutto.
         const esito = await servizi.posta.prova();
-        return { ok: true, cosa: 'posta', risposta: esito.avviso ?? 'il server di posta risponde e accetta le credenziali' };
+        return { ok: true, cosa: 'posta', risposta: esito.avviso ?? frase('the mail server answers and accepts the credentials') };
       }
 
-      return risposta.code(400).send({ errore: 'si puo\' provare «chat», «trascrizione» o «posta»' });
+      return risposta.code(400).send({ errore: frase('you can test «chat», «transcription» or «mail»') });
     } catch (errore) {
       // Non e' un guasto del server: e' la risposta alla domanda che e' stata
       // fatta. Duecento, con dentro cosa non ha funzionato.
@@ -240,15 +263,15 @@ export function rotteChiaveAi(app, { db, servizi }) {
   app.put('/api/io/ai', { onRequest: richiedeRuolo('membro') }, async (richiesta, risposta) => {
     const corpo = richiesta.body ?? {};
     const apiKey = String(corpo.apiKey ?? '').trim();
-    if (!apiKey) return risposta.code(400).send({ errore: 'serve la chiave' });
-    if (apiKey.length > 400) return risposta.code(400).send({ errore: "questa chiave e' troppo lunga per essere una chiave" });
+    if (!apiKey) return risposta.code(400).send({ errore: frase('the key is needed') });
+    if (apiKey.length > 400) return risposta.code(400).send({ errore: frase('this key is too long to be a key') });
 
     const baseUrl = String(corpo.baseUrl ?? '').trim();
     if (baseUrl) {
       let url;
       try { url = new URL(baseUrl); } catch { url = null; }
       if (!url || !['http:', 'https:'].includes(url.protocol)) {
-        return risposta.code(400).send({ errore: "l'indirizzo deve essere http o https" });
+        return risposta.code(400).send({ errore: frase('the address must be http or https') });
       }
     }
 
@@ -275,20 +298,53 @@ export function rotteChiaveAi(app, { db, servizi }) {
     const ai = servizi.aiPer(richiesta.utente);
     try {
       if (quale === 'chat') {
-        if (!ai.capabilities.chat) return risposta.code(501).send({ errore: 'nessun modello di chat configurato' });
+        if (!ai.capabilities.chat) return risposta.code(501).send({ errore: frase('no chat model configured') });
         const esito = await ai.chat({ prompt: 'Rispondi con una parola sola: funziona.', contesto: [] });
         return { ok: true, cosa: 'chat', risposta: String(esito).slice(0, 200) };
       }
       if (quale === 'trascrizione') {
-        if (!ai.capabilities.stt) return risposta.code(501).send({ errore: 'nessun modello di trascrizione configurato' });
+        if (!ai.capabilities.stt) return risposta.code(501).send({ errore: frase('no transcription model configured') });
         const esito = await ai.trascrivi({ corpo: silenzioWav(), tipo: 'audio/wav' });
         return { ok: true, cosa: 'trascrizione', risposta: String(esito ?? '').slice(0, 200) };
       }
-      return risposta.code(400).send({ errore: "si puo' provare «chat» o «trascrizione»" });
+      return risposta.code(400).send({ errore: frase('you can test «chat» or «transcription»') });
     } catch (errore) {
       return { ok: false, cosa: quale, errore: errore.message };
     }
   });
+}
+
+/**
+ * Il messaggio di rifiuto per un numero fuori scala, o null se va bene.
+ *
+ * Parla nell'unita' del modulo — «fra 1 e 50 Mbit/s», non «fra 1000000 e
+ * 50000000» — perche' e' l'unica che chi legge ha davanti agli occhi. Un
+ * errore che cita un numero che non compare da nessuna parte nella pagina
+ * costringe a fare la divisione a mente per capire di che campo sta parlando.
+ *
+ * Il campo vuoto non e' un numero fuori scala: e' "ci ripenso", cancella la
+ * riga e fa riemergere il valore del container.
+ */
+function numeroFuoriScala(campo, valore) {
+  if (campo.tipo !== 'numero' || valore === '') return null;
+
+  const fattore = campo.fattore ?? 1;
+  const n = Number(valore);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
+    return riempi('«{campo}» wants a number{unita}, not "{valore}"', { campo: campo.etichetta, unita: campo.unita ? ` in ${campo.unita}` : '', valore });
+  }
+
+  const dentro = n / fattore;
+  if (dentro < campo.min || dentro > campo.max) {
+    const unita = campo.unita ? ` ${campo.unita}` : '';
+    return riempi('«{campo}» goes from {minimo} to {massimo}{unita} — you asked for {chiesto}{unitaChiesta}', { campo: campo.etichetta, minimo: campo.min, massimo: campo.max, unita, chiesto: arrotonda(dentro), unitaChiesta: unita });
+  }
+  return null;
+}
+
+/** Due decimali al massimo, e la virgola: e' un numero che finisce in una frase italiana. */
+function arrotonda(n) {
+  return String(Math.round(n * 100) / 100).replace('.', ',');
 }
 
 /** Mezzo secondo di silenzio, 8 kHz mono: l'audio piu' piccolo che sia un file vero. */

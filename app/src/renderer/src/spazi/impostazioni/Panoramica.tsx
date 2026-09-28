@@ -2,7 +2,17 @@ import { useState } from 'react'
 import type { Api, Membro } from '../../lib/api'
 import type { Spazio, Utente } from '@shared/tipi'
 import { puo } from '@shared/permessi'
-import { Avviso, Bottone, Campo, classiInput, Conferma, Interruttore, Sezione } from '../../ui'
+import {
+  Avviso,
+  Bottone,
+  Campo,
+  classiInput,
+  Conferma,
+  Interruttore,
+  Sezione,
+  Tendina
+} from '../../ui'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * Nome, icona, descrizione, regole e le preferenze del server.
@@ -27,6 +37,7 @@ export default function Panoramica({
   ricarica: () => void
   eliminaSpazio: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [nome, setNome] = useState(spazio.nome)
   const [icona, setIcona] = useState(spazio.icona ?? '')
   const [descrizione, setDescrizione] = useState(spazio.descrizione ?? '')
@@ -70,26 +81,26 @@ export default function Panoramica({
 
   return (
     <>
-      <Sezione titolo="Identita'" sotto="Come si chiama questo posto, e cosa ci si fa.">
+      <Sezione titolo={t('Identity')} sotto={t('What this place is called, and what it is for.')}>
         <div className="flex gap-2">
           {/* Il campo dell'icona e' largo quanto un'emoji: cosi' si capisce da
               solo che li' non ci va una parola. */}
           <label className="shrink-0">
             <span className="mb-1.5 block text-xs font-medium tracking-wide text-testo-2 uppercase">
-              Icona
+              {t('Icon')}
             </span>
             <input
               value={icona}
               onChange={(e) => setIcona(e.target.value)}
               placeholder="🏠"
               maxLength={8}
-              aria-label="Icona del server"
+              aria-label={t('Server icon')}
               className="w-14 rounded-lg border border-bordo bg-fondo px-1 py-2 text-center text-lg"
             />
           </label>
 
           <div className="min-w-0 flex-1">
-            <Campo etichetta="Nome">
+            <Campo etichetta={t('Name')}>
               <input
                 className={classiInput}
                 value={nome}
@@ -101,8 +112,8 @@ export default function Panoramica({
         </div>
 
         <Campo
-          etichetta="Descrizione"
-          aiuto="Una riga o due. Si vede a chi apre un invito, prima di decidere se entrare."
+          etichetta={t('Description')}
+          aiuto={t('A line or two. Whoever opens an invite sees it, before deciding whether to come in.')}
         >
           <textarea
             className={`${classiInput} min-h-16 resize-y`}
@@ -114,116 +125,112 @@ export default function Panoramica({
       </Sezione>
 
       <Sezione
-        titolo="Regole"
-        sotto="Cosa si puo' fare qui dentro e cosa no. Le legge chi entra, e restano consultabili."
+        titolo={t('Rules')}
+        sotto={t('What can and cannot be done in here. Newcomers read them, and they stay available.')}
       >
         <textarea
           className={`${classiInput} min-h-40 resize-y font-[inherit]`}
           value={regole}
           onChange={(e) => setRegole(e.target.value)}
           maxLength={8000}
-          placeholder={"1. Non si urla.\n2. I link si mettono nel canale giusto."}
+          placeholder={`${t('1. No shouting.')}\n${t('2. Links go in the right channel.')}`}
         />
       </Sezione>
 
-      <Sezione titolo="Preferenze" sotto="Interruttori, non permessi: quelli stanno nei ruoli.">
+      <Sezione titolo={t('Preferences')} sotto={t('Switches, not permissions: those live in the roles.')}>
         <Interruttore
           acceso={impostazioni.apertoATutti}
           cambia={(v) => setImpostazioni({ ...impostazioni, apertoATutti: v })}
-          titolo="Aperto a chiunque abbia un account"
-          sotto="Acceso, chi si registra su questo server entra qui dentro da solo. Spento, si entra
-            solo con un invito — e chi c'e' gia' resta dov'e'."
+          titolo={t('Open to anyone with an account')}
+          sotto={t('On, whoever signs up on this server comes in here by themselves. Off, you only get in with an invite — and whoever is already here stays.')}
         />
 
         <Interruttore
           acceso={impostazioni.invitiAperti}
           cambia={(v) => setImpostazioni({ ...impostazioni, invitiAperti: v })}
-          titolo="I membri possono invitare"
-          sotto="Spento, gli inviti li genera solo chi amministra. Il permesso 'Crea inviti' resta
-            necessario in entrambi i casi: questo interruttore lo restringe, non lo sostituisce."
+          titolo={t('Members can invite')}
+          sotto={t('Off, invites are made only by whoever administers. The «Create invites» permission is needed either way: this switch narrows it, it does not replace it.')}
         />
 
         <Interruttore
           acceso={impostazioni.invitiUsoSingolo}
           cambia={(v) => setImpostazioni({ ...impostazioni, invitiUsoSingolo: v })}
-          titolo="Gli inviti dei membri valgono una volta sola"
-          sotto="Un codice per una persona. Chi amministra puo' comunque farne a piu' usi."
+          titolo={t('Member invites work once only')}
+          sotto={t('One code for one person. Admins can still make multi-use ones.')}
           disabilitato={!impostazioni.invitiAperti}
         />
 
         <Campo
-          etichetta="Quanto durano gli inviti dei membri"
-          aiuto="Chi amministra sceglie la durata ogni volta; per gli altri e' questa."
+          etichetta={t('How long member invites last')}
+          aiuto={t('Admins pick the duration each time; for everyone else it is this one.')}
         >
-          <select
+          <Tendina
             className={classiInput}
-            value={impostazioni.invitiGiorni}
-            onChange={(e) =>
-              setImpostazioni({ ...impostazioni, invitiGiorni: Number(e.target.value) })
+            valore={impostazioni.invitiGiorni}
+            cambia={(v) =>
+              setImpostazioni({ ...impostazioni, invitiGiorni: Number(v) })
             }
           >
             {[1, 3, 7, 14, 30].map((g) => (
               <option key={g} value={g}>
-                {g === 1 ? 'Un giorno' : `${g} giorni`}
+                {g === 1 ? t('One day') : t('{quanti} days', { quanti: g })}
               </option>
             ))}
-          </select>
+          </Tendina>
         </Campo>
 
         <Interruttore
           acceso={impostazioni.eventiAperti}
           cambia={(v) => setImpostazioni({ ...impostazioni, eventiAperti: v })}
-          titolo="Chi ha il permesso puo' creare eventi da solo"
-          sotto="Spento, gli eventi li crea solo chi li gestisce."
+          titolo={t('Anyone with the permission can create events on their own')}
+          sotto={t('Off, only whoever manages events can create them.')}
         />
 
         <Campo
-          etichetta="Notifiche di serie"
-          aiuto="Cosa riceve chi entra e non ha ancora scelto niente. Ognuno puo' cambiarla dal menu
-            accanto al nome del server."
+          etichetta={t('Default notifications')}
+          aiuto={t('What whoever joins gets before choosing anything. Everyone can change it from the menu next to the server name.')}
         >
-          <select
+          <Tendina
             className={classiInput}
-            value={impostazioni.notifichePredefinite}
-            onChange={(e) =>
+            valore={impostazioni.notifichePredefinite}
+            cambia={(v) =>
               setImpostazioni({
                 ...impostazioni,
-                notifichePredefinite: e.target.value as typeof impostazioni.notifichePredefinite
+                notifichePredefinite: v as typeof impostazioni.notifichePredefinite
               })
             }
           >
-            <option value="tutto">Tutti i messaggi</option>
-            <option value="menzioni">Solo quando mi nominano</option>
-            <option value="niente">Niente</option>
-          </select>
+            <option value="tutto">{t('All messages')}</option>
+            <option value="menzioni">{t('Only when I am mentioned')}</option>
+            <option value="niente">{t('Nothing')}</option>
+          </Tendina>
         </Campo>
       </Sezione>
 
       <div className="flex items-center gap-3">
         <Bottone tono="vivo" disabled={!cambiato || salvando} onClick={() => void salva()}>
-          {salvando ? 'Salvo…' : 'Salva'}
+          {salvando ? t('Saving…') : t('Save')}
         </Bottone>
-        {fatto && !cambiato && <span className="text-xs text-ok">Salvato.</span>}
-        {errore && <span className="text-xs text-male">{errore}</span>}
+        {fatto && !cambiato && <span className="text-xs text-ok">{t('Saved.')}</span>}
+        {errore && <span className="text-xs text-male">{t(errore)}</span>}
       </div>
 
       {sonoProprietario && (
         <Sezione
-          titolo="Proprieta'"
-          sotto="Il proprietario e' l'unico che nessun permesso puo' fermare. Ce n'e' sempre e solo uno."
+          titolo={t('Ownership')}
+          sotto={t('The owner is the only one no permission can stop. There is always exactly one.')}
         >
           <Campo
-            etichetta="Passa la proprieta'"
-            aiuto="Chi la riceve diventa Admin e non potra' essere cacciato. Tu resti Admin, ma da quel
-              momento potrai essere fermato dai permessi come tutti gli altri."
+            etichetta={t('Hand over ownership')}
+            aiuto={t('Whoever receives it becomes Admin and cannot be kicked. You stay Admin, but from then on the permissions can stop you like everyone else.')}
           >
             <div className="flex gap-2">
-              <select
+              <Tendina
                 className={classiInput}
-                value={passaggio ?? ''}
-                onChange={(e) => setPassaggio(e.target.value ? Number(e.target.value) : null)}
+                valore={passaggio ?? ''}
+                cambia={(v) => setPassaggio(v ? Number(v) : null)}
               >
-                <option value="">Scegli una persona…</option>
+                <option value="">{t('Pick a person…')}</option>
                 {(membri ?? [])
                   .filter((m) => m.id !== io.id && m.amico)
                   .map((m) => (
@@ -231,7 +238,7 @@ export default function Panoramica({
                       {m.nome}
                     </option>
                   ))}
-              </select>
+              </Tendina>
               <Bottone
                 tono="normale"
                 disabled={!passaggio}
@@ -246,12 +253,12 @@ export default function Panoramica({
                     .catch((e) => setErrore((e as Error).message))
                 }}
               >
-                Passa
+                {t('Hand over')}
               </Bottone>
             </div>
             {(membri ?? []).filter((m) => m.id !== io.id && m.amico).length === 0 && (
               <p className="mt-2 text-xs text-testo-3">
-                Puoi passare la proprieta' soltanto a un membro che sia anche un tuo amico.
+                {t('You can only hand ownership to a member who is also a friend of yours.')}
               </p>
             )}
           </Campo>
@@ -259,27 +266,27 @@ export default function Panoramica({
       )}
 
       {puo(spazio.permessiMiei, 'manageServer') && (
-        <Sezione titolo="Zona pericolosa" sotto="Da qui non si torna indietro.">
+        <Sezione titolo={t('Danger zone')} sotto={t('There is no coming back from here.')}>
           <Avviso tono="attenzione">
-            Eliminare il server cancella canali, messaggi, allegati, ruoli ed eventi. Non c'e' un
-            cestino: cio' che sparisce sparisce.
+            {t('Deleting the server erases channels, messages, attachments, roles and events. There is no bin: what goes, goes.'
+            )}
           </Avviso>
           <Bottone tono="male" onClick={() => setConfermaElimina(true)}>
-            Elimina questo server
+            {t('Delete this server')}
           </Bottone>
         </Sezione>
       )}
 
       {confermaElimina && (
         <Conferma
-          titolo={`Elimini ${spazio.nome}?`}
+          titolo={t('Delete {nome}?', { nome: spazio.nome })}
           testo={
             <>
-              Spariscono tutti i canali, tutti i messaggi e tutti gli allegati. Le persone dentro se
-              lo ritroveranno via dalla barra a sinistra, senza preavviso.
+              {t('Every channel, every message and every attachment goes. The people inside will find it gone from their left bar, with no warning.'
+              )}
             </>
           }
-          azione="Elimina"
+          azione={t('Delete')}
           tono="male"
           conferma={() => {
             setConfermaElimina(false)

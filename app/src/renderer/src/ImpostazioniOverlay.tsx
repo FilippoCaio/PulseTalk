@@ -10,7 +10,8 @@ import {
 } from '@shared/tipi'
 import { coloreDi, inizialiDi } from './lib/avatar'
 import { ponte } from './ponte'
-import { Avviso, Bottone, Campo, Interruttore, Sezione, classiInput } from './ui'
+import { Avviso, Bottone, Campo, Interruttore, Sezione, Tendina, classiInput } from './ui'
+import { usaT } from './lib/usaLingua'
 
 /**
  * Come e' fatto l'overlay, e la sua anteprima.
@@ -35,38 +36,38 @@ export default function ImpostazioniOverlay({
   utente: Utente
   salva: (modifiche: Partial<Impostazioni>) => Promise<Impostazioni>
 }): React.JSX.Element {
+  const { t } = usaT()
   const spento = !impostazioni.overlay
 
   return (
     <>
       <Sezione
-        titolo="Overlay"
-        sotto="Le facce di chi e' in chiamata, sopra a tutto il resto, mentre PulseTalk e' ridotta a icona."
+        titolo={t('Overlay')}
+        sotto={t('The faces of whoever is in the call, above everything else, while PulseTalk is minimised.')}
       >
         <Interruttore
           acceso={impostazioni.overlay}
           cambia={(v) => void salva({ overlay: v })}
-          titolo="Mostra l'overlay durante le chiamate"
-          sotto="Compare quando riduci a icona la finestra e sei in un canale vocale, e sparisce appena torni. Si trascina dove vuoi, e ci resta."
+          titolo={t('Show the overlay during calls')}
+          sotto={t('It appears when you minimise the window while in a voice channel, and goes away as soon as you come back. Drag it wherever you like and it stays there.')}
         />
 
         {!ponte.elettrone && (
           <Avviso tono="neutro">
-            Nel browser l&apos;overlay non c&apos;e&apos;: una pagina non puo&apos; disegnare sopra
-            alle finestre degli altri programmi. Queste impostazioni valgono per
-            l&apos;applicazione installata.
+            {t("In the browser there is no overlay: a page cannot draw over other programs' windows. These settings are for the installed application."
+            )}
           </Avviso>
         )}
       </Sezione>
 
-      <Sezione titolo="Anteprima" sotto="Cosi' si vedra' sopra a quello che stai facendo.">
+      <Sezione titolo={t('Preview')} sotto={t('This is how it will look over whatever you are doing.')}>
         <Anteprima impostazioni={impostazioni} utente={utente} />
       </Sezione>
 
-      <Sezione titolo="Come si vede">
+      <Sezione titolo={t('How it looks')}>
         <Scelta
-          etichetta="Dimensioni dell'avatar"
-          aiuto="Quanto sono grandi le facce. Piccolo sta in un angolo senza farsi notare; grande si legge con la coda dell'occhio da lontano."
+          etichetta={t('Avatar size')}
+          aiuto={t('How big the faces are. Small sits in a corner without drawing attention; large reads out of the corner of your eye from across the room.')}
           valore={impostazioni.overlayAvatar}
           voci={[
             ['piccolo', 'Piccolo'],
@@ -78,33 +79,33 @@ export default function ImpostazioniOverlay({
         />
 
         <Scelta
-          etichetta="Visualizza nomi"
-          aiuto="Il nome accanto alla faccia. Con «solo chi parla» l'overlay resta una colonna di cerchi finche' qualcuno non apre bocca."
+          etichetta={t('Show names')}
+          aiuto={t('The name next to the face. With «only whoever is speaking» the overlay stays a column of circles until somebody opens their mouth.')}
           valore={impostazioni.overlayNomi}
           voci={[
-            ['sempre', 'Sempre'],
-            ['parlando', 'Solo chi parla'],
-            ['mai', 'Mai']
+            ['sempre', t('Always')],
+            ['parlando', t('Only whoever is speaking')],
+            ['mai', t('Never')]
           ]}
           cambia={(v) => void salva({ overlayNomi: v as NomiOverlay })}
           disabilitato={spento}
         />
 
         <Scelta
-          etichetta="Mostra gli utenti"
-          aiuto="Chi compare. Con «solo chi parla» l'overlay e' vuoto quando nessuno parla, e non occupa niente sullo schermo."
+          etichetta={t('Show the people')}
+          aiuto={t('Who shows up. With «only whoever is speaking» the overlay is empty when nobody speaks, and takes up no screen at all.')}
           valore={impostazioni.overlayUtenti}
           voci={[
-            ['sempre', 'Sempre'],
-            ['parlando', 'Solo chi parla']
+            ['sempre', t('Always')],
+            ['parlando', t('Only whoever is speaking')]
           ]}
           cambia={(v) => void salva({ overlayUtenti: v as UtentiOverlay })}
           disabilitato={spento}
         />
 
         <CursoreInteri
-          etichetta="Utenti massimi mostrati"
-          aiuto="Il tetto alla colonna. Oltre quel numero restano le facce di chi ha parlato piu' di recente, che e' cio' che si sta cercando di sapere. Disattivato: ci sono tutti, anche in venti."
+          etichetta={t('Most people shown')}
+          aiuto={t('The cap on the column. Past that number, the faces left are those who spoke most recently, which is what you are trying to find out. Off: everyone is there, even twenty of them.')}
           valore={impostazioni.overlayMassimo}
           massimo={25}
           cambia={(v) => void salva({ overlayMassimo: v })}
@@ -112,21 +113,20 @@ export default function ImpostazioniOverlay({
         />
       </Sezione>
 
-      <Sezione titolo="Posizione">
+      <Sezione titolo={t('Position')}>
         <p className="text-sm text-testo-2">
           {impostazioni.overlayX == null || impostazioni.overlayY == null ? (
             <>
-              L&apos;overlay si mette in alto a destra dello schermo principale. Trascinalo dove
-              vuoi: si ricorda dove l&apos;hai lasciato.
+              {t('The overlay sits in the top right of the main screen. Drag it wherever you like: it remembers where you left it.'
+              )}
             </>
           ) : (
             <>
-              L&apos;hai lasciato a{' '}
-              <span className="numeri text-testo">
-                {impostazioni.overlayX}, {impostazioni.overlayY}
-              </span>
-              . Se hai staccato il monitor su cui stava, si riporta da solo dentro a quello che
-              c&apos;e&apos;.
+              {t('You left it at {x}, {y}.', {
+                x: impostazioni.overlayX,
+                y: impostazioni.overlayY
+              })}{' '}
+              {t('If you unplugged the monitor it was on, it moves itself back onto one that is there.')}
             </>
           )}
         </p>
@@ -136,7 +136,7 @@ export default function ImpostazioniOverlay({
           disabled={impostazioni.overlayX == null && impostazioni.overlayY == null}
           onClick={() => void salva({ overlayX: null, overlayY: null })}
         >
-          Rimettilo in alto a destra
+          {t('Put it back in the top right')}
         </Bottone>
       </Sezione>
     </>
@@ -161,10 +161,10 @@ function Scelta({
 }): React.JSX.Element {
   return (
     <Campo etichetta={etichetta} aiuto={aiuto}>
-      <select
-        value={valore}
-        disabled={disabilitato}
-        onChange={(e) => cambia(e.target.value)}
+      <Tendina
+        valore={valore}
+        disabilitato={disabilitato}
+        cambia={cambia}
         className={`${classiInput} disabled:opacity-40`}
       >
         {voci.map(([id, nome]) => (
@@ -172,7 +172,7 @@ function Scelta({
             {nome}
           </option>
         ))}
-      </select>
+      </Tendina>
     </Campo>
   )
 }
@@ -200,6 +200,7 @@ function CursoreInteri({
   cambia: (valore: number) => void
   disabilitato: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const [locale, setLocale] = useState(valore)
   useEffect(() => setLocale(valore), [valore])
 
@@ -224,7 +225,7 @@ function CursoreInteri({
           className="h-1 min-w-0 flex-1 accent-vivo disabled:opacity-40"
         />
         <span className="numeri w-20 shrink-0 text-right text-xs text-testo-3">
-          {locale === 0 ? 'Disattivato' : locale}
+          {locale === 0 ? t('Disabled') : locale}
         </span>
       </div>
     </Campo>
@@ -245,6 +246,7 @@ function Anteprima({
   impostazioni: Impostazioni
   utente: Utente
 }): React.JSX.Element {
+  const { t } = usaT()
   const lato = MISURE_OVERLAY[impostazioni.overlayAvatar]
   // Le stesse misure dell'overlay vero, dalla stessa funzione: un'anteprima
   // con l'anello di uno spessore diverso direbbe una bugia proprio sulla cosa
@@ -276,7 +278,7 @@ function Anteprima({
     >
       {inScena.length === 0 ? (
         <p className="text-xs text-testo-3">
-          Con queste impostazioni non si vede niente finche&rsquo; qualcuno non parla.
+          {t('With these settings nothing shows until someone speaks.')}
         </p>
       ) : (
         <div
@@ -323,7 +325,7 @@ function Anteprima({
 
                 {nome && (
                   <span
-                    className="max-w-42 truncate rounded-full px-2.5 py-1 text-[13px] text-testo"
+                    className="max-w-42 truncate rounded-full px-2.5 py-1 text-[calc(13px*var(--pt-testo-scala))] text-testo"
                     style={{
                       background: 'rgba(20,24,34,.92)',
                       boxShadow: '0 3px 10px rgba(0,0,0,.55)'

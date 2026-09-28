@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import Apertura from './atrio/Apertura'
+import Cartellini from './Cartellini'
 import Problemi from './Problemi'
 import Rete from './Rete'
 import { Diagnostica } from './lib/diagnostica'
@@ -21,5 +23,13 @@ createRoot(document.getElementById('radice')!).render(
         <Problemi />
       </Diagnostica>
     </Rete>
+    {/* Fuori da tutto, e apposta: e' un foglio appeso sopra alla finestra, non
+        un passaggio da attraversare. Sotto, l'applicazione parte subito. */}
+    <Apertura />
+    {/* Fuori da tutto anche lui, e per la stessa ragione: si ancora alla
+        finestra, deve poter comparire sopra a qualunque pannello, e non fa
+        parte di nessuna schermata in particolare. Uno solo per tutta l'app:
+        ascolta i `title` di chiunque, dovunque siano. */}
+    <Cartellini />
   </StrictMode>
 )

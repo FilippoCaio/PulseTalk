@@ -1,9 +1,10 @@
 // Ricerca immagini ufficiale Unsplash, normalizzata e senza chiave nel renderer.
+import { frase, riempi } from '../frasi.mjs';
 
 export function creaUnsplash(config) {
   const chiave = config.unsplash.accessKey;
   const chiama = async (percorso) => {
-    if (!chiave) throw Object.assign(new Error('ricerca immagini non configurata'), { statusCode: 501 });
+    if (!chiave) throw Object.assign(new Error(frase('image search not configured')), { statusCode: 501 });
     let risposta;
     try {
       risposta = await fetch(`https://api.unsplash.com${percorso}`, {
@@ -11,10 +12,10 @@ export function creaUnsplash(config) {
         signal: AbortSignal.timeout(8000),
       });
     } catch {
-      throw Object.assign(new Error('provider immagini non raggiungibile'), { statusCode: 502 });
+      throw Object.assign(new Error(frase('image provider unreachable')), { statusCode: 502 });
     }
-    if (risposta.status === 429) throw Object.assign(new Error('limite ricerca immagini esaurito'), { statusCode: 429 });
-    if (!risposta.ok) throw Object.assign(new Error(`provider immagini ha risposto ${risposta.status}`), { statusCode: 502 });
+    if (risposta.status === 429) throw Object.assign(new Error(frase('image search limit used up')), { statusCode: 429 });
+    if (!risposta.ok) throw Object.assign(new Error(riempi('the image provider answered {stato}', { stato: risposta.status })), { statusCode: 502 });
     return risposta.json();
   };
   return {
@@ -32,7 +33,7 @@ export function creaUnsplash(config) {
       })).filter((r) => r.anteprima && r.immagine && r.pagina);
     },
     async usa(id) {
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(String(id))) throw Object.assign(new Error('immagine non valida'), { statusCode: 400 });
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(String(id))) throw Object.assign(new Error(frase('invalid image')), { statusCode: 400 });
       await chiama(`/photos/${encodeURIComponent(id)}/download`);
     },
   };

@@ -4,6 +4,7 @@
 // server per tre numeri renderebbe piu' fragile proprio il controllo che deve
 // proteggere gli aggiornamenti. Questo e' SemVer 2.0: il metadata dopo `+` non
 // cambia l'ordine e una prerelease viene prima della versione stabile.
+import { riempi } from './frasi.mjs';
 
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -27,7 +28,7 @@ export function versioneValida(valore) {
 export function confrontaVersioni(a, b) {
   const prima = analizzaVersione(a);
   const seconda = analizzaVersione(b);
-  if (!prima || !seconda) throw new Error(`versione non valida: "${!prima ? a : b}"`);
+  if (!prima || !seconda) throw new Error(riempi('invalid version: "{versione}"', { versione: !prima ? a : b }));
 
   for (const campo of ['maggiore', 'minore', 'patch']) {
     if (prima[campo] !== seconda[campo]) return prima[campo] < seconda[campo] ? -1 : 1;

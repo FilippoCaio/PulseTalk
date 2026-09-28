@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Canale, Messaggio as Dati, Utente } from '@shared/tipi'
 import type { Api } from '../lib/api'
 import type { usaChat } from '../lib/usaChat'
-import { Avviso } from '../ui'
-import { Giu } from '../icone'
+import { Avviso, Titoletto } from '../ui'
+import { Chiudi, Giu, Puntina } from '../icone'
 import Compositore from './Compositore'
 import Messaggio from './Messaggio'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Un canale di testo.
@@ -25,6 +26,7 @@ export default function Chat({
   intestazione,
   nomeVisibile,
   mostraAnteprimeLink = true,
+  puoFissare,
   accantoAllaLinguetta = false
 }: {
   api: Api
@@ -45,6 +47,14 @@ export default function Chat({
   nomeVisibile?: string
   mostraAnteprimeLink?: boolean
   /**
+   * Si possono fissare i messaggi qui dentro.
+   *
+   * Di serie lo dice il canale: il server manda `pinMessages` fra i permessi
+   * di chi guarda, gia' risolto. I messaggi diretti lo passano a mano — li'
+   * non c'e' nessun ruolo, sono due persone, e possono tutt'e due.
+   */
+  puoFissare?: boolean
+  /**
    * Questa chat confina a sinistra con la linguetta che chiude le colonne.
    *
    * La linguetta sta in posizione assoluta sul bordo delle colonne ed e' larga
@@ -61,6 +71,7 @@ export default function Chat({
    */
   accantoAllaLinguetta?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   // Le tre fasce si allineano fra loro, oltre a scansare la linguetta: prima
   // cominciavano a 20, 16 e 12 pixel, e il bordo sinistro della colonna era
   // leggermente frastagliato.
@@ -108,6 +119,34 @@ export default function Chat({
 
   const perId = new Map(chat.messaggi.map((m) => [m.id, m]))
 
+  const fissabile = puoFissare ?? (canale.permessiMiei?.includes('pinMessages') ?? false)
+  const [elencoFissati, setElencoFissati] = useState(false)
+
+  /**
+   * Il primo messaggio che non era ancora stato letto entrando.
+   *
+   * **Congelato all'apertura**, e non e' un dettaglio: aprire il canale lo
+   * segna come letto, quindi `canale.ultimoLetto` sale di li' a un istante. Se
+   * la riga seguisse quel valore comparirebbe e sparirebbe nello stesso
+   * respiro — cioe' proprio quando la si sta cercando con gli occhi. Il
+   * riferimento e' quello di quando si e' entrati, e resta fermo finche' non
+   * si cambia canale.
+   *
+   * Zero vuol dire due cose diverse che qui danno lo stesso risultato: canale
+   * mai aperto, oppure letto fino in fondo. Nel primo caso non si segna niente
+   * perche' sarebbe una riga sopra al primo messaggio in assoluto, che non
+   * divide niente da niente; nel secondo perche' non c'e' niente di nuovo.
+   */
+  const confine = useRef({ canale: canale.id, fino: canale.ultimoLetto ?? 0 })
+  if (confine.current.canale !== canale.id) {
+    confine.current = { canale: canale.id, fino: canale.ultimoLetto ?? 0 }
+  }
+
+  const primoNuovo =
+    confine.current.fino > 0
+      ? (chat.messaggi.find((m) => m.id > confine.current.fino && m.autore !== io.id)?.id ?? null)
+      : null
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Nessuna intestazione di serie.
@@ -123,6 +162,54 @@ export default function Chat({
           da nessun'altra parte. */}
       {intestazione}
 
+      {/* La striscia dei fissati, che c'e' solo quando c'e' qualcosa.
+          Questa chat non ha un'intestazione di serie - vedi il commento qui
+          sopra - e questa non ne diventa una: una riga sola, e sparisce del
+          tutto quando il canale non ha niente da tenere a portata di mano. */}
+      {chat.fissati.length > 0 && (
+        <div className={`shrink-0 border-b border-bordo bg-fondo-2/60 ${margine}`}>
+          <button
+            onClick={() => setElencoFissati((v) => !v)}
+            className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-xs text-testo-3 transition-colors hover:text-testo"
+          >
+            <Puntina piena className="h-3.5 w-3.5 shrink-0 text-attenzione/80" />
+            <span className="min-w-0 flex-1 truncate">
+              {chat.fissati.length === 1
+                ? t('one pinned message')
+                : t('{quanti} pinned messages', { quanti: chat.fissati.length })}
+            </span>
+            <Giu className={`h-3.5 w-3.5 shrink-0 ${elencoFissati ? 'rotate-180' : ''}`} />
+          </button>
+
+          {elencoFissati && (
+            <ul className="max-h-56 overflow-y-auto px-2 pb-2">
+              {chat.fissati.map((fissato) => (
+                <li key={fissato.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-fondo-3/50">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs text-testo-2">
+                      {profili.get(fissato.autore)?.nome ?? fissato.autoreNome ?? '?'}
+                    </span>
+                    <span className="block truncate text-xs text-testo-3">
+                      {fissato.testo || t('attachment')}
+                    </span>
+                  </span>
+                  {fissabile && (
+                    <button
+                      onClick={() => void chat.fissa(fissato.id, false)}
+                      title={t('Unpin')}
+                      aria-label={t('Unpin')}
+                      className="shrink-0 rounded p-1 text-testo-3 hover:text-male"
+                    >
+                      <Chiudi className="h-3 w-3" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div
         ref={scorrevole}
         onScroll={alloScorrimento}
@@ -135,29 +222,29 @@ export default function Chat({
         className={`sfuma-bordi min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3 ${margine}`}
       >
         {chat.caricando && chat.messaggi.length === 0 && (
-          <p className="respiro py-8 text-center text-sm text-testo-3">carico…</p>
+          <p className="respiro py-8 text-center text-sm text-testo-3">{t('loading…')}</p>
         )}
 
         {chat.altri && chat.messaggi.length > 0 && (
           <p className="py-2 text-center text-xs text-testo-3">
-            {chat.caricando ? 'carico quelli prima…' : 'risali per leggere quelli prima'}
+            {chat.caricando ? t('loading the earlier ones…') : t('scroll up to read the earlier ones')}
           </p>
         )}
 
         {!chat.altri && chat.messaggi.length > 0 && (
           <p className="py-4 text-center text-xs text-testo-3">
-            L'inizio di <span className="text-testo-2">{nomeVisibile ?? `#${canale.nome}`}</span>.
+            {t('The beginning of')} <span className="text-testo-2">{nomeVisibile ?? `#${canale.nome}`}</span>.
           </p>
         )}
 
         {!chat.caricando && chat.messaggi.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
-            <p className="text-testo-2">Ancora niente qui dentro.</p>
-            <p className="text-sm text-testo-3">Scrivi qualcosa: resta, e lo leggeranno anche dopo.</p>
+            <p className="text-testo-2">{t('Nothing in here yet.')}</p>
+            <p className="text-sm text-testo-3">{t('Write something: it stays, and they will read it later too.')}</p>
           </div>
         )}
 
-        {chat.errore && <Avviso>{chat.errore}</Avviso>}
+        {chat.errore && <Avviso>{t(chat.errore)}</Avviso>}
 
         {chat.messaggi.map((messaggio, indice) => {
           const prima = chat.messaggi[indice - 1]
@@ -173,8 +260,9 @@ export default function Chat({
             !messaggio.rispondeA
 
           return (
+            <Fragment key={messaggio.id}>
+              {messaggio.id === primoNuovo && <RigaNuovi testo={t('unread from here')} />}
             <Messaggio
-              key={messaggio.id}
               api={api}
               dati={messaggio}
               citato={messaggio.rispondeA ? (perId.get(messaggio.rispondeA) ?? null) : null}
@@ -186,8 +274,10 @@ export default function Chat({
               modifica={chat.modifica}
               elimina={chat.elimina}
               reagisci={chat.reagisci}
+              fissa={fissabile ? chat.fissa : undefined}
               mostraAnteprimeLink={mostraAnteprimeLink}
             />
+            </Fragment>
           )
         })}
       </div>
@@ -199,17 +289,38 @@ export default function Chat({
             const elemento = scorrevole.current
             if (elemento) elemento.scrollTop = elemento.scrollHeight
           }}
-          title="Scendi in fondo"
-          aria-label="Scendi in fondo"
+          title={t('Jump to the bottom')}
+          aria-label={t('Jump to the bottom')}
           className="mx-auto mb-1 flex h-8 w-8 items-center justify-center rounded-full bg-fondo-3 text-testo-2 hover:text-testo"
         >
           <Giu className="h-4 w-4" />
         </button>
       )}
 
+      {/* Chi sta scrivendo, appena sopra alla casella.
+          Qui e non in fondo all'elenco dei messaggi: in fondo si muoverebbe
+          insieme allo scorrimento e sparirebbe risalendo, proprio mentre
+          qualcuno sta per aggiungere qualcosa che si vuole aspettare. */}
+      {chat.scrivono.length > 0 && (
+        <p
+          aria-live="polite"
+          className={`respiro shrink-0 truncate px-4 pb-0.5 text-[calc(11px*var(--pt-testo-scala))] text-testo-3 ${margine}`}
+        >
+          {chat.scrivono.length === 1
+            ? t('{chi} is typing…', { chi: chat.scrivono[0].nome })
+            : chat.scrivono.length === 2
+              ? t('{chi} and {altro} are typing…', {
+                  chi: chat.scrivono[0].nome,
+                  altro: chat.scrivono[1].nome
+                })
+              : t('{quanti} people are typing…', { quanti: chat.scrivono.length })}
+        </p>
+      )}
+
       <Compositore
         api={api}
         canale={canale}
+        segnalaCheScrivo={chat.segnalaCheScrivo}
         margine={margine}
         rispondiA={rispondiA}
         profili={profili}
@@ -220,6 +331,31 @@ export default function Chat({
           setInFondo(true)
         }}
       />
+    </div>
+  )
+}
+
+/**
+ * La riga che segna dove ci si era fermati a leggere.
+ *
+ * Una linea con una parola sopra, e il colore e' quello dell'attenzione e non
+ * quello vivo: dice «guarda qui», non «e' successo qualcosa di importante». Il
+ * vivo in questa applicazione vuol dire azione da fare, e qui non c'e' niente
+ * da fare - c'e' solo da riprendere a leggere.
+ *
+ * Non scompare da sola dopo qualche secondo. Sparire mentre si scorre per
+ * raggiungerla sarebbe il modo piu' sicuro di far perdere il segno proprio a
+ * chi lo stava usando: se ne va quando si cambia canale, che e' quando ha
+ * finito di servire.
+ */
+function RigaNuovi({ testo }: { testo: string }): React.JSX.Element {
+  return (
+    <div aria-hidden="true" className="my-2 flex items-center gap-2 select-none">
+      <span className="h-px flex-1 bg-attenzione/40" />
+      <Titoletto come="span" misura={10} tono="attenzione">
+        {testo}
+      </Titoletto>
+      <span className="h-px w-6 bg-attenzione/40" />
     </div>
   )
 }

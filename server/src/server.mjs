@@ -35,6 +35,7 @@ import { creaAnteprimeLink } from './provider/anteprime-link.mjs';
 import { creaGif } from './provider/gif.mjs';
 import { creaPosta } from './posta.mjs';
 import { creaAvvisi } from './avvisi.mjs';
+import { creaBiblioteca } from './provider/biblioteca.mjs';
 import { creaSpotify } from './provider/spotify.mjs';
 import { creaProviderAi } from './provider/ai.mjs';
 import { creaGeneratoreImmagini, elencoGeneratori } from './provider/generazione-immagini.mjs';
@@ -43,6 +44,8 @@ import { rotteAllegati, spazzaAllegati, spazzaParziali } from './routes/allegati
 import { rotteAdmin, rotteChiaveAi } from './routes/admin.mjs';
 import { rotteOre } from './routes/ore.mjs';
 import { rotteRegistrazioni } from './routes/registrazioni.mjs';
+import { rotteBrowserSource } from './routes/browser-source.mjs';
+import { rotteSussurro } from './routes/sussurro.mjs';
 import { rotteAi } from './routes/ai.mjs';
 import { rotteAutoWriter } from './routes/autowriter.mjs';
 import { rotteBot } from './routes/bot.mjs';
@@ -62,8 +65,10 @@ import { rotteMusica } from './routes/musica.mjs';
 import { rotteRuoli } from './routes/ruoli.mjs';
 import { rotteServizi } from './routes/servizi.mjs';
 import { rotteSpazi } from './routes/spazi.mjs';
+import { rotteSuoni } from './routes/suoni.mjs';
 import { rotteWebhook } from './routes/webhook.mjs';
 import { creaVerificatore, Presenze } from './sfu.mjs';
+import { frase, origineDi } from './frasi.mjs';
 
 function gestoreErrori(errore, richiesta, risposta) {
   if (errore.statusCode && errore.statusCode < 500) {
@@ -72,7 +77,7 @@ function gestoreErrori(errore, richiesta, risposta) {
   // Il dettaglio finisce nel log, non nella risposta: un messaggio di errore
   // interno racconta a chi guarda com'e' fatto il server.
   richiesta.log.error({ err: errore }, 'richiesta fallita');
-  return risposta.code(500).send({ errore: 'errore interno' });
+  return risposta.code(500).send({ errore: frase('internal error') });
 }
 
 /**
@@ -137,6 +142,20 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
   });
   app.setErrorHandler(gestoreErrori);
 
+  // Le frasi con dei valori dentro viaggiano con la loro chiave, cosi' il
+  // client le ritrova nel dizionario: vedi `frasi.mjs`. Vale per `errore`, da
+  // qualunque strada arrivi — restituito, lanciato, scritto a mano — e per il
+  // `motivo` della compatibilita' del client.
+  app.addHook('preSerialization', async (_richiesta, _risposta, carico) => {
+    if (!carico || typeof carico !== 'object' || Array.isArray(carico)) return carico;
+    let arricchito = carico;
+    const errore = carico.chiave ? null : origineDi(carico.errore);
+    if (errore) arricchito = { ...arricchito, chiave: errore.chiave, valori: errore.valori };
+    const motivo = carico.motivoChiave ? null : origineDi(carico.motivo);
+    if (motivo) arricchito = { ...arricchito, motivoChiave: motivo.chiave, motivoValori: motivo.valori };
+    return arricchito;
+  });
+
   // Origine libera, e non e' una svista. L'unica credenziale e' un Bearer che
   // il browser non allega da solo: nessun sito puo' fare una richiesta
   // autenticata per conto di chi la visita, che e' esattamente il rischio da
@@ -180,6 +199,10 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
   // non e' configurato" invece di far sparire la funzione senza spiegazioni.
   const registroMusica = creaRegistroMusica();
   registroMusica.registra(creaSpotify({ config, db, log: app.log }));
+  // La biblioteca del NAS. Registrata sempre, come Spotify: senza cartella
+  // configurata si presenta spenta, e chi apre il pannello legge cosa manca
+  // invece di trovarsi una voce in meno senza spiegazioni.
+  registroMusica.registra(creaBiblioteca({ config, db, log: app.log }));
   const anteprime = creaAnteprimeLink();
 
   /**
@@ -237,10 +260,25 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
     // `montaServizi` non contiene `aiPer` ne' `ricarica`: Object.assign
     // sovrascrive solo cio' che rifa', e le due funzioni restano quelle.
     Object.assign(servizi, montaServizi(nuova));
+
+    // I tetti si riscrivono *dentro* all'oggetto, non al posto suo.
+    //
+    // Le rotte hanno in mano questo `config` da quando sono state montate, e
+    // GET /api/config risponde leggendolo: sostituirlo qui non lo cambierebbe
+    // per loro, e il pannello direbbe di aver salvato un tetto che nessuna
+    // applicazione riceve fino al prossimo riavvio del container. Le altre
+    // impostazioni non hanno questo problema perche' guardano dentro alla
+    // scatola dei servizi — `servizi.config` — che qui sopra e' appena stata
+    // rifatta; i limiti no, e la differenza si vede solo provando.
+    Object.assign(config.limiti, nuova.limiti);
     // Spotify non nasce dalla sola config — vuole il database e il log — e
     // vive dentro al registro invece che qui. Registrarlo di nuovo sostituisce
     // quello vecchio: il registro e' una mappa per nome.
     registroMusica.registra(creaSpotify({ config: nuova, db, log: app.log }));
+    // Rifare la biblioteca serve quando cambia la cartella dal pannello: il
+    // provider vecchio continuerebbe a leggere quella di prima, e i biglietti
+    // gia' emessi punterebbero a file che nessuno sta piu' offrendo.
+    registroMusica.registra(creaBiblioteca({ config: nuova, db, log: app.log }));
     return servizi;
   };
 
@@ -253,6 +291,7 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
   rotteInviti(app, { db });
   rotteAmici(app, { db, eventi });
   rotteSpazi(app, { db, config, presenze, eventi });
+  rotteSuoni(app, { db, config });
   rotteRuoli(app, { db, eventi, presenze });
   rotteInvitiSpazio(app, { db, eventi });
   rotteEventiSpazio(app, { db, eventi });
@@ -260,7 +299,7 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
   rotteDiretti(app, { db, config, presenze, eventi, chiamate, stati });
   rotteMedia(app, { db, eventi });
   rotteMusica(app, { db, registro: registroMusica, config });
-  rotteServizi(app, { servizi, anteprime });
+  rotteServizi(app, { servizi, anteprime, config });
   rotteAi(app, { db, eventi, servizi });
   rotteAutoWriter(app, { db, eventi, servizi, presenze });
   rotteAdmin(app, { db, servizi, ambiente });
@@ -268,6 +307,8 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
   rotteBot(app, { db, eventi });
   rotteMessaggi(app, { db, eventi });
   rotteRegistrazioni(app, { db, config, servizi });
+  rotteBrowserSource(app, { db, config });
+  rotteSussurro(app, { db, config, presenze });
   await rotteAllegati(app, { db, config });
   await rotteWebhook(app, { verificatore: creaVerificatore(config), presenze, eventi, db, chiamate, avvisi });
 
@@ -311,6 +352,19 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
     app.log.info({ cartella: config.aggiornamentiDir }, 'aggiornamenti serviti su /aggiornamenti');
   }
 
+  // Le lingue aggiunte a mano, se qualcuno ne ha messe. Prima del ripiego
+  // della pagina singola, per la stessa ragione degli aggiornamenti.
+  if (existsSync(config.lingueDir)) {
+    await app.register(statico, {
+      root: config.lingueDir,
+      prefix: '/lingue/',
+      decorateReply: false,
+      index: false,
+      list: false,
+    });
+    app.log.info({ cartella: config.lingueDir }, 'lingue servite su /lingue');
+  }
+
   if (existsSync(join(config.publicDir, 'index.html'))) {
     await app.register(statico, { root: config.publicDir, prefix: '/', index: ['index.html'] });
 
@@ -319,7 +373,7 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
     // ricaricare /spazio/casa porterebbe a una pagina bianca.
     app.setNotFoundHandler((richiesta, risposta) => {
       if (richiesta.url.startsWith('/api') || richiesta.url.startsWith('/webhook')) {
-        return risposta.code(404).send({ errore: 'rotta inesistente' });
+        return risposta.code(404).send({ errore: frase('route not found') });
       }
       // E gli aggiornamenti, che non sono pagine.
       //
@@ -335,7 +389,16 @@ export async function creaTalk(configIniziale, { ambiente = process.env } = {}) 
       // emerge, perche' li' la cartella `public/` e' vuota e questo ripiego non
       // viene nemmeno registrato.
       if (richiesta.url.startsWith('/aggiornamenti')) {
-        return risposta.code(404).send({ errore: 'questo server non pubblica aggiornamenti' });
+        return risposta.code(404).send({ errore: frase('this server does not publish updates') });
+      }
+      // Stessa storia per le lingue, e per lo stesso motivo: il client prova
+      // prima `<codice>.json` e poi `<codice>.csv`, e un 200 con dentro l'HTML
+      // dell'applicazione lo manderebbe a leggere una pagina come se fosse un
+      // pacchetto. Funzionerebbe lo stesso — il JSON non si compila e si passa
+      // al CSV — ma per la ragione sbagliata, e il giorno in cui qualcuno
+      // guarda i log si chiede perche' ogni avvio scarica l'app due volte.
+      if (richiesta.url.startsWith('/lingue')) {
+        return risposta.code(404).send({ errore: frase('no language with that name') });
       }
       return risposta.sendFile('index.html');
     });
@@ -359,6 +422,18 @@ export async function avvia(config = leggiConfig()) {
     { sfu: config.sfuUrl, ricerca: talk.db.ricercaDisponibile },
     'PulseTalk in ascolto',
   );
+
+  // La biblioteca si rilegge a ogni avvio, e senza aspettarla.
+  //
+  // Qui e non dentro a creaTalk: le prove costruiscono il server decine di
+  // volte, e nessuna di loro deve mettersi a percorrere una cartella di
+  // musica. Senza await perche' su ottomila file sono minuti, e il server deve
+  // rispondere subito - chi cerca durante la scansione trova quello che e'
+  // gia' entrato, il resto arriva.
+  const biblioteca = talk.registroMusica.ottieni('biblioteca');
+  if (biblioteca?.configurato) {
+    void biblioteca.scansiona();
+  }
 
   // I file caricati e mai mandati, e i caricamenti a pezzi lasciati a meta':
   // un giro all'avvio e poi ogni sei ore.
@@ -391,6 +466,7 @@ export async function avvia(config = leggiConfig()) {
     talk.app.log.info('chiusura');
     clearInterval(spazzino);
     clearInterval(decadenza);
+    talk.stati.spegni();
     talk.chiamate.spegni();
     await talk.app.close();
     talk.db.close();

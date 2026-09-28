@@ -4,9 +4,21 @@ import MenuRiquadro from '../sala/MenuRiquadro'
 import { nomeRestrizione } from '../lib/usaRestrizioni'
 import type { PersonaInVoce } from './personaInVoce'
 import { puo } from '@shared/permessi'
-import { coloreDi, inizialiDi } from '../lib/avatar'
+import { inizialiDi } from '../lib/avatar'
 import { scriviTempoInsieme } from '../lib/usaTempoInsieme'
-import { Avviso, Bottone, Campo, classiInput } from '../ui'
+import {
+  Avviso,
+  Bottone,
+  Campo,
+  Didascalia,
+  Iniziali,
+  Numero,
+  Pastiglia,
+  Tendina,
+  Titoletto,
+  classiInput
+} from '../ui'
+import { usaT } from '../lib/usaLingua'
 import {
   Altoparlante,
   Cancelletto,
@@ -137,6 +149,7 @@ export default function ColonnaCanali({
 }): React.JSX.Element {
   const [creando, setCreando] = useState<'testo' | 'voce' | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
+  const { t } = usaT()
 
   // I pulsanti seguono i permessi risolti dal server, non il ruolo grosso:
   // chi puo' creare canali di testo ma non vocali vede un pulsante solo.
@@ -167,7 +180,7 @@ export default function ColonnaCanali({
         <button
           onClick={alternaMenu}
           disabled={!alternaMenu}
-          title={alternaMenu ? `Impostazioni di ${spazio.nome}` : spazio.nome}
+          title={alternaMenu ? t('Settings of {nome}', { nome: spazio.nome }) : spazio.nome}
           aria-haspopup={alternaMenu ? 'menu' : undefined}
           aria-expanded={alternaMenu ? menuAperto : undefined}
           data-menu-spazio-trigger
@@ -184,8 +197,8 @@ export default function ColonnaCanali({
         </button>
         <button
           onClick={apriRicerca}
-          title="Cerca nei messaggi"
-          aria-label="Cerca nei messaggi"
+          title={t('Search the messages')}
+          aria-label={t('Search the messages')}
           className="shrink-0 text-testo-3 hover:text-testo"
         >
           <Lente className="h-4 w-4" />
@@ -195,15 +208,15 @@ export default function ColonnaCanali({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {errore && <Avviso>{errore}</Avviso>}
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         {gruppi.map((gruppo) =>
           gruppo.canali.length === 0 && gruppo.id !== null ? null : (
             <section key={gruppo.id ?? 'sciolti'} className="mb-3">
               {gruppo.nome && (
-                <p className="px-2 py-1 text-[11px] font-semibold tracking-wider text-testo-3 uppercase">
+                <Titoletto come="p" className="px-2 py-1">
                   {gruppo.nome}
-                </p>
+                </Titoletto>
               )}
 
               {gruppo.canali.map((canale) => (
@@ -241,9 +254,9 @@ export default function ColonnaCanali({
             {puoCreareTesto && (
             <button
               onClick={() => setCreando('testo')}
-              title="Nuovo canale di testo"
-              aria-label="Nuovo canale di testo"
-              className="flex flex-1 items-center justify-center gap-0.5 rounded-lg border border-dashed border-bordo py-1.5 text-testo-3 hover:border-vivo hover:text-vivo"
+              title={t('New text channel')}
+              aria-label={t('New text channel')}
+              className="flex flex-1 items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-bordo py-1.5 text-testo-3 hover:border-vivo hover:text-vivo"
             >
               <Piu className="h-3.5 w-3.5" />
               <Cancelletto className="h-4 w-4" />
@@ -252,9 +265,9 @@ export default function ColonnaCanali({
             {puoCreareVoce && (
             <button
               onClick={() => setCreando('voce')}
-              title="Nuovo canale vocale"
-              aria-label="Nuovo canale vocale"
-              className="flex flex-1 items-center justify-center gap-0.5 rounded-lg border border-dashed border-bordo py-1.5 text-testo-3 hover:border-vivo hover:text-vivo"
+              title={t('New voice channel')}
+              aria-label={t('New voice channel')}
+              className="flex flex-1 items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-bordo py-1.5 text-testo-3 hover:border-vivo hover:text-vivo"
             >
               <Piu className="h-3.5 w-3.5" />
               <Altoparlante className="h-4 w-4" />
@@ -320,8 +333,15 @@ function RigaCanale({
 }): React.JSX.Element {
   const [conferma, setConferma] = useState(false)
   const [modificaAperta, setModificaAperta] = useState(false)
+  const { t } = usaT()
   /** Su chi e' aperto il pannellino, e dove. Uno solo alla volta. */
-  const [aperta, setAperta] = useState<{ identita: string; x: number; y: number } | null>(null)
+  const [aperta, setAperta] = useState<{
+    identita: string
+    x: number
+    y: number
+    /** Il centro verticale della riga: e' li' che punta la freccetta. */
+    centro: number
+  } | null>(null)
 
   return (
     <div>
@@ -357,27 +377,30 @@ function RigaCanale({
             <ScadenzaCanale restanoMs={canale.restanoMs} />
           )}
           {canale.privato && (
-            <span title="Privato: lo vedono solo gli invitati" className="shrink-0 text-attenzione">
+            <span title={t('Private: only invited people see it')} className="shrink-0 text-attenzione">
               <Lucchetto className="h-3 w-3" />
             </span>
           )}
           {canale.soloAscolto && (
-            <span className="shrink-0 text-attenzione" title="Palco: parlano gli admin, gli altri ascoltano">
+            <span
+              className="shrink-0 text-attenzione"
+              title={t('Stage: admins speak, everyone else listens')}
+            >
               <Cuffie className="h-3.5 w-3.5" />
             </span>
           )}
           {canale.nonLetti > 0 && (
-            <span className="numeri shrink-0 rounded-full bg-vivo px-1.5 py-0.5 text-[10px] font-semibold text-fondo">
+            <Pastiglia className="shrink-0 px-1.5 py-0.5">
               {canale.nonLetti > 99 ? '99+' : canale.nonLetti}
-            </span>
+            </Pastiglia>
           )}
         </button>
 
         {inVoce && (
           <button
             onClick={esci}
-            title="Esci dal canale vocale"
-            aria-label="Esci dal canale vocale"
+            title={t('Leave the voice channel')}
+            aria-label={t('Leave the voice channel')}
             className="shrink-0 text-male opacity-0 group-hover:opacity-100"
           >
             <Esci className="h-4 w-4" />
@@ -387,8 +410,8 @@ function RigaCanale({
         {canale.privato && (
           <button
             onClick={gestisciIscritti}
-            title={`Chi puo' vedere ${canale.nome}`}
-            aria-label={`Chi puo' vedere ${canale.nome}`}
+            title={t('Who can see {nome}', { nome: canale.nome })}
+            aria-label={t('Who can see {nome}', { nome: canale.nome })}
             className="shrink-0 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-testo"
           >
             <Utenti className="h-4 w-4" />
@@ -398,8 +421,8 @@ function RigaCanale({
         {amministra && !inVoce && !conferma && (
           <button
             onClick={() => setModificaAperta(true)}
-            title={`Modifica ${canale.nome}`}
-            aria-label={`Modifica ${canale.nome}`}
+            title={t('Edit {nome}', { nome: canale.nome })}
+            aria-label={t('Edit {nome}', { nome: canale.nome })}
             className="shrink-0 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-testo"
           >
             <Matita className="h-4 w-4" />
@@ -413,16 +436,16 @@ function RigaCanale({
               <button
                 className="text-male"
                 onClick={() => void elimina()}
-                title={`Elimina ${canale.nome}: non si torna indietro`}
-                aria-label={`Elimina ${canale.nome}`}
+                title={t('Delete {nome}: there is no going back', { nome: canale.nome })}
+                aria-label={t('Delete {nome}', { nome: canale.nome })}
               >
                 <Spunta className="h-4 w-4" />
               </button>
               <button
                 className="text-testo-3 hover:text-testo"
                 onClick={() => setConferma(false)}
-                title="Lascia stare"
-                aria-label="Lascia stare"
+                title={t('Leave it')}
+                aria-label={t('Leave it')}
               >
                 <Chiudi className="h-4 w-4" />
               </button>
@@ -430,8 +453,8 @@ function RigaCanale({
           ) : (
             <button
               onClick={() => setConferma(true)}
-              title={`Elimina il canale ${canale.nome}`}
-              aria-label={`Elimina il canale ${canale.nome}`}
+              title={t('Delete the channel {nome}', { nome: canale.nome })}
+              aria-label={t('Delete the channel {nome}', { nome: canale.nome })}
               className="shrink-0 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-male"
             >
               <Cestino className="h-4 w-4" />
@@ -466,6 +489,38 @@ function RigaCanale({
             const chi = Number(riga.identita.slice(1))
             const sue = persona?.restrizioni(canale.id, chi)
 
+            // Apre e chiude il pannellino di questa persona.
+            //
+            // Una funzione sola per i due modi di chiederlo — il tasto destro e
+            // la tastiera — perche' e' la stessa cosa chiesta due volte: il
+            // riquadro nella sala si apre col destro, e una riga che si apriva
+            // col sinistro faceva credere che i due elenchi rispondessero a due
+            // gesti diversi. Il sinistro qui non fa piu' niente.
+            const alterna = (riferimento: HTMLElement): void => {
+              // Premuto una seconda volta si richiude. Prima si riapriva e
+              // basta: il pannello copre la colonna, e l'unico modo di
+              // toglierlo era andare a cliccare da qualche altra parte —
+              // cioe' su qualcosa che nel frattempo fa altro.
+              if (aperta?.identita === riga.identita) return setAperta(null)
+              // Le restrizioni di questa stanza si chiedono adesso, non
+              // all'avvio: sono tante quante i canali vocali, e quasi nessuno
+              // le guarda. Chiamarla a ogni apertura non costa una richiesta
+              // a ogni apertura — la seconda volta e' gia' saputa.
+              persona?.assicura(canale.id)
+              const misura = riferimento.getBoundingClientRect()
+              // Ancorato alla riga e non al puntatore: aperto da tastiera un
+              // puntatore non c'e', e il pannello comparirebbe nell'angolo in
+              // alto a sinistra dello schermo. Vale anche col destro — la riga
+              // e' alta sei pixel piu' del suo contenuto, e il pannello cade
+              // sempre nello stesso posto invece che dove capita il puntatore.
+              setAperta({
+                identita: riga.identita,
+                x: misura.right + 6,
+                y: misura.top,
+                centro: misura.top + misura.height / 2
+              })
+            }
+
             return (
             <button
               key={riga.identita}
@@ -473,17 +528,23 @@ function RigaCanale({
               aria-haspopup="menu"
               aria-expanded={aperta?.identita === riga.identita}
               disabled={!persona}
+              // Il menu non si chiude per il clic su questa riga: ci pensano i
+              // due gestori qui sotto. Vedi `data-apre-menu` in MenuRiquadro.
+              data-apre-menu
+              onContextMenu={(e) => {
+                // Senza questo esce anche il menu di Chromium.
+                e.preventDefault()
+                if (!persona) return
+                alterna(e.currentTarget)
+              }}
               onClick={(e) => {
-                // Le restrizioni di questa stanza si chiedono adesso, non
-                // all'avvio: sono tante quante i canali vocali, e quasi nessuno
-                // le guarda. Chiamarla a ogni apertura non costa una richiesta
-                // a ogni apertura — la seconda volta e' gia' saputa.
-                persona?.assicura(canale.id)
-                const misura = e.currentTarget.getBoundingClientRect()
-                // Ancorato alla riga e non al puntatore: aperto da tastiera un
-                // puntatore non c'e', e il pannello comparirebbe nell'angolo in
-                // alto a sinistra dello schermo.
-                setAperta({ identita: riga.identita, x: misura.right + 6, y: misura.top })
+                // Solo da tastiera. Un Invio su un bottone arriva qui come un
+                // clic con `detail` a zero, e un clic col mouse non ce l'ha mai
+                // a zero: e' l'unico punto in cui i due si distinguono, e serve
+                // a non perdere il menu per chi non usa il mouse ora che il
+                // tasto sinistro non lo apre piu'.
+                if (e.detail !== 0) return
+                alterna(e.currentTarget)
               }}
               className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-xs text-testo-2 transition-colors enabled:hover:bg-fondo-3/60 enabled:hover:text-testo disabled:cursor-default">
               {/* L'anello sta DENTRO l'icona, non fuori.
@@ -505,12 +566,9 @@ function RigaCanale({
                   className="h-6 w-6 rounded-full object-cover"
                 />
               ) : (
-                <span
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-black/75"
-                  style={{ background: coloreDi(riga.identita) }}
-                >
+                <Iniziali identita={riga.identita} misura="piccola">
                   {inizialiDi(riga.nome)}
-                </span>
+                </Iniziali>
               )}
                 <span
                   className={`pointer-events-none absolute inset-0 rounded-full border-2 transition-colors duration-100 ${
@@ -525,7 +583,7 @@ function RigaCanale({
               {sue && sue.length > 0 && (
                 <span
                   className="shrink-0 text-attenzione"
-                  title={`Gli e' stato tolto: ${sue.map((r) => nomeRestrizione(r.genere)).join(', ')}`}
+                  title={t('Taken away from them: {cosa}', { cosa: sue.map((r) => nomeRestrizione(r.genere)).join(', ') })}
                 >
                   <Lucchetto className="h-3 w-3" />
                 </span>
@@ -533,7 +591,7 @@ function RigaCanale({
               {(microfoniSpenti ? microfoniSpenti.has(riga.identita) : !riga.microfono) && (
                 <span
                   className={`shrink-0 ${sordo ? 'text-male/70' : 'text-testo-3'}`}
-                  title={sordo ? 'Non parla e non sente' : 'Microfono spento'}
+                  title={sordo ? t('Neither speaks nor hears') : t('Microphone off')}
                 >
                   <MicrofonoSpento className="h-3.5 w-3.5" />
                 </span>
@@ -544,12 +602,12 @@ function RigaCanale({
                   sono proprio le due insieme a dire l'unica cosa che serve
                   sapere: che non e' il caso di parlargli. */}
               {sordo && (
-                <span className="shrink-0 text-male/70" title="Non parla e non sente">
+                <span className="shrink-0 text-male/70" title={t('Neither speaks nor hears')}>
                   <CuffieSpente className="h-3.5 w-3.5" />
                 </span>
               )}
               {riga.schermi > 0 && (
-                <span className="shrink-0 text-ok" title="Sta condividendo">
+                <span className="shrink-0 text-ok" title={t('Sharing right now')}>
                   <SchermoCondividi className="h-3.5 w-3.5" />
                 </span>
               )}
@@ -578,32 +636,32 @@ function RigaCanale({
             x={aperta.x}
             y={aperta.y}
             titolo={dentro.nome}
-            cosa="la voce"
+            cosa={t('the voice')}
+            // Il pannello nasce a destra della riga, quindi la riga gli sta a
+            // sinistra: la punta guarda di la'.
+            ancora={{ verso: 'sinistra', punto: aperta.centro }}
             intestazione={
               <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-2">
                 {foto ? (
                   <img src={foto} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
                 ) : (
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-black/75"
-                    style={{ background: coloreDi(dentro.identita) }}
-                  >
+                  <Iniziali identita={dentro.identita} misura="grande">
                     {inizialiDi(dentro.nome)}
-                  </span>
+                  </Iniziali>
                 )}
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-semibold text-testo">
                     {dentro.nome}
                   </span>
-                  <span className="block truncate text-[11px] text-testo-3">
+                  <Didascalia className="block truncate">
                     {sordine?.has(dentro.identita)
-                      ? 'non parla e non sente'
+                      ? t('neither speaks nor hears')
                       : (microfoniSpenti ? microfoniSpenti.has(dentro.identita) : !dentro.microfono)
-                        ? 'microfono spento'
+                        ? t('microphone off')
                         : parlanti?.has(dentro.identita)
-                          ? 'sta parlando'
-                          : `in ${canale.nome}`}
-                  </span>
+                          ? t('speaking')
+                          : t('in {canale}', { canale: canale.nome })}
+                  </Didascalia>
                 </span>
               </div>
             }
@@ -618,12 +676,12 @@ function RigaCanale({
                 : [
                     {
                       icona: <Fumetto />,
-                      testo: 'Manda un messaggio diretto',
+                      testo: t('Send a direct message'),
                       fai: () => persona.scrivi(chi)
                     },
                     {
                       icona: <Utenti />,
-                      testo: 'Vai ai diretti',
+                      testo: t('Go to direct messages'),
                       fai: () => persona.vaiAiDiretti(chi)
                     }
                   ]
@@ -663,6 +721,7 @@ function ModuloCanale({
   const [privato, setPrivato] = useState(false)
   const [durata, setDurata] = useState('0')
   const [personalizzata, setPersonalizzata] = useState('60')
+  const { t } = usaT()
   const [inCorso, setInCorso] = useState(false)
 
   const conferma = async (): Promise<void> => {
@@ -685,17 +744,20 @@ function ModuloCanale({
         className="pannello w-full max-w-sm space-y-4 rounded-2xl border border-bordo bg-fondo-2 p-5"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Due titoli interi e non uno con la parola scambiata in fondo:
+            «vocale» e «di testo» da soli non sono traducibili, perche' in
+            un'altra lingua l'aggettivo puo' cadere prima del sostantivo. */}
         <h2 className="font-semibold">
-          Nuovo canale {tipo === 'voce' ? 'vocale' : 'di testo'}
+          {tipo === 'voce' ? t('New voice channel') : t('New text channel')}
         </h2>
 
-        <Campo etichetta="Nome">
+        <Campo etichetta={t('Name')}>
           <input
             className={classiInput}
             value={nome}
             onChange={(e) => setNome(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void conferma()}
-            placeholder={tipo === 'voce' ? 'Officina' : 'generale'}
+            placeholder={tipo === 'voce' ? t('Workshop') : t('general')}
             autoFocus
           />
         </Campo>
@@ -716,9 +778,9 @@ function ModuloCanale({
               onChange={(e) => setPalco(e.target.checked)}
             />
             <span>
-              Canale da palco
+              {t('Stage channel')}
               <span className="mt-0.5 block text-xs text-testo-3">
-                Trasmettono solo gli admin, gli altri guardano e scrivono.
+                {t('Only admins broadcast, everyone else watches and writes.')}
               </span>
             </span>
           </label>
@@ -732,20 +794,20 @@ function ModuloCanale({
             onChange={(e) => setPrivato(e.target.checked)}
           />
           <span>
-            Privato
+            {t('Private')}
             <span className="mt-0.5 block text-xs text-testo-3">
-              Lo vedono solo le persone che inviti: per tutti gli altri questo canale non esiste, ne'
-              nell'elenco ne' cercando fra i messaggi. Chi amministra lo spazio lo vede comunque.
+              {t('Only the people you invite see it: for everyone else this channel does not exist, neither in the list nor when searching the messages. Whoever administers the space sees it anyway.'
+              )}
             </span>
           </span>
         </label>
 
         <div className="flex gap-2">
           <Bottone tono="vivo" disabled={inCorso || !nome.trim()} onClick={() => void conferma()}>
-            Crea
+            {t('Create')}
           </Bottone>
           <Bottone tono="fantasma" onClick={chiudi}>
-            Annulla
+            {t('Cancel')}
           </Bottone>
         </div>
       </div>
@@ -770,6 +832,7 @@ function ModuloModifica({
   annulla: () => void
 }): React.JSX.Element {
   const [nome, setNome] = useState(canale.nome)
+  const { t } = usaT()
   const [icona, setIcona] = useState(canale.icona ?? '')
   const [argomento, setArgomento] = useState(canale.argomento)
   const [durata, setDurata] = useState('invariata')
@@ -780,7 +843,7 @@ function ModuloModifica({
   const invia = async (): Promise<void> => {
     const pulito = nome.trim()
     if (!pulito) {
-      setErrore("Il nome non puo' restare vuoto.")
+      setErrore(t('The name cannot be left empty.'))
       return
     }
     setSalvando(true)
@@ -805,7 +868,7 @@ function ModuloModifica({
           onChange={(e) => setIcona(e.target.value)}
           placeholder="🎮"
           maxLength={4}
-          aria-label="Icona"
+          aria-label={t('Icon')}
           className="w-10 shrink-0 rounded-md border border-bordo bg-fondo px-1 py-1 text-center text-sm"
         />
         <input
@@ -816,7 +879,7 @@ function ModuloModifica({
             if (e.key === 'Escape') annulla()
           }}
           maxLength={40}
-          aria-label="Nome del canale"
+          aria-label={t('Channel name')}
           autoFocus
           className="min-w-0 flex-1 rounded-md border border-bordo bg-fondo px-2 py-1 text-sm"
         />
@@ -829,9 +892,9 @@ function ModuloModifica({
           if (e.key === 'Enter') void invia()
           if (e.key === 'Escape') annulla()
         }}
-        placeholder="Argomento (facoltativo)"
+        placeholder={t('Topic (optional)')}
         maxLength={200}
-        aria-label="Argomento"
+        aria-label={t('Topic')}
         className="w-full rounded-md border border-bordo bg-fondo px-2 py-1 text-xs"
       />
 
@@ -843,7 +906,7 @@ function ModuloModifica({
         consentiInvariata
       />
 
-      {errore && <p className="text-xs text-male">{errore}</p>}
+      {errore && <p className="text-xs text-male">{t(errore)}</p>}
 
       <div className="flex gap-1.5">
         <button
@@ -851,10 +914,10 @@ function ModuloModifica({
           disabled={salvando}
           className="rounded-md bg-vivo px-2 py-1 text-xs font-medium text-fondo disabled:opacity-50"
         >
-          {salvando ? 'Salvo…' : 'Salva'}
+          {salvando ? t('Saving…') : t('Save')}
         </button>
         <button onClick={annulla} className="rounded-md px-2 py-1 text-xs text-testo-3 hover:text-testo">
-          Annulla
+          {t('Cancel')}
         </button>
       </div>
     </div>
@@ -874,20 +937,21 @@ function DurataCanale({
   cambiaPersonalizzata: (valore: string) => void
   consentiInvariata?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
-    <Campo etichetta="Durata">
+    <Campo etichetta={t('Duration')}>
       <div className="flex gap-2">
-        <select className={classiInput} value={valore} onChange={(e) => cambia(e.target.value)}>
-          {consentiInvariata && <option value="invariata">Non cambiare</option>}
-          <option value="0">Permanente</option>
-          <option value="30">30 minuti</option>
-          <option value="60">1 ora</option>
-          <option value="180">3 ore</option>
-          <option value="360">6 ore</option>
-          <option value="720">12 ore</option>
-          <option value="1440">24 ore</option>
-          <option value="custom">Personalizzata</option>
-        </select>
+        <Tendina className={classiInput} valore={valore} cambia={(v) => cambia(v)}>
+          {consentiInvariata && <option value="invariata">{t('Leave unchanged')}</option>}
+          <option value="0">{t('Permanent')}</option>
+          <option value="30">{t('30 minutes')}</option>
+          <option value="60">{t('1 hour')}</option>
+          <option value="180">{t('3 hours')}</option>
+          <option value="360">{t('6 hours')}</option>
+          <option value="720">{t('12 hours')}</option>
+          <option value="1440">{t('24 hours')}</option>
+          <option value="custom">{t('Custom')}</option>
+        </Tendina>
         {valore === 'custom' && (
           <input
             className={`${classiInput} w-28`}
@@ -896,11 +960,13 @@ function DurataCanale({
             max={2880}
             value={personalizzata}
             onChange={(e) => cambiaPersonalizzata(e.target.value)}
-            aria-label="Durata personalizzata in minuti"
+            aria-label={t('Custom duration in minutes')}
           />
         )}
       </div>
-      {valore === 'custom' && <span className="mt-1 block text-xs text-testo-3">Da 1 minuto a 48 ore.</span>}
+      {valore === 'custom' && (
+        <span className="mt-1 block text-xs text-testo-3">{t('From 1 minute to 48 hours.')}</span>
+      )}
     </Campo>
   )
 }
@@ -929,6 +995,7 @@ function TempoNelCanale({ presenti }: { presenti: Presente[] }): React.JSX.Eleme
   )
 
   const [adesso, setAdesso] = useState(() => Date.now())
+  const { t } = usaT()
 
   useEffect(() => {
     if (da === null) return
@@ -940,16 +1007,14 @@ function TempoNelCanale({ presenti }: { presenti: Presente[] }): React.JSX.Eleme
   if (da === null) return null
 
   return (
-    <span
-      className="numeri shrink-0 text-[10px] text-ok"
-      title="Da quando e' entrato il primo. Si azzera quando il canale resta vuoto."
-    >
+    <Numero misura={10} tono="ok" className="shrink-0" title={t('Since the first person came in. It resets when the channel empties out.')}>
       {scriviTempoInsieme(Math.max(0, Math.floor((adesso - da) / 1000)))}
-    </span>
+    </Numero>
   )
 }
 
 function ScadenzaCanale({ restanoMs }: { restanoMs: number }): React.JSX.Element {
+  const { t } = usaT()
   const [restano, setRestano] = useState(restanoMs)
 
   useEffect(() => {
@@ -961,10 +1026,15 @@ function ScadenzaCanale({ restanoMs }: { restanoMs: number }): React.JSX.Element
   }, [restanoMs])
 
   const minuti = Math.ceil(restano / 60_000)
-  const testo = minuti < 60 ? `${minuti}m` : minuti < 1440 ? `${Math.ceil(minuti / 60)}h` : `${Math.ceil(minuti / 1440)}g`
+  const testo =
+    minuti < 60
+      ? t('{quanti}m', { quanti: minuti })
+      : minuti < 1440
+        ? t('{quanti}h', { quanti: Math.ceil(minuti / 60) })
+        : t('{quanti}d', { quanti: Math.ceil(minuti / 1440) })
   return (
-    <span className="numeri shrink-0 text-[10px] text-attenzione" title={`Scade tra ${testo}`}>
+    <Numero misura={10} tono="attenzione" className="shrink-0" title={t('Expires in {quando}', { quando: testo })}>
       {testo}
-    </span>
+    </Numero>
   )
 }

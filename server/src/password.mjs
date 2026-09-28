@@ -13,6 +13,7 @@
 
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { frase, riempi } from './frasi.mjs';
 
 const scryptAsync = promisify(scrypt);
 
@@ -31,10 +32,10 @@ export const LUNGHEZZA_MINIMA = 10;
  */
 export function problemaConLaPassword(password) {
   if (typeof password !== 'string' || password.length < LUNGHEZZA_MINIMA) {
-    return `La password deve essere lunga almeno ${LUNGHEZZA_MINIMA} caratteri.`;
+    return riempi('The password must be at least {quanti} characters long.', { quanti: LUNGHEZZA_MINIMA });
   }
   if (password.length > 200) {
-    return 'La password e\' troppo lunga.';
+    return frase('The password is too long.');
   }
   return null;
 }

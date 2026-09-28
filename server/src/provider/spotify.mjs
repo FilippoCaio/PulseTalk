@@ -32,6 +32,7 @@
 // nostro comando e il player di quella persona c'e' internet.
 
 import { ErroreProvider } from './musica.mjs';
+import { frase } from '../frasi.mjs';
 
 const AUTORIZZA = 'https://accounts.spotify.com/authorize';
 const GETTONE = 'https://accounts.spotify.com/api/token';
@@ -85,7 +86,7 @@ export function creaSpotify({ config, db, log = null }) {
     const letto = await risposta.json().catch(() => ({}));
     if (!risposta.ok) {
       throw new ErroreProvider(
-        letto.error_description ?? 'Spotify ha rifiutato lo scambio del codice',
+        letto.error_description ?? frase('Spotify refused the code exchange'),
         risposta.status,
         letto,
       );
@@ -137,7 +138,7 @@ export function creaSpotify({ config, db, log = null }) {
   /** Una chiamata all'API, con il gettone giusto e gli errori tradotti. */
   async function chiama(utenteId, percorso, opzioni = {}) {
     const riga = await accessoValido(utenteId);
-    if (!riga) throw new ErroreProvider('Spotify non e\' collegato a questo account', 401);
+    if (!riga) throw new ErroreProvider(frase('Spotify is not connected to this account'), 401);
 
     const risposta = await fetch(`${API}${percorso}`, {
       ...opzioni,
@@ -170,15 +171,15 @@ export function creaSpotify({ config, db, log = null }) {
      * nell'interfaccia invece di lasciarlo scoprire premendo.
      */
     limiti: {
-      premium: 'I comandi di riproduzione richiedono un account Spotify Premium.',
-      jam: 'Spotify non offre un\'API pubblica per le sessioni Jam: la coda condivisa e\' di PulseTalk, e ogni partecipante suona sul proprio account.',
-      dispositivo: 'Serve avere Spotify aperto su un dispositivo, perche\' i comandi agiscono su quello.',
+      premium: frase('Playback commands need a Spotify Premium account.'),
+      jam: frase('Spotify has no public API for Jam sessions: the shared queue is PulseTalk’s, and each participant plays on their own account.'),
+      dispositivo: frase('You need Spotify open on a device, because the commands act on it.'),
       ricerca: 'La ricerca restituisce al massimo dieci risultati per richiesta.',
     },
 
     /** L'URL a cui mandare chi collega. Lo `state` lega il ritorno alla persona. */
     autorizza(utenteId) {
-      if (!impostato) throw new ErroreProvider('Spotify non e\' configurato su questo server', 501);
+      if (!impostato) throw new ErroreProvider(frase('Spotify is not configured on this server'), 501);
       pulisci();
 
       const stato = crypto.randomUUID().replace(/-/g, '');
@@ -201,7 +202,7 @@ export function creaSpotify({ config, db, log = null }) {
     async scambia(codice, stato) {
       pulisci();
       const attesa = inAttesa.get(stato);
-      if (!attesa) throw new ErroreProvider('questa autorizzazione e\' scaduta: riprova', 400);
+      if (!attesa) throw new ErroreProvider(frase('this authorisation has expired: try again'), 400);
       inAttesa.delete(stato);
 
       const gettoni = await chiediGettone({
@@ -336,16 +337,16 @@ export function creaSpotify({ config, db, log = null }) {
 function spiega(stato, corpo) {
   const detto = corpo?.error?.message ?? corpo?.error_description ?? '';
 
-  if (stato === 401) return 'Spotify ha rifiutato il gettone: ricollega l\'account.';
+  if (stato === 401) return frase('Spotify refused the token: reconnect the account.');
   if (stato === 403) {
     return (
-      'Spotify non consente questa operazione a questo account. I comandi di riproduzione ' +
-      'richiedono Spotify Premium.' + (detto ? ` (${detto})` : '')
+      frase('Spotify does not allow this operation for this account. Playback commands need Spotify Premium.') +
+      (detto ? ` (${detto})` : '')
     );
   }
   if (stato === 404) {
-    return 'Nessun dispositivo Spotify attivo: apri Spotify e fai partire qualcosa, poi riprova.';
+    return frase('No active Spotify device: open Spotify and start something, then try again.');
   }
-  if (stato === 429) return 'Troppe richieste a Spotify: aspetta qualche secondo.';
+  if (stato === 429) return frase('Too many requests to Spotify: wait a few seconds.');
   return detto || `Spotify ha risposto ${stato}.`;
 }

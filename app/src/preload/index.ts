@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
+  type AvvisoDiretto,
   type Impostazioni,
   type PersonaOverlay,
   type PreparazioneAggiornamento,
@@ -22,6 +23,22 @@ import {
  * La stessa pagina gira anche nel browser, dove questo oggetto non esiste. E'
  * `ponte.ts`, dall'altra parte, a occuparsi della differenza.
  */
+
+/**
+ * La porta dei campioni della cattura per applicazione, girata alla pagina.
+ *
+ * Una MessagePort non passa da `contextBridge`: con l'isolamento acceso la
+ * strada documentata e' `window.postMessage` da qui, che la consegna al mondo
+ * della pagina. Dall'altra parte la raccoglie `ponte.ts`, che guarda anche che
+ * il messaggio venga da questa finestra e non dall'iframe di YouTube.
+ */
+ipcRenderer.on(IPC.audioProcessoPorta, (evento, id: string) => {
+  // `globalThis` e' la finestra: il preload si compila senza i tipi del DOM.
+  const pagina = globalThis as unknown as {
+    postMessage(messaggio: unknown, origine: string, trasferiti: unknown[]): void
+  }
+  pagina.postMessage({ pulsetalkPortaAudio: String(id) }, '*', evento.ports)
+})
 
 const api = {
   sorgenti: (): Promise<Sorgente[]> => ipcRenderer.invoke(IPC.sorgenti),
@@ -67,15 +84,6 @@ const api = {
     ipcRenderer.invoke(IPC.audioProcessoAvvia, sorgenteId),
 
   fermaAudioProcesso: (id: string): void => ipcRenderer.send(IPC.audioProcessoFerma, id),
-
-  onAudioProcessoDati: (callback: (id: string, campioni: Uint8Array) => void) => {
-    const gestore = (_evento: unknown, id: string, campioni: Uint8Array): void =>
-      callback(id, campioni)
-    ipcRenderer.on(IPC.audioProcessoDati, gestore)
-    return (): void => {
-      ipcRenderer.removeListener(IPC.audioProcessoDati, gestore)
-    }
-  },
 
   onAudioProcessoFinito: (callback: (id: string) => void) => {
     const gestore = (_evento: unknown, id: string): void => callback(id)
@@ -162,7 +170,23 @@ const api = {
   diagnosticaAudio: (testo: string): void => ipcRenderer.send(IPC.diagnosticaAudio, testo),
 
   notifica: (avviso: { titolo: string; corpo: string }): void =>
-    ipcRenderer.send(IPC.notifica, avviso)
+    ipcRenderer.send(IPC.notifica, avviso),
+
+  /** Lo zoom della pagina, chiesto dalle impostazioni di accessibilita'. */
+  zoomInterfaccia: (fattore: number): void => ipcRenderer.send(IPC.zoomInterfaccia, fattore),
+
+  /** Il riquadro di un messaggio diretto, sullo schermo principale. */
+  avvisoDiretto: (avviso: AvvisoDiretto): void => ipcRenderer.send(IPC.avvisoDiretto, avviso),
+
+  /** Il clic su quel riquadro torna qui, con la conversazione da aprire. */
+  onApriDiretto: (callback: (conversazione: number | null) => void) => {
+    const gestore = (_evento: unknown, conversazione: number | null): void =>
+      callback(conversazione)
+    ipcRenderer.on(IPC.apriDiretto, gestore)
+    return (): void => {
+      ipcRenderer.removeListener(IPC.apriDiretto, gestore)
+    }
+  }
 }
 
 export type ApiPulseTalk = typeof api

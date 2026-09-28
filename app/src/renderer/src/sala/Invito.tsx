@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Profilo } from '@shared/tipi'
 import type { Api } from '../lib/api'
-import { coloreDi, inizialiDi } from '../lib/avatar'
-import { Avviso, Bottone } from '../ui'
+import { inizialiDi } from '../lib/avatar'
+import { Avviso, Bottone, Didascalia, Etichetta, Iniziali, Intestazione } from '../ui'
 import { Catena, Chiudi, Spunta, UtentiPiu } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Chiamare qualcuno dentro alla stanza in cui si e' gia'.
@@ -29,16 +30,17 @@ import { Catena, Chiudi, Spunta, UtentiPiu } from '../icone'
  * deve essere una tessera come le altre, non una scatola incollata di lato.
  */
 export function RiquadroInvito({ invita }: { invita: () => void }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-bordo bg-fondo-2 p-4 text-center">
-      <p className="max-w-full text-sm text-testo-2">Non c&apos;e&apos; ancora nessun altro qui.</p>
+      <p className="max-w-full text-sm text-testo-2">{t('There is nobody else here yet.')}</p>
       <Bottone tono="vivo" onClick={invita}>
         <UtentiPiu className="h-4 w-4" />
-        Invita degli amici
+        {t('Invite some friends')}
       </Bottone>
-      <p className="max-w-[24ch] text-[11px] leading-snug text-testo-3">
-        Gli arriva un messaggio diretto, non uno squillo.
-      </p>
+      <Didascalia come="p" className="max-w-[24ch] leading-snug">
+        {t('They get a direct message, not a ring.')}
+      </Didascalia>
     </div>
   )
 }
@@ -63,13 +65,14 @@ export function PannelloInvito({
   gia: Set<number>
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [amici, setAmici] = useState<Profilo[] | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   const [inCorso, setInCorso] = useState<number | null>(null)
   const [fatti, setFatti] = useState<number[]>([])
   const [copiato, setCopiato] = useState(false)
 
-  const testo = `Sono in «${nomeCanale}» su PulseTalk: vieni?`
+  const testo = t('I’m in «{canale}» on PulseTalk: coming?', { canale: nomeCanale })
 
   useEffect(() => {
     void api
@@ -88,7 +91,7 @@ export function PannelloInvito({
     setInCorso(persona.id)
     try {
       const { conversazione } = await api.apriConversazione({ utente: persona.id })
-      if (!conversazione) throw new Error('Non riesco ad aprire la conversazione.')
+      if (!conversazione) throw new Error(t('I cannot open the conversation.'))
       await api.scrivi(conversazione.canale, { testo })
       setFatti((prima) => [...prima, persona.id])
       setErrore(null)
@@ -105,7 +108,7 @@ export function PannelloInvito({
       setCopiato(true)
       window.setTimeout(() => setCopiato(false), 2000)
     } catch {
-      setErrore('Il sistema non mi ha lasciato scrivere negli appunti: copialo a mano.')
+      setErrore(t('The system would not let me write to the clipboard: copy it by hand.'))
     }
   }
 
@@ -121,12 +124,12 @@ export function PannelloInvito({
         <header className="flex items-center justify-between gap-2 border-b border-bordo px-5 py-4">
           <h2 className="flex min-w-0 items-center gap-2 font-semibold">
             <UtentiPiu className="h-4 w-4 shrink-0 text-vivo" />
-            <span className="truncate">Invita in «{nomeCanale}»</span>
+            <span className="truncate">{t('Invite to «{canale}»', { canale: nomeCanale })}</span>
           </h2>
           <button
             onClick={chiudi}
-            title="Chiudi"
-            aria-label="Chiudi"
+            title={t('Close')}
+            aria-label={t('Close')}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-testo-2 transition-colors hover:bg-fondo-3 hover:text-testo"
           >
             <Chiudi />
@@ -134,31 +137,33 @@ export function PannelloInvito({
         </header>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           {/* Detto prima di premere, non dopo: chi invita deve sapere che sta
               scrivendo a nome suo, e cosa c'e' scritto. */}
           <div className="space-y-2 rounded-lg border border-bordo bg-fondo px-3 py-2.5">
-            <p className="text-[11px] tracking-wide text-testo-3 uppercase">Gli arriva questo</p>
+            <Etichetta come="p">
+              {t('They get this')}
+            </Etichetta>
             <p className="text-sm text-testo-2">{testo}</p>
             <Bottone tono="fantasma" className="py-1 text-xs" onClick={() => void copia()}>
               {copiato ? <Spunta className="h-3.5 w-3.5" /> : <Catena className="h-3.5 w-3.5" />}
-              {copiato ? 'Copiato' : 'Copia il testo'}
+              {copiato ? t('Copied') : t('Copy the text')}
             </Bottone>
           </div>
 
           {amici === null ? (
-            <p className="respiro text-sm text-testo-3">carico…</p>
+            <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
           ) : amici.length === 0 ? (
             <p className="text-sm text-testo-3">
-              Non hai ancora nessun amico da chiamare. Si aggiungono dall&apos;icona degli amici
-              nella barra a sinistra.
+              {t('You have no friends to call yet. You add them from the friends icon in the left bar.'
+              )}
             </p>
           ) : (
             <section className="space-y-1">
-              <h3 className="text-xs font-semibold tracking-wide text-testo-2 uppercase">
-                Amici <span className="text-testo-3">({amici.length})</span>
-              </h3>
+              <Intestazione>
+                {t('Friends')} <span className="text-testo-3">({amici.length})</span>
+              </Intestazione>
               {amici.map((persona) => {
                 const dentro = gia.has(persona.id)
                 const fatto = fatti.includes(persona.id)
@@ -174,12 +179,7 @@ export function PannelloInvito({
                         className="h-7 w-7 shrink-0 rounded-full object-cover"
                       />
                     ) : (
-                      <span
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-black/75"
-                        style={{ background: coloreDi(`u${persona.id}`) }}
-                      >
-                        {inizialiDi(persona.nome)}
-                      </span>
+                      <Iniziali identita={`u${persona.id}`}>{inizialiDi(persona.nome)}</Iniziali>
                     )}
                     <span className="min-w-0 flex-1 truncate text-sm">
                       {persona.nome}
@@ -187,11 +187,11 @@ export function PannelloInvito({
                     </span>
 
                     {dentro ? (
-                      <span className="shrink-0 text-xs text-testo-3">gia&apos; qui</span>
+                      <span className="shrink-0 text-xs text-testo-3">{t('already here')}</span>
                     ) : fatto ? (
                       <span className="flex shrink-0 items-center gap-1 text-xs text-ok">
                         <Spunta className="h-3.5 w-3.5" />
-                        invitato
+                        {t('invited')}
                       </span>
                     ) : (
                       <Bottone
@@ -200,7 +200,7 @@ export function PannelloInvito({
                         disabled={inCorso !== null}
                         onClick={() => void invita(persona)}
                       >
-                        {inCorso === persona.id ? 'mando…' : 'Invita'}
+                        {inCorso === persona.id ? t('sending…') : t('Invite')}
                       </Bottone>
                     )}
                   </div>

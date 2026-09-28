@@ -53,7 +53,7 @@ export const GRUPPI_PERMESSI = [
   {
     id: 'testo',
     nome: 'Testo',
-    permessi: ['viewChannel', 'sendMessages'],
+    permessi: ['viewChannel', 'sendMessages', 'pinMessages'],
   },
   {
     id: 'voce',
@@ -91,6 +91,7 @@ const NOTI = new Set(PERMESSI);
 export const PERMESSI_DI_CANALE = [
   'viewChannel',
   'sendMessages',
+  'pinMessages',
   'connect',
   'speak',
   'stream',

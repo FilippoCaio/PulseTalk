@@ -2,8 +2,9 @@ import { useState } from 'react'
 import type { Api } from '../../lib/api'
 import type { Canale, Categoria, Spazio } from '@shared/tipi'
 import { puo } from '@shared/permessi'
-import { Avviso, Bottone, classiInput, Conferma, Sezione } from '../../ui'
+import { Avviso, Bottone, Conferma, Sezione, Tendina, Titoletto, classiInput } from '../../ui'
 import { Altoparlante, Cancelletto, Cestino, Chevron, Matita, Piu, Spunta, Chiudi } from '../../icone'
+import { frase, usaT } from '../../lib/usaLingua'
 
 /**
  * Categorie e canali: crearli, rinominarli, spostarli, riordinarli.
@@ -26,6 +27,7 @@ export default function Struttura({
   spazio: Spazio
   ricarica: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [errore, setErrore] = useState<string | null>(null)
   const [nuovaCategoria, setNuovaCategoria] = useState('')
   const [daEliminare, setDaEliminare] = useState<
@@ -62,10 +64,10 @@ export default function Struttura({
 
   return (
     <>
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       {puo(spazio.permessiMiei, 'createCategories') && (
-        <Sezione titolo="Nuova categoria" sotto="Un raggruppamento nella colonna dei canali.">
+        <Sezione titolo={t('New category')} sotto={t('A grouping in the channel column.')}>
           <div className="flex gap-2">
             <input
               className={classiInput}
@@ -76,7 +78,7 @@ export default function Struttura({
                 con(api.creaCategoria(spazio.id, nuovaCategoria.trim()))
                 setNuovaCategoria('')
               }}
-              placeholder="Giochi"
+              placeholder={t('Games')}
               maxLength={40}
             />
             <Bottone
@@ -88,18 +90,18 @@ export default function Struttura({
               }}
             >
               <Piu className="h-4 w-4" />
-              Crea
+              {t('Create')}
             </Bottone>
           </div>
         </Sezione>
       )}
 
-      <Sezione titolo="Struttura" sotto="Trascina non serve: le frecce spostano di un posto.">
+      <Sezione titolo={t('Structure')} sotto={t('No need to drag: the arrows move things one place.')}>
         {senzaCategoria.length > 0 && (
           <div className="rounded-xl border border-dashed border-bordo p-2">
-            <p className="mb-1 px-1 text-[11px] font-semibold tracking-wider text-testo-3 uppercase">
-              Senza categoria
-            </p>
+            <Titoletto come="p" className="mb-1 px-1">
+              {t('No category')}
+            </Titoletto>
             {senzaCategoria.map((canale, indice) => (
               <RigaCanale
                 key={canale.id}
@@ -139,7 +141,7 @@ export default function Struttura({
 
               <div className="mt-1 space-y-0.5 pl-3">
                 {dentro.length === 0 ? (
-                  <p className="px-1 py-1 text-xs text-testo-3">Vuota.</p>
+                  <p className="px-1 py-1 text-xs text-testo-3">{t('Empty.')}</p>
                 ) : (
                   dentro.map((canale, i) => (
                     <RigaCanale
@@ -168,13 +170,13 @@ export default function Struttura({
 
       {daEliminare && (
         <Conferma
-          titolo={`Elimini ${daEliminare.nome}?`}
+          titolo={t('Delete {nome}?', { nome: daEliminare.nome })}
           testo={
             daEliminare.tipo === 'categoria'
-              ? "I canali dentro non si perdono: restano dove sono, senza categoria, in cima all'elenco."
-              : 'Spariscono anche tutti i messaggi e gli allegati che ci sono dentro.'
+              ? t('The channels inside are not lost: they stay where they are, with no category, at the top of the list.')
+              : t('Every message and attachment inside goes as well.')
           }
-          azione="Elimina"
+          azione={t('Delete')}
           tono="male"
           conferma={() => {
             const quale = daEliminare
@@ -203,13 +205,14 @@ function Frecce({
   sposta: (verso: -1 | 1) => void
   cosa: string
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <span className="flex shrink-0">
       <button
         disabled={primo}
         onClick={() => sposta(-1)}
-        title={`Sposta ${cosa} in su`}
-        aria-label={`Sposta ${cosa} in su`}
+        title={t('Move {cosa} up', { cosa })}
+        aria-label={t('Move {cosa} up', { cosa })}
         className="p-1 text-testo-3 hover:text-testo disabled:opacity-25"
       >
         <Chevron className="h-3.5 w-3.5 rotate-180" />
@@ -217,8 +220,8 @@ function Frecce({
       <button
         disabled={ultimo}
         onClick={() => sposta(1)}
-        title={`Sposta ${cosa} in giu'`}
-        aria-label={`Sposta ${cosa} in giu'`}
+        title={t('Move {cosa} down', { cosa })}
+        aria-label={t('Move {cosa} down', { cosa })}
         className="p-1 text-testo-3 hover:text-testo disabled:opacity-25"
       >
         <Chevron className="h-3.5 w-3.5" />
@@ -245,6 +248,7 @@ function RigaCategoria({
   rinomina: (nome: string) => void
   elimina: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [modifica, setModifica] = useState(false)
   const [nome, setNome] = useState(categoria.nome)
 
@@ -270,7 +274,7 @@ function RigaCategoria({
         />
         <button
           className="px-1 text-ok"
-          title="Salva"
+          title={t('Save')}
           onClick={() => {
             if (!nome.trim()) return
             rinomina(nome.trim())
@@ -279,7 +283,7 @@ function RigaCategoria({
         >
           <Spunta className="h-4 w-4" />
         </button>
-        <button className="px-1 text-testo-3" title="Annulla" onClick={() => setModifica(false)}>
+        <button className="px-1 text-testo-3" title={t('Cancel')} onClick={() => setModifica(false)}>
           <Chiudi className="h-4 w-4" />
         </button>
       </div>
@@ -288,15 +292,15 @@ function RigaCategoria({
 
   return (
     <div className="group flex items-center gap-1 px-1">
-      <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-testo-2 uppercase">
+      <Titoletto come="span" tono="secondario" className="min-w-0 flex-1 truncate">
         {categoria.nome}
-      </span>
+      </Titoletto>
       {puoModificare && <Frecce primo={primo} ultimo={ultimo} sposta={sposta} cosa={categoria.nome} />}
       {puoModificare && (
         <button
           onClick={() => setModifica(true)}
-          title={`Rinomina ${categoria.nome}`}
-          aria-label={`Rinomina ${categoria.nome}`}
+          title={t('Rename {nome}', { nome: categoria.nome })}
+          aria-label={t('Rename {nome}', { nome: categoria.nome })}
           className="p-1 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-testo"
         >
           <Matita className="h-3.5 w-3.5" />
@@ -305,8 +309,8 @@ function RigaCategoria({
       {puoEliminare && (
         <button
           onClick={elimina}
-          title={`Elimina ${categoria.nome}`}
-          aria-label={`Elimina ${categoria.nome}`}
+          title={t('Delete {nome}', { nome: categoria.nome })}
+          aria-label={t('Delete {nome}', { nome: categoria.nome })}
           className="p-1 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-male"
         >
           <Cestino className="h-3.5 w-3.5" />
@@ -336,6 +340,7 @@ function RigaCanale({
   aggiorna: (modifiche: { nome?: string; categoria?: number | null }) => void
   elimina: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [modifica, setModifica] = useState(false)
   const [nome, setNome] = useState(canale.nome)
 
@@ -379,19 +384,19 @@ function RigaCanale({
       )}
 
       {puoModificare && (
-        <select
-          value={canale.categoria ?? ''}
-          onChange={(e) => aggiorna({ categoria: e.target.value ? Number(e.target.value) : null })}
-          aria-label={`Categoria di ${canale.nome}`}
-          className="shrink-0 rounded-md border border-bordo bg-fondo px-1 py-0.5 text-[11px] text-testo-3 opacity-0 group-hover:opacity-100"
+        <Tendina
+          valore={canale.categoria ?? ''}
+          cambia={(v) => aggiorna({ categoria: v ? Number(v) : null })}
+          aria-label={t('Category of {nome}', { nome: canale.nome })}
+          className="shrink-0 rounded-md border border-bordo bg-fondo px-1 py-0.5 text-[calc(11px*var(--pt-testo-scala))] text-testo-3 opacity-0 group-hover:opacity-100"
         >
-          <option value="">senza categoria</option>
+          <option value="">{frase('no category')}</option>
           {categorie.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
             </option>
           ))}
-        </select>
+        </Tendina>
       )}
 
       {puoModificare && <Frecce primo={primo} ultimo={ultimo} sposta={sposta} cosa={canale.nome} />}
@@ -399,8 +404,8 @@ function RigaCanale({
       {puoModificare && !modifica && (
         <button
           onClick={() => setModifica(true)}
-          title={`Rinomina ${canale.nome}`}
-          aria-label={`Rinomina ${canale.nome}`}
+          title={t('Rename {nome}', { nome: canale.nome })}
+          aria-label={t('Rename {nome}', { nome: canale.nome })}
           className="p-1 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-testo"
         >
           <Matita className="h-3.5 w-3.5" />
@@ -410,8 +415,8 @@ function RigaCanale({
       {puoEliminare && (
         <button
           onClick={elimina}
-          title={`Elimina ${canale.nome}`}
-          aria-label={`Elimina ${canale.nome}`}
+          title={t('Delete {nome}', { nome: canale.nome })}
+          aria-label={t('Delete {nome}', { nome: canale.nome })}
           className="p-1 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-male"
         >
           <Cestino className="h-3.5 w-3.5" />
@@ -432,6 +437,7 @@ function NuovoCanale({
   categorie: Categoria[]
   quandoFatto: () => void
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const [tipo, setTipo] = useState<'testo' | 'voce'>('testo')
   const [nome, setNome] = useState('')
   const [categoria, setCategoria] = useState<number | null>(null)
@@ -443,52 +449,52 @@ function NuovoCanale({
   if (!puoTesto && !puoVoce) return null
 
   return (
-    <Sezione titolo="Nuovo canale" sotto="Nasce in fondo alla categoria che scegli.">
+    <Sezione titolo={t('New channel')} sotto={t('It appears at the bottom of the category you pick.')}>
       <div className="flex flex-wrap gap-2">
-        <select
+        <Tendina
           className={`${classiInput} max-w-32`}
-          value={tipo}
-          onChange={(e) => setTipo(e.target.value as 'testo' | 'voce')}
+          valore={tipo}
+          cambia={(v) => setTipo(v as 'testo' | 'voce')}
         >
-          {puoTesto && <option value="testo">Testo</option>}
-          {puoVoce && <option value="voce">Voce</option>}
-        </select>
+          {puoTesto && <option value="testo">{t('Text')}</option>}
+          {puoVoce && <option value="voce">{t('Voice')}</option>}
+        </Tendina>
 
-        <select
+        <Tendina
           className={`${classiInput} max-w-40`}
-          value={durataMinuti}
-          onChange={(e) => setDurataMinuti(Number(e.target.value))}
-          aria-label="Durata del canale"
+          valore={durataMinuti}
+          cambia={(v) => setDurataMinuti(Number(v))}
+          aria-label={t('Channel duration')}
         >
-          <option value={0}>Permanente</option>
-          <option value={30}>30 minuti</option>
-          <option value={60}>1 ora</option>
-          <option value={180}>3 ore</option>
-          <option value={360}>6 ore</option>
-          <option value={720}>12 ore</option>
-          <option value={1440}>24 ore</option>
-        </select>
+          <option value={0}>{t('Permanent')}</option>
+          <option value={30}>{t('30 minutes')}</option>
+          <option value={60}>{t('1 hour')}</option>
+          <option value={180}>{t('3 hours')}</option>
+          <option value={360}>{t('6 hours')}</option>
+          <option value={720}>{t('12 hours')}</option>
+          <option value={1440}>{t('24 hours')}</option>
+        </Tendina>
 
         <input
           className={`${classiInput} min-w-40 flex-1`}
           value={nome}
           onChange={(e) => setNome(e.target.value)}
-          placeholder={tipo === 'voce' ? 'Officina' : 'generale'}
+          placeholder={tipo === 'voce' ? t('Workshop') : 'generale'}
           maxLength={40}
         />
 
-        <select
+        <Tendina
           className={`${classiInput} max-w-40`}
-          value={categoria ?? ''}
-          onChange={(e) => setCategoria(e.target.value ? Number(e.target.value) : null)}
+          valore={categoria ?? ''}
+          cambia={(v) => setCategoria(v ? Number(v) : null)}
         >
-          <option value="">Senza categoria</option>
+          <option value="">{t('No category')}</option>
           {categorie.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
             </option>
           ))}
-        </select>
+        </Tendina>
 
         <Bottone
           tono="vivo"
@@ -504,10 +510,10 @@ function NuovoCanale({
               .catch((e) => setErrore((e as Error).message))
           }}
         >
-          Crea
+          {t('Create')}
         </Bottone>
       </div>
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
     </Sezione>
   )
 }

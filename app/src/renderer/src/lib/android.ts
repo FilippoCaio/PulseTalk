@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
+import { frase, traduciOra } from './usaLingua'
 
 interface FotogrammaSchermo {
   sessione: string
@@ -66,12 +67,12 @@ export async function catturaSchermoAndroid(
   fps: number,
   indizio: string
 ): Promise<MediaStream> {
-  if (!suAndroid) throw new Error('La cattura Android e\' stata chiamata fuori da Android.')
+  if (!suAndroid) throw new Error('Android capture was called outside Android.')
 
   const canvas = document.createElement('canvas')
   const contesto = canvas.getContext('2d', { alpha: false, desynchronized: true })
   if (!contesto || typeof canvas.captureStream !== 'function') {
-    throw new Error('Questa WebView non puo\' trasformare la cattura in una traccia video.')
+    throw new Error(traduciOra('This WebView cannot turn the capture into a video track.'))
   }
 
   let sessione: string | null = null
@@ -141,7 +142,7 @@ export async function catturaSchermoAndroid(
       stopOriginale()
       if (dalSistema) traccia.dispatchEvent(new Event('ended'))
     } else {
-      primoRifiuta?.(new DOMException('Condivisione interrotta.', 'NotAllowedError'))
+      primoRifiuta?.(new DOMException(frase('Sharing interrupted.'), 'NotAllowedError'))
     }
     if (!dalSistema && sessione) {
       void servizio.fermaCondivisione({ sessione }).catch(() => {})
@@ -155,7 +156,7 @@ export async function catturaSchermoAndroid(
     })
     sessione = avviata.sessione
     timeoutPrimo = window.setTimeout(() => {
-      primoRifiuta?.(new Error('Android non ha consegnato il primo fotogramma dello schermo.'))
+      primoRifiuta?.(new Error(frase('Android did not deliver the first frame of the screen.')))
       primoRisolvi = null
       primoRifiuta = null
     }, 15_000)
@@ -164,7 +165,7 @@ export async function catturaSchermoAndroid(
 
     const stream = canvas.captureStream(Math.max(2, Math.min(12, fps)))
     traccia = stream.getVideoTracks()[0] ?? null
-    if (!traccia) throw new Error('Il canvas non ha prodotto una traccia video.')
+    if (!traccia) throw new Error(frase('The canvas produced no video track.'))
     traccia.contentHint = indizio
     stopOriginale = traccia.stop.bind(traccia)
     traccia.stop = () => chiudi(false)
@@ -173,7 +174,7 @@ export async function catturaSchermoAndroid(
     chiudi(false)
     const codice = (errore as { code?: string }).code
     if (codice === 'CANCELLED') {
-      throw new DOMException('Condivisione annullata.', 'NotAllowedError')
+      throw new DOMException(frase('Sharing cancelled.'), 'NotAllowedError')
     }
     throw errore
   }

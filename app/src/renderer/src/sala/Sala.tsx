@@ -7,6 +7,7 @@ import type {
   ModoAudioSistema,
   PosizioneStriscia,
   Sorgente,
+  Stereo,
   Utente
 } from '@shared/tipi'
 import { PRESET_SCHERMO, type PresetSchermo } from '@shared/qualita'
@@ -15,14 +16,32 @@ import { MAX_CONDIVISIONI_GUARDATE } from '../lib/usaSessione'
 import type { Riquadro as DatiRiquadro, Sessione } from '../lib/usaSessione'
 import { usaMisura } from '../lib/misura'
 import { usaOverlay } from '../lib/usaOverlay'
+import { usaAvvisoEffimero } from '../lib/usaAvvisoEffimero'
 import { usaTempoInsieme } from '../lib/usaTempoInsieme'
 import { usaRegistrazione } from '../lib/usaRegistrazione'
+import { usaSuoniSpazio } from '../lib/usaSuoniSpazio'
+import { usaPremiPerParlare } from '../lib/usaPremiPerParlare'
 import { usaSpostamento } from '../lib/animazioni'
 import { ponte } from '../ponte'
-import { Chiudi, Matita, Pausa, Play, Riavvolgi, SchermoCondividi, SchermoStop } from '../icone'
-import { Avviso } from '../ui'
+import {
+  Catena,
+  Chiudi,
+  Fumetto,
+  Matita,
+  Pausa,
+  Play,
+  Riavvolgi,
+  SchermoCondividi,
+  SchermoStop
+} from '../icone'
+import { Avviso, Didascalia } from '../ui'
 import OverlayChiamata from './OverlayChiamata'
 import BarraRegistrazione, { ChiedePermesso } from './Registrazione'
+import { ChiedePermessoSorgente } from './BrowserSource'
+import type { Sorgenti } from '../lib/usaBrowserSource'
+import { BarraSussurro, InvitoSussurro } from './Sussurro'
+import type { Sussurro } from '../lib/usaSussurro'
+import { sussurrano } from '../lib/sguardo'
 import MenuRiquadro from './MenuRiquadro'
 import { usaTrascinamento } from './usaTrascinamento'
 import Chat from '../chat/Chat'
@@ -40,6 +59,7 @@ import {
   type Restrizioni
 } from '../lib/usaRestrizioni'
 import { usaProblema } from '../lib/diagnostica'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * La griglia di un canale vocale.
@@ -69,6 +89,8 @@ export default function Sala({
   profili,
   moderatore,
   esci,
+  sorgentiObs,
+  sussurro,
   apriImpostazioni,
   salvaImpostazioni,
   schermoIntero,
@@ -89,6 +111,22 @@ export default function Sala({
   profili: Map<number, { nome: string; avatar: string | null }>
   moderatore: boolean
   esci: () => Promise<void>
+  /**
+   * Le browser source: chi ha acconsentito, e la domanda a cui rispondere.
+   *
+   * Nasce nell'applicazione e non qui perche' la guarda anche la scheda nelle
+   * impostazioni, che vive fuori dalla sala. Qui serve a due cose sole: la
+   * voce del menu col tasto destro, e la finestra che chiede il permesso.
+   */
+  sorgentiObs: Sorgenti
+  /**
+   * Il sussurro in corso, se c'e'.
+   *
+   * Nasce nell'applicazione e non qui perche' la sala si smonta appena si apre
+   * una chat: tenendolo dentro, andare a leggere due righe altrove chiuderebbe
+   * una conversazione a due che sta andando avanti.
+   */
+  sussurro: Sussurro
   apriImpostazioni: () => void
   /** Salva un'impostazione dal menu del microfono, senza aprire il pannello. */
   salvaImpostazioni: (modifiche: Partial<Impostazioni>) => Promise<unknown>
@@ -152,6 +190,7 @@ export default function Sala({
    */
   restrizioni: Restrizioni
 }): React.JSX.Element {
+  const { t } = usaT()
   const [aFuoco, setAFuoco] = useState<string | null>(null)
   // Vero quando l'utente ha tolto lui il fuoco. Serve a non rimetterlo subito:
   // senza, chiudere l'unico schermo condiviso lo farebbe tornare grande al
@@ -200,7 +239,21 @@ export default function Sala({
    */
   const [trascrizioneAperta, setTrascrizioneAperta] = useState(false)
   const [trascrizioneAttiva, setTrascrizioneAttiva] = useState(false)
-  const [erroreLocale, setErroreLocale] = useState<string | null>(null)
+  /**
+   * Se il server ha davvero un modello con cui trascrivere.
+   *
+   * Lo sa solo Auto Writer, che e' l'unico a interrogare il server, e serve
+   * quassu' perche' il pulsante nella barra alta lo disegna qualcun altro.
+   * Finche' non si sa — la prima risposta deve ancora arrivare — vale no: un
+   * pulsante che compare e poi sparisce e' peggio di uno che arriva mezzo
+   * secondo dopo.
+   */
+  const [trascrizionePossibile, setTrascrizionePossibile] = useState(false)
+  // Anche questo se ne va da solo dopo cinque secondi: sta nella stessa riga
+  // di `sessione.errore` e racconta la stessa specie di cosa — un comando di
+  // moderazione che il server ha rifiutato — quindi sparire e' l'unico modo di
+  // non lasciare due avvisi con due vite diverse nello stesso posto.
+  const [erroreLocale, setErroreLocale] = usaAvvisoEffimero()
   /**
    * L'ordine deciso a mano, per id di riquadro.
    *
@@ -259,6 +312,23 @@ export default function Sala({
     regola: ingresso.registrazione ?? 'libera'
   })
 
+  /**
+   * La pulsantiera dei suoni dello spazio.
+   *
+   * Vive qui perche' qui c'e' la stanza: i suoni viaggiano sul canale dati, e
+   * il canale dati e' della stanza. Nelle chiamate fra due persone lo spazio
+   * e' `null` — quello di sistema che tiene i messaggi diretti non ha ne'
+   * impostazioni ne' membri — e con `null` l'hook non chiede niente al server
+   * e il pulsante non compare.
+   */
+  const pulsantiera = usaSuoniSpazio({
+    api,
+    stanza: sessione.stanza,
+    spazio: ingresso.diretta ? null : ingresso.canale.spazio,
+    volume: impostazioni.volumePulsantiera ?? 0.8,
+    sordina: sessione.sordina
+  })
+
   /** Trascinato uno sopra a un altro, i due si scambiano di posto. */
   const scambia = (da: string, a: string): void => {
     if (da === a) return
@@ -298,13 +368,29 @@ export default function Sala({
    * trascinamenti di file, dove l'oggetto e' un'icona ferma; qui e' una faccia
    * che parla o uno schermo su cui qualcuno sta lavorando, e smorzarlo vuol
    * dire smettere di poterlo guardare nel momento in cui si sta decidendo dove
-   * metterlo. Il segno c'e' lo stesso ed e' un contorno tratteggiato: si
-   * distingue dal contorno pieno di dove si sta per lasciare, e non toglie un
-   * pixel di immagine.
+   * metterlo.
+   *
+   * Il segno e' quello dei lavori in corso: perimetro giallo e righette oblique
+   * lungo il bordo interno (`.cantiere`, in `index.css`). Era un contorno
+   * tratteggiato grigio, e aveva due difetti. Sopra a un video il tratteggio
+   * sottile si perdeva fra i dettagli dell'immagine; e da quando il posto
+   * lasciato libero ha anch'esso un contorno tratteggiato, i due segni si
+   * somigliavano troppo per dire quale delle due cose fosse.
+   *
+   * Il giallo del perimetro lo mette il riquadro stesso, con la prop
+   * `trascinato`, e non un contorno da qui: il bordo e' un figlio con `z-10`,
+   * e un `outline` messo qui sopra gli si sovrapponeva a meta' invece di
+   * sostituirlo — restava una riga grigia intorno al giallo. Nel riquadro sta
+   * anche al posto giusto nella scala delle precedenze: sotto al verde di chi
+   * parla e al rosso di chi e' zittito, che vanno visti anche mentre lo si
+   * sposta.
+   *
+   * Il bersaglio resta blu e pieno: e' l'altra domanda — non «cosa sto
+   * spostando» ma «dove finisce» — e due gialli non l'avrebbero distinta.
    */
   const segnoTrascinamento = (id: string): string =>
     trascinato === id
-      ? 'outline outline-2 outline-dashed -outline-offset-2 outline-testo-3 rounded-xl'
+      ? 'cantiere rounded-xl'
       : bersaglio === id && trascinato !== null
         ? 'outline outline-2 -outline-offset-2 outline-vivo rounded-xl'
         : ''
@@ -404,6 +490,17 @@ export default function Sala({
     })
   }, [sessione])
 
+  // Il push-to-talk. Vive qui accanto alle scorciatoie perche' e' la stessa
+  // cosa vista da un'altra parte: un tasto che decide il microfono. Funziona
+  // con la finestra davanti — il perche' sta scritto nell'hook.
+  usaPremiPerParlare({
+    attivo: impostazioni.premiPerParlare === true,
+    tasto: impostazioni.tastoPremiPerParlare ?? t('ControlLeft'),
+    codaMs: impostazioni.codaPremiPerParlare ?? 250,
+    inChiamata: sessione.stato === ConnectionState.Connected,
+    impostaMicrofono: sessione.impostaMicrofono
+  })
+
   // Esc rimette tutti nella griglia. Quando si e' a tutto schermo no: li' Esc
   // e' gia' del browser, e togliere due cose con un tasto solo — lo schermo
   // intero *e* il fuoco — non e' quello che si stava chiedendo.
@@ -424,6 +521,48 @@ export default function Sala({
     window.addEventListener('keydown', tasto)
     return () => window.removeEventListener('keydown', tasto)
   }, [schermoIntero.attivo])
+
+  /**
+   * La barra spaziatrice applaude.
+   *
+   * Tenendola premuta parte la ripetizione della tastiera e l'applauso
+   * continua da solo: e' voluto, ed e' il motivo per cui `e.repeat` non viene
+   * scartato. Il passo lo tiene la sessione — piu' di due battute e mezza al
+   * secondo non passano — quindi trenta ripetizioni al secondo diventano un
+   * applauso normale invece di trenta scritture di un attributo.
+   *
+   * Le due esclusioni non sono pignoleria. Dentro a un campo di testo lo
+   * spazio e' uno spazio, e la chat sta a un centimetro da qui. E con il fuoco
+   * su un pulsante lo spazio **e'** il modo di premerlo: senza il secondo
+   * controllo, chi ha appena acceso la camera col tasto e poi batte le mani si
+   * ritroverebbe la camera che si spegne.
+   */
+  useEffect(() => {
+    const applaudibile = impostazioni.aspettoSenzaCamera === 'personaggio' && !sessione.cameraAccesa
+    if (!applaudibile) return
+
+    const tasto = (evento: KeyboardEvent): void => {
+      if (evento.code !== 'Space' || evento.ctrlKey || evento.altKey || evento.metaKey) return
+      const dove = document.activeElement as HTMLElement | null
+      if (dove) {
+        const nome = dove.tagName
+        if (
+          nome === 'INPUT' ||
+          nome === 'TEXTAREA' ||
+          nome === 'BUTTON' ||
+          dove.isContentEditable
+        ) {
+          return
+        }
+      }
+      // Senza questo la pagina scorre a ogni battuta.
+      evento.preventDefault()
+      sessione.applaudi()
+    }
+
+    window.addEventListener('keydown', tasto)
+    return () => window.removeEventListener('keydown', tasto)
+  }, [impostazioni.aspettoSenzaCamera, sessione.cameraAccesa, sessione.applaudi, sessione])
 
   // Uno schermo messo a fuoco che smette di trasmettere lascerebbe la griglia
   // su un riquadro che non esiste piu'.
@@ -567,7 +706,8 @@ export default function Sala({
     audio: ModoAudioSistema,
     soloAudio: boolean,
     bitrateAudio: number,
-    permettiInterazione: boolean
+    permettiInterazione: boolean,
+    stereo: Stereo
   ): Promise<void> => {
     const aperto = scegliSorgente
     setScegliSorgente(null)
@@ -584,10 +724,27 @@ export default function Sala({
 
     // La scelta fatta qui vale per questa condivisione: quella di serie resta
     // nelle impostazioni e non viene riscritta da un ripensamento di un minuto.
-    await sessione.condividi(sorgente, preset, audio, soloAudio, bitrateAudio, permettiInterazione)
+    await sessione.condividi(
+      sorgente,
+      preset,
+      audio,
+      soloAudio,
+      bitrateAudio,
+      permettiInterazione,
+      stereo
+    )
   }
 
   const aggancio: PosizioneStriscia = impostazioni.posizioneStriscia ?? 'sotto'
+
+  /**
+   * L'atlante delle bocche, se e' stato scelto quel modo.
+   *
+   * Nullo quando la bocca e' quella disegnata: `Personaggio` guarda solo questo
+   * per decidere quale dei due sistemi usare, cosi' lo stile e l'immagine non
+   * possono raccontare due cose diverse.
+   */
+  const atlante = impostazioni.boccaStile === 'atlante' ? (impostazioni.atlanteBocca ?? null) : null
   const collegando = sessione.stato === ConnectionState.Reconnecting
 
   // I due posti per le condivisioni altrui. La propria non passa di qui: e'
@@ -611,21 +768,130 @@ export default function Sala({
    * fondo — cioe' da un'altra parte della stanza rispetto alla cosa da
    * cambiare.
    */
+  /**
+   * Come sta questo riquadro rispetto al sussurro in corso.
+   *
+   * Vanno in sfondo **le persone** e non le condivisioni, e la differenza e'
+   * voluta: sbiadire lo schermo di qualcuno mentre due ci stanno sussurrando
+   * sopra vorrebbe dire mettere in ombra proprio la cosa di cui si sta
+   * parlando. Sono i volti a passare dietro, che e' cio' che fa l'attenzione.
+   *
+   * Il proprio riquadro resta acceso come quello dell'altro: i due che
+   * sussurrano sono in primo piano tutti e due, non uno solo.
+   */
+  const statoSussurro = (r: DatiRiquadro): 'con' | 'sfondo' | undefined => {
+    if (!sussurro.con) return undefined
+    if (r.identita === sussurro.con && r.tipo === 'persona') return 'con'
+    if (r.locale || r.tipo !== 'persona') return undefined
+    return 'sfondo'
+  }
+
+  /*
+   * I due che sussurrano si guardano, e lo vedono solo loro.
+   *
+   * L'invito viaggia come messaggio diretto fra i due, quindi nessun altro sa
+   * che sta succedendo: sugli schermi degli altri quei due personaggi
+   * continuano a guardare chi ha la parola, come sempre. Qui invece si girano
+   * l'uno verso l'altro, ed e' l'unico posto del disegno in cui uno guarda
+   * qualcuno mentre sta parlando lui.
+   */
+  useEffect(() => {
+    sussurrano(sussurro.con ? `u${utente.id}` : null, sussurro.con)
+    return () => sussurrano(null, null)
+  }, [sussurro.con, utente.id])
+
   const azioniDi = (
     r: DatiRiquadro
-  ): { icona: React.ReactNode; testo: string; fai: () => void; pericolo?: boolean }[] | undefined => {
+  ):
+    | {
+        icona: React.ReactNode
+        testo: string
+        fai: () => void
+        pericolo?: boolean
+        spento?: boolean
+      }[]
+    | undefined => {
+    /*
+     * Sulle persone due cose, e nessuna delle due riguarda la stanza.
+     *
+     * **Il sussurro.** Parlare in un orecchio a qualcuno restando in chiamata:
+     * si chiede da qui perche' e' una cosa che si fa a *quella persona*, e il
+     * posto in cui si fanno le cose a una persona e' il suo riquadro. Sul
+     * proprio non c'e' — non ci si sussurra da soli — e mentre se ne ha gia'
+     * uno aperto le altre voci restano ma spente, cosi' si legge che il posto
+     * e' occupato invece di sembrare che la voce sia sparita.
+     *
+     * **Il link della browser source**, solo per chi fa dirette: presente e
+     * premibile se quella persona ha acconsentito, presente e grigio se non
+     * l'ha fatto. Grigio e non assente perche' l'assenza si legge come «questa
+     * cosa non esiste», e chi sta preparando una scena si metterebbe a cercare
+     * l'interruttore che ha gia' acceso. Grigio dice l'unica cosa vera: manca
+     * il suo si'.
+     */
+    if (r.tipo === 'persona') {
+      const voci: ReturnType<typeof azioniDi> = []
+
+      if (!r.locale) {
+        if (sussurro.con === r.identita) {
+          voci.push({
+            icona: <Fumetto />,
+            testo: t('Close the whisper'),
+            fai: sussurro.chiudi
+          })
+        } else if (sussurro.con) {
+          voci.push({
+            icona: <Fumetto />,
+            testo: t('You are already whispering with someone else'),
+            spento: true,
+            fai: () => {}
+          })
+        } else if (sussurro.inAttesa) {
+          voci.push({
+            icona: <Fumetto />,
+            testo: t('Waiting for an answer...'),
+            spento: true,
+            fai: () => {}
+          })
+        } else {
+          voci.push({
+            icona: <Fumetto />,
+            testo: t('Whisper to {nome}', { nome: r.nome }),
+            fai: () => sussurro.chiedi(r.identita)
+          })
+        }
+      }
+
+      if (impostazioni.browserSource) {
+        const link = sorgentiObs.linkDi(r.identita)
+        voci.push({
+          icona: <Catena />,
+          testo: link
+            ? t('Copy the browser source link')
+            : sorgentiObs.rifiutano.has(r.identita)
+              ? t('Browser source -- they said no')
+              : t('Browser source -- they have not agreed yet'),
+          spento: !link,
+          fai: () => {
+            if (link) void navigator.clipboard.writeText(link)
+          }
+        })
+      }
+
+      return voci.length > 0 ? voci : undefined
+    }
+
     if (r.tipo !== 'schermo') return undefined
 
     if (r.locale) {
       return [
         {
           icona: <Matita />,
-          testo: 'Cambia cosa sto condividendo',
+          testo: t('Change what I am sharing'),
           fai: () => setScegliSorgente({ modifica: r.id, soloAudio: false })
         },
         {
           icona: <SchermoStop />,
-          testo: 'Smetti di condividere',
+          testo: t('Stop sharing'),
           pericolo: true,
           fai: () => void sessione.smettiDiCondividere(r.id)
         }
@@ -641,7 +907,7 @@ export default function Sala({
         ? [
             {
               icona: <SchermoCondividi />,
-              testo: 'Guarda e ascolta',
+              testo: t('Watch and listen'),
               fai: () => sessione.guarda(r.id)
             }
           ]
@@ -656,7 +922,7 @@ export default function Sala({
     return [
       {
         icona: <SchermoStop />,
-        testo: 'Smetti di guardare e ascoltare — libera un posto',
+        testo: t('Stop watching and listening — frees up a slot'),
         fai: () => sessione.nonGuardare(r.id)
       }
     ]
@@ -696,11 +962,25 @@ export default function Sala({
     )
   }
 
+  /**
+   * C'e' una striscia da nascondere, cioe' c'e' qualcun altro.
+   *
+   * Da soli in chiamata la striscia e' vuota: il pulsante che la nasconde
+   * resterebbe li' a fare niente, e schiacciarlo o non schiacciarlo darebbe
+   * esattamente la stessa schermata.
+   */
+  const daNascondere = striscia.length > 0
+
   // La combinazione richiesta per la vera superficie video: chiamata a tutta
-  // applicazione, un riquadro in primo piano e la striscia degli altri
-  // nascosta. In tutti gli altri casi restano i margini che separano le
-  // tessere e fanno posto alle barre dell'overlay.
-  const aTuttaSuperficie = schermoIntero.attivo && inPrimoPiano && soloGrande
+  // applicazione, un riquadro in primo piano e nessuna striscia intorno. In
+  // tutti gli altri casi restano i margini che separano le tessere e fanno
+  // posto alle barre dell'overlay.
+  //
+  // «Nessuna striscia» e non «striscia nascosta»: da soli non c'e' niente da
+  // nascondere, e pretendere lo stesso una scelta che non si puo' piu' fare
+  // vorrebbe dire un pieno schermo che non arriva mai ai bordi proprio quando
+  // non c'e' nient'altro da guardare.
+  const aTuttaSuperficie = schermoIntero.attivo && inPrimoPiano && (soloGrande || !daNascondere)
 
   /**
    * Il tragitto, quando qualcuno va in sovraimpressione o torna nella griglia.
@@ -736,13 +1016,13 @@ export default function Sala({
             aperto={trascrizioneAperta}
             chiudi={() => setTrascrizioneAperta(false)}
             quandoCambia={setTrascrizioneAttiva}
+            quandoPossibile={setTrascrizionePossibile}
           />
         )}
         <BarraRegistrazione registratore={registratore} />
-        {/* La domanda di chi vuole registrarti, davanti a tutto. Non dentro al
-            pannello della registrazione: quello si apre a richiesta, e una
-            domanda che aspetta dentro a un cassetto non e' una domanda. */}
-        <ChiedePermesso registratore={registratore} />
+        {/* E l'attesa di un sussurro, nella stessa colonna: sono tutte cose
+            che stanno succedendo adesso e che non devono coprirsi. */}
+        <BarraSussurro sussurro={sussurro} />
       </div>
       {/* L'intestazione non e' piu' una fascia fissa: nome del canale,
           riascolto e chat sono passati nella barra alta dell'overlay, che
@@ -770,12 +1050,12 @@ export default function Sala({
         >
           {sessione.audioBloccato && (
             <Avviso tono="attenzione">
-              Il browser non lascia partire il suono finche' non tocchi la pagina.{' '}
+              {t('The browser will not start the sound until you touch the page.')}{' '}
               <button
                 className="underline underline-offset-2"
                 onClick={() => void sessione.sbloccaAudio()}
               >
-                Attiva l'audio
+                {t('Turn the audio on')}
               </button>
             </Avviso>
           )}
@@ -800,10 +1080,10 @@ export default function Sala({
           {/* Detto una volta e piccolo: due gesti che non si scoprono da soli,
               e che dopo averli letti una volta non si dimenticano piu'. */}
           {grande?.tipo === 'schermo' && (
-            <p className="pointer-events-none absolute right-4 bottom-2 z-10 text-[11px] text-testo-3 opacity-0 transition-opacity group-hover/sala:opacity-100">
-              rotella per ingrandire · clic per indicare · icona in basso a destra per la
-              sovraimpressione
-            </p>
+            <Didascalia come="p" className="pointer-events-none absolute right-4 bottom-2 z-10 opacity-0 transition-opacity group-hover/sala:opacity-100">
+              {t('wheel to zoom — click to point — icon at the bottom right for the foreground'
+              )}
+            </Didascalia>
           )}
 
           {sessione.riascoltoInCorso && (
@@ -816,7 +1096,7 @@ export default function Sala({
 
           {riquadri.length === 0 ? (
             <div className="flex flex-1 items-center justify-center">
-              <span className="respiro text-testo-3">mi collego…</span>
+              <span className="respiro text-testo-3">{t('connecting...')}</span>
             </div>
           ) : (
             <>
@@ -855,6 +1135,14 @@ export default function Sala({
                         />
                       ) : grande ? (
                         <Riquadro
+                          livelloVoce={sessione.livelloVoce}
+                          applausoVoce={sessione.applausoVoce}
+                          boccaVoce={sessione.boccaVoce}
+                          curvaTremore={impostazioni.tremoreCorpo}
+                          curvaOcchi={impostazioni.aperturaOcchi}
+                          atlanteBocca={atlante}
+                          sussurro={statoSussurro(grande)}
+                          chiudiSussurro={sussurro.chiudi}
                           dati={grande}
                           nuovo={!gia.current.has(grande.id)}
                           foto={fotoDi(grande.identita)}
@@ -903,46 +1191,58 @@ export default function Sala({
                           <div
                             key={riquadro.id}
                             {...trascina}
-                            className={`aspect-video shrink-0 ${
+                            className={`relative aspect-video shrink-0 ${
                               aggancio === 'sotto' || aggancio === 'sopra' ? 'h-full' : 'w-full'
-                            } ${className}`}
+                            }`}
                           >
-                            <Riquadro
-                              dati={riquadro}
-                              nuovo={!gia.current.has(riquadro.id)}
-                              foto={fotoDi(riquadro.identita)}
-                              mostraStatistiche={impostazioni.mostraStatistiche}
-                              specchiaCamera={impostazioni.specchiaCamera ?? true}
-                              aFuoco={false}
-                              volumi={vociDi(riquadro)}
-                              puntatori={puntatoriDi(riquadro)}
-                              // Niente `quandoPunta` qui: da piccolo un
-                              // riquadro non si indica. I "guarda qui" degli
-                              // altri si vedono lo stesso — arrivano da
-                              // `puntatori` — ma mandarne uno vuole
-                              // l'immagine grande, dove si vede davvero cosa
-                              // si sta toccando. Da qui il clic serve a
-                              // portarsi la condivisione davanti, che e' cio'
-                              // che uno intende facendolo.
-                              quandoMenu={(x, y) => setMenu({ x, y, id: riquadro.id })}
-                              quandoScelto={() => metti(riquadro)}
-                              guarda={
-                                daSbloccare(riquadro)
-                                  ? () => sessione.guarda(riquadro.id)
-                                  : undefined
-                              }
-                              nonGuardare={
-                                daSbloccare(riquadro)
-                                  ? () => sessione.nonGuardare(riquadro.id)
-                                  : undefined
-                              }
-                              smettiDiCondividere={
-                                riquadro.locale && riquadro.tipo === 'schermo'
-                                  ? () => void sessione.smettiDiCondividere(riquadro.id)
-                                  : undefined
-                              }
-                              puoiGuardare={postiLiberi}
-                            />
+                            <PostoVuoto mostra={trascinato === riquadro.id} />
+                            <div data-trascina className={`h-full w-full ${className}`}>
+                              <Riquadro
+                                livelloVoce={sessione.livelloVoce}
+                                applausoVoce={sessione.applausoVoce}
+                                boccaVoce={sessione.boccaVoce}
+                                curvaTremore={impostazioni.tremoreCorpo}
+                                curvaOcchi={impostazioni.aperturaOcchi}
+                                atlanteBocca={atlante}
+                                sussurro={statoSussurro(riquadro)}
+                                chiudiSussurro={sussurro.chiudi}
+                                dati={riquadro}
+                                nuovo={!gia.current.has(riquadro.id)}
+                                foto={fotoDi(riquadro.identita)}
+                                mostraStatistiche={impostazioni.mostraStatistiche}
+                                specchiaCamera={impostazioni.specchiaCamera ?? true}
+                                aFuoco={false}
+                                trascinato={trascinato === riquadro.id}
+                                volumi={vociDi(riquadro)}
+                                puntatori={puntatoriDi(riquadro)}
+                                // Niente `quandoPunta` qui: da piccolo un
+                                // riquadro non si indica. I "guarda qui" degli
+                                // altri si vedono lo stesso — arrivano da
+                                // `puntatori` — ma mandarne uno vuole
+                                // l'immagine grande, dove si vede davvero cosa
+                                // si sta toccando. Da qui il clic serve a
+                                // portarsi la condivisione davanti, che e' cio'
+                                // che uno intende facendolo.
+                                quandoMenu={(x, y) => setMenu({ x, y, id: riquadro.id })}
+                                quandoScelto={() => metti(riquadro)}
+                                guarda={
+                                  daSbloccare(riquadro)
+                                    ? () => sessione.guarda(riquadro.id)
+                                    : undefined
+                                }
+                                nonGuardare={
+                                  daSbloccare(riquadro)
+                                    ? () => sessione.nonGuardare(riquadro.id)
+                                    : undefined
+                                }
+                                smettiDiCondividere={
+                                  riquadro.locale && riquadro.tipo === 'schermo'
+                                    ? () => void sessione.smettiDiCondividere(riquadro.id)
+                                    : undefined
+                                }
+                                puoiGuardare={postiLiberi}
+                              />
+                            </div>
                           </div>
                         )
                       })}
@@ -1035,38 +1335,51 @@ export default function Sala({
                       const trascina = presa(riquadro.id)
                       const className = segnoTrascinamento(riquadro.id)
                       return (
-                        <div
-                          key={riquadro.id}
-                          {...trascina}
-                          className={`${className} overflow-hidden`}
-                        >
-                          <Riquadro
-                            dati={riquadro}
-                            nuovo={!gia.current.has(riquadro.id)}
-                            foto={fotoDi(riquadro.identita)}
-                            mostraStatistiche={impostazioni.mostraStatistiche}
-                            specchiaCamera={impostazioni.specchiaCamera ?? true}
-                            aFuoco={false}
-                            volumi={vociDi(riquadro)}
-                            puntatori={puntatoriDi(riquadro)}
-                            // Come nella striscia: si indica solo da grandi.
-                            quandoMenu={(x, y) => setMenu({ x, y, id: riquadro.id })}
-                            quandoScelto={() => metti(riquadro)}
-                            guarda={
-                              daSbloccare(riquadro) ? () => sessione.guarda(riquadro.id) : undefined
-                            }
-                            nonGuardare={
-                              daSbloccare(riquadro)
-                                ? () => sessione.nonGuardare(riquadro.id)
-                                : undefined
-                            }
-                            smettiDiCondividere={
-                              riquadro.locale && riquadro.tipo === 'schermo'
-                                ? () => void sessione.smettiDiCondividere(riquadro.id)
-                                : undefined
-                            }
-                            puoiGuardare={postiLiberi}
-                          />
+                        <div key={riquadro.id} {...trascina} className="relative">
+                          <PostoVuoto mostra={trascinato === riquadro.id} />
+                          <div
+                            data-trascina
+                            className={`h-full w-full overflow-hidden ${className}`}
+                          >
+                            <Riquadro
+                              livelloVoce={sessione.livelloVoce}
+                              applausoVoce={sessione.applausoVoce}
+                              boccaVoce={sessione.boccaVoce}
+                              curvaTremore={impostazioni.tremoreCorpo}
+                              curvaOcchi={impostazioni.aperturaOcchi}
+                              atlanteBocca={atlante}
+                              sussurro={statoSussurro(riquadro)}
+                              chiudiSussurro={sussurro.chiudi}
+                              dati={riquadro}
+                              nuovo={!gia.current.has(riquadro.id)}
+                              foto={fotoDi(riquadro.identita)}
+                              mostraStatistiche={impostazioni.mostraStatistiche}
+                              specchiaCamera={impostazioni.specchiaCamera ?? true}
+                              aFuoco={false}
+                              trascinato={trascinato === riquadro.id}
+                              volumi={vociDi(riquadro)}
+                              puntatori={puntatoriDi(riquadro)}
+                              // Come nella striscia: si indica solo da grandi.
+                              quandoMenu={(x, y) => setMenu({ x, y, id: riquadro.id })}
+                              quandoScelto={() => metti(riquadro)}
+                              guarda={
+                                daSbloccare(riquadro)
+                                  ? () => sessione.guarda(riquadro.id)
+                                  : undefined
+                              }
+                              nonGuardare={
+                                daSbloccare(riquadro)
+                                  ? () => sessione.nonGuardare(riquadro.id)
+                                  : undefined
+                              }
+                              smettiDiCondividere={
+                                riquadro.locale && riquadro.tipo === 'schermo'
+                                  ? () => void sessione.smettiDiCondividere(riquadro.id)
+                                  : undefined
+                              }
+                              puoiGuardare={postiLiberi}
+                            />
+                          </div>
                         </div>
                       )
                     })}
@@ -1108,7 +1421,9 @@ export default function Sala({
                     ? 'cambia-audio'
                     : 'cambia-video'
               }
-              conferma={(s, p, a, solo, bit, inter) => void condividi(s, p, a, solo, bit, inter)}
+              conferma={(s, p, a, solo, bit, inter, tre) =>
+                void condividi(s, p, a, solo, bit, inter, tre)
+              }
               chiudi={() => setScegliSorgente(null)}
             />
           )}
@@ -1195,8 +1510,13 @@ export default function Sala({
               }
             : undefined
         }
+        // Cio' che non funziona non si mostra: senza un modello di
+        // trascrizione configurato sul NAS il pulsante non ha niente da
+        // aprire, e un pulsante che apre un pannello che dice «non si puo'»
+        // e' un giro lungo per non fare niente. E' la stessa regola dei
+        // pulsanti AI nel compositore.
         trascrizione={
-          canaleVocale
+          canaleVocale && trascrizionePossibile
             ? {
                 aperta: trascrizioneAperta,
                 attiva: trascrizioneAttiva,
@@ -1208,7 +1528,9 @@ export default function Sala({
         // condivisione come le altre, e nascondere le persone e' la stessa
         // cosa che si vuole fare.
         soloGrande={
-          inPrimoPiano ? { attivo: soloGrande, alterna: () => setSoloGrande((v) => !v) } : undefined
+          inPrimoPiano && daNascondere
+            ? { attivo: soloGrande, alterna: () => setSoloGrande((v) => !v) }
+            : undefined
         }
         // Nell'overlay solo quando l'invito non e' gia' una tessera: le due
         // forme si escludono, e a deciderlo e' chi sa com'e' fatta la griglia.
@@ -1217,6 +1539,16 @@ export default function Sala({
         colonne={colonne}
         schermoIntero={schermoIntero}
         tornaAiServer={tornaAiServer}
+        // Solo quando c'e' davvero un personaggio su cui far comparire delle
+        // mani: con la camera accesa gli altri vedono la faccia vera, e un
+        // pulsante che non produce niente e' peggio di un pulsante che non
+        // c'e'.
+        applaudi={
+          impostazioni.aspettoSenzaCamera === 'personaggio' && !sessione.cameraAccesa
+            ? sessione.applaudi
+            : undefined
+        }
+        suoni={{ pulsantiera, io: utente.id }}
         alternaMicrofono={() => void sessione.alternaMicrofono()}
         alternaCamera={() => void sessione.alternaCamera()}
         apriCondivisione={() => setScegliSorgente({ modifica: null, soloAudio: false })}
@@ -1245,9 +1577,9 @@ export default function Sala({
             <MenuRiquadro
               x={menu.x}
               y={menu.y}
-              titolo={youtube.stato.titolo || 'Video condiviso'}
-              sottotitolo="YouTube"
-              cosa="il video"
+              titolo={youtube.stato.titolo || t('Shared video')}
+              sottotitolo={t('YouTube')}
+              cosa={t('the video')}
               voci={[
                 {
                   chiave: 'youtube',
@@ -1274,7 +1606,9 @@ export default function Sala({
                   ? [
                       {
                         icona: staSuonando(youtube) ? <Pausa /> : <Play />,
-                        testo: staSuonando(youtube) ? 'Metti in pausa per tutti' : 'Riproduci per tutti',
+                        testo: staSuonando(youtube)
+                          ? t('Pause for everyone')
+                          : t('Play for everyone'),
                         fai: () =>
                           void media.comanda(youtube.id, {
                             azione: staSuonando(youtube) ? 'pausa' : 'play'
@@ -1282,12 +1616,12 @@ export default function Sala({
                       },
                       {
                         icona: <Riavvolgi />,
-                        testo: 'Ricomincia da capo',
+                        testo: t('Start over'),
                         fai: () => void media.comanda(youtube.id, { azione: 'riparti' })
                       },
                       {
                         icona: <Chiudi />,
-                        testo: 'Chiudi il video per tutti',
+                        testo: t('Close the video for everyone'),
                         pericolo: true,
                         fai: () => void media.chiudi(youtube.id)
                       }
@@ -1307,7 +1641,7 @@ export default function Sala({
             y={menu.y}
             titolo={suo.nome}
             sottotitolo={suo.tipo === 'schermo' ? suo.etichetta : undefined}
-            cosa={suo.tipo === 'schermo' ? 'lo schermo' : 'la voce'}
+            cosa={suo.tipo === 'schermo' ? t('the screen') : t('the voice')}
             voci={vociDi(suo)}
             aFuoco={grande?.id === suo.id}
             metti={() => (grande?.id === suo.id ? togli() : metti(suo))}
@@ -1360,6 +1694,31 @@ export default function Sala({
           />
         )
       })()}
+
+      {/* La domanda di chi vuole registrarti, ultima di tutte.
+
+          Stava nella colonna qui sopra, insieme alla barra rossa, e da li' non
+          si poteva rispondere: quella colonna e' `pointer-events-none` perche'
+          il vuoto fra una barra e l'altra non rubi i clic al video, e la
+          finestra ereditava la stessa regola. Si vedeva, si leggeva, e i clic
+          sui due pulsanti finivano sui riquadri che ci stavano sotto — chi
+          veniva chiamato in causa non aveva modo di dire ne' si' ne' no.
+
+          Qui e' l'ultimo figlio della sala, fuori da qualunque involucro che
+          lasci passare i clic. E' una domanda che ferma tutto: chi la fa sta
+          aspettando, e finche' non ha risposta non succede niente. */}
+      <ChiedePermesso registratore={registratore} />
+
+      {/* E quella delle browser source, che e' la stessa domanda su un'altra
+          cosa: non «posso registrarti» ma «posso tenere una finestra aperta su
+          di te mentre trasmetto». Due finestre e non una perche' sono due
+          permessi diversi, e uno non implica l'altro. */}
+      <ChiedePermessoSorgente sorgenti={sorgentiObs} />
+
+      {/* E l'invito a sussurrare, che e' la terza domanda di questa stanza e la
+          piu' piccola delle tre: non chiede il permesso di prendere qualcosa,
+          chiede se hai voglia di parlare. */}
+      <InvitoSussurro sussurro={sussurro} />
     </div>
   )
 }
@@ -1373,7 +1732,8 @@ function AutoWriter({
   moderatore,
   aperto,
   chiudi,
-  quandoCambia
+  quandoCambia,
+  quandoPossibile
 }: {
   api: Api
   canale: number
@@ -1394,7 +1754,18 @@ function AutoWriter({
   chiudi: () => void
   /** Dice alla sala se sta trascrivendo, per il pallino sul pulsante. */
   quandoCambia: (attiva: boolean) => void
+  /**
+   * Dice alla sala se la funzione esiste, per far esistere il pulsante.
+   *
+   * Chi interroga il server e' questo pannello; chi disegna il pulsante e' la
+   * barra alta, dall'altra parte della sala. Senza questo filo il pulsante
+   * c'era sempre — anche sui NAS dove nessuno ha configurato un modello di
+   * trascrizione — e premerlo apriva un riquadro che non sapeva fare altro
+   * che restare li'.
+   */
+  quandoPossibile: (possibile: boolean) => void
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const [disponibile, setDisponibile] = useState<boolean | null>(null)
   const [stato, setStato] = useState<SessioneAutoWriter | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
@@ -1405,28 +1776,31 @@ function AutoWriter({
     let vivo = true
     let supportato = true
     const carica = (): void => {
-      void api.autoWriter(canale).then((r) => {
-        if (!vivo) return
-        setDisponibile(r.disponibile)
-        setStato(r.sessione)
-        setMotivoIndisponibile(r.disponibile ? null : 'provider')
-        setErrore(null)
-      }).catch((e) => {
-        if (!vivo) return
-        if (e instanceof ErroreApi && e.stato === 404) {
-          // Un client nuovo puo' parlare per qualche minuto con il container
-          // precedente durante un aggiornamento. Non ha senso ripetere la
-          // stessa richiesta ogni tre secondi ne' coprire la chiamata con un
-          // errore enorme: la funzione e' semplicemente indisponibile finche'
-          // il server non viene ricostruito.
-          supportato = false
-          setDisponibile(false)
-          setMotivoIndisponibile('server')
+      void api
+        .autoWriter(canale)
+        .then((r) => {
+          if (!vivo) return
+          setDisponibile(r.disponibile)
+          setStato(r.sessione)
+          setMotivoIndisponibile(r.disponibile ? null : 'provider')
           setErrore(null)
-          return
-        }
-        setErrore((e as Error).message)
-      })
+        })
+        .catch((e) => {
+          if (!vivo) return
+          if (e instanceof ErroreApi && e.stato === 404) {
+            // Un client nuovo puo' parlare per qualche minuto con il container
+            // precedente durante un aggiornamento. Non ha senso ripetere la
+            // stessa richiesta ogni tre secondi ne' coprire la chiamata con un
+            // errore enorme: la funzione e' semplicemente indisponibile finche'
+            // il server non viene ricostruito.
+            supportato = false
+            setDisponibile(false)
+            setMotivoIndisponibile('server')
+            setErrore(null)
+            return
+          }
+          setErrore((e as Error).message)
+        })
     }
     carica()
     const giro = window.setInterval(() => supportato && carica(), 3000)
@@ -1488,9 +1862,9 @@ function AutoWriter({
       ? {
           chiave: 'autowriter',
           gravita: 'attenzione',
-          titolo: 'Auto Writer non è disponibile',
-          dettaglio:
-            'Il server è più vecchio dell\'applicazione e non conosce Auto Writer. Va aggiornato il server.'
+          titolo: t('Auto Writer is not available'),
+          dettaglio: t('The server is older than the app and does not know about Auto Writer. The server needs updating.'
+          )
         }
       : null
   )
@@ -1508,6 +1882,9 @@ function AutoWriter({
 
   const attiva = stato?.stato === 'attiva'
   useEffect(() => quandoCambia(attiva), [attiva, quandoCambia])
+  // `null` e' «non si sa ancora», e non si sa ancora vuol dire di no: il
+  // pulsante compare quando c'e' una risposta, non prima.
+  useEffect(() => quandoPossibile(disponibile === true), [disponibile, quandoPossibile])
 
   // Chiuso e senza sessione non c'e' niente da mostrare. Con una sessione
   // aperta invece si mostra sempre, che il pannello sia stato chiesto o no:
@@ -1523,21 +1900,37 @@ function AutoWriter({
     <aside className="pointer-events-auto w-full rounded-xl border border-bordo bg-fondo-2/95 p-2.5 shadow-xl backdrop-blur">
       <div className="flex items-center gap-2 text-xs">
         <span className={attiva ? 'text-male' : 'text-testo-2'}>
-          ● Auto Writer {attiva ? 'sta trascrivendo' : stato ? 'attende il consenso' : ''}
+          ● Auto Writer{' '}
+          {attiva ? t('is transcribing') : stato ? t('waiting for consent') : ''}
         </span>
         {!stato && disponibile && (
           <button className="ml-auto text-vivo underline" onClick={() => void azione(() => api.avviaAutoWriter(canale))}>
-            Richiedi attivazione
+            {t('Request activation')}
           </button>
         )}
         {stato && mioConsenso === null && (
           <span className="ml-auto flex gap-2">
-            <button className="text-ok underline" onClick={() => void azione(() => api.consensoAutoWriter(canale, true))}>Acconsento</button>
-            <button className="text-male underline" onClick={() => void azione(() => api.consensoAutoWriter(canale, false))}>Rifiuto</button>
+            <button
+              className="text-ok underline"
+              onClick={() => void azione(() => api.consensoAutoWriter(canale, true))}
+            >
+              {t('I agree')}
+            </button>
+            <button
+              className="text-male underline"
+              onClick={() => void azione(() => api.consensoAutoWriter(canale, false))}
+            >
+              {t('I refuse')}
+            </button>
           </span>
         )}
         {stato && (stato.richiestoDa === io.id || moderatore) && (
-          <button className="ml-auto text-male underline" onClick={() => void azione(() => api.fermaAutoWriter(canale))}>Ferma</button>
+          <button
+            className="ml-auto text-male underline"
+            onClick={() => void azione(() => api.fermaAutoWriter(canale))}
+          >
+            {t('Stop')}
+          </button>
         )}
         {/* La croce chiude il pannello, non la sessione. C'e' solo quando non
             c'e' niente in ballo: con una richiesta di consenso in piedi
@@ -1546,8 +1939,8 @@ function AutoWriter({
         {!stato && (
           <button
             onClick={chiudi}
-            title="Chiudi"
-            aria-label="Chiudi"
+            title={t('Close')}
+            aria-label={t('Close')}
             className="-my-1 ml-1 shrink-0 rounded-lg p-1 text-testo-3 transition-colors hover:bg-fondo-3 hover:text-testo"
           >
             <Chiudi className="h-3.5 w-3.5" />
@@ -1559,12 +1952,10 @@ function AutoWriter({
           pannello e senza niente in corso. E' la domanda che si fa la prima
           volta, e finora l'unica risposta era provare a premere. */}
       {!stato && disponibile && (
-        <p className="mt-1 text-[11px] leading-snug text-testo-3">
-          Trasforma in testo quello che si dice qui dentro. Chiedendo
-          l&apos;attivazione la richiesta compare a tutti i presenti: ognuno
-          decide per sé, chi accetta viene trascritto e chi rifiuta no. Nessun
-          audio parte senza un sì.
-        </p>
+        <Didascalia come="p" className="mt-1 leading-snug">
+          {t('It turns what is said in here into text. Asking for activation puts the request in front of everyone present: each decides for themselves, whoever accepts is transcribed and whoever refuses is not. No audio goes anywhere without a yes.'
+          )}
+        </Didascalia>
       )}
 
       {/* Niente provider configurato. Prima qui non compariva niente — nessun
@@ -1573,38 +1964,62 @@ function AutoWriter({
           capiva da dove si attivasse. Detto solo a chi apre apposta, che e'
           la persona che se lo sta chiedendo. */}
       {!stato && disponibile === false && (
-        <p className="mt-1 text-[11px] leading-snug text-testo-3">
+        <Didascalia come="p" className="mt-1 leading-snug">
           {motivoIndisponibile === 'server'
-            ? "Il server è più vecchio dell'applicazione e non conosce Auto Writer: va aggiornato il server."
-            : "Su questo server non è configurato nessun modello di riconoscimento vocale, quindi non c'è niente da attivare. Si accende dal NAS, con le variabili TALK_AI_API_KEY e TALK_AI_STT_MODEL sul container di PulseTalk."}
-        </p>
+            ? t('The server is older than the app and does not know about Auto Writer: the server needs updating.'
+              )
+            : t('No speech recognition model is configured on this server, so there is nothing to switch on. It gets set up from the NAS, with the TALK_AI_API_KEY and TALK_AI_STT_MODEL variables on the PulseTalk container.'
+              )}
+        </Didascalia>
       )}
 
       {stato?.stato === 'consenso' && (
-        <p className="mt-1 text-[11px] text-testo-3">
-          Richiesto da {profili.get(stato.richiestoDa)?.nome ?? 'un partecipante'} tramite {stato.provider}. Ognuno decide per sé: chi accetta viene trascritto, chi rifiuta no, e la stanza va avanti comunque.
-        </p>
+        <Didascalia come="p" className="mt-1">
+          {t('Requested by {chi} through {servizio}. Each person decides for themselves: whoever accepts is transcribed, whoever refuses is not, and the room carries on anyway.', {
+            chi: profili.get(stato.richiestoDa)?.nome ?? t('a participant'),
+            servizio: stato.provider
+          })}
+        </Didascalia>
       )}
       {stato?.segmenti.length ? (
         <div className="mt-2 max-h-28 overflow-y-auto rounded-lg bg-fondo p-2 text-xs">
           {stato.segmenti.slice(-6).map((s) => (
-            <p key={s.id}><span className="text-vivo">{s.parlante ? profili.get(s.parlante)?.nome ?? 'Partecipante' : 'Non identificato'}:</span> {s.testo}</p>
+            <p key={s.id}>
+              <span className="text-vivo">
+                {s.parlante
+                  ? (profili.get(s.parlante)?.nome ?? t('Participant'))
+                  : t('Unidentified')}
+                :
+              </span>{' '}
+              {s.testo}
+            </p>
           ))}
           <button
             className="mt-1 text-vivo underline"
-            onClick={() => void api.riassumiAutoWriter(canale).then((r) => setRiassunto(r.riassunto)).catch((e) => setErrore((e as Error).message))}
+            onClick={() =>
+              void api
+                .riassumiAutoWriter(canale)
+                .then((r) => setRiassunto(r.riassunto))
+                .catch((e) => setErrore((e as Error).message))
+            }
           >
-            Riassumi conversazione
+            {t('Summarise the conversation')}
           </button>
         </div>
       ) : null}
       {riassunto && (
-        <div className="mt-2 rounded-lg border border-vivo/30 p-2 text-[11px] text-testo-2">
-          <p className="font-medium text-vivo">Riassunto generato dall’AI</p>
-          {Object.entries(riassunto).map(([titolo, voci]) => voci.length ? <p key={titolo}><b>{titolo}:</b> {voci.join(' · ')}</p> : null)}
-        </div>
+        <Didascalia come="div" tono="secondario" className="mt-2 rounded-lg border border-vivo/30 p-2">
+          <p className="font-medium text-vivo">{t('Summary generated by the AI')}</p>
+          {Object.entries(riassunto).map(([titolo, voci]) =>
+            voci.length ? (
+              <p key={titolo}>
+                <b>{titolo}:</b> {voci.join(' · ')}
+              </p>
+            ) : null
+          )}
+        </Didascalia>
       )}
-      {errore && <p className="mt-1 text-[11px] text-male">{errore}</p>}
+      {errore && <Didascalia come="p" tono="male" className="mt-1">{t(errore)}</Didascalia>}
     </aside>
   )
 }
@@ -1626,6 +2041,7 @@ function BarraRiascolto({
   durata: number
   ferma: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [adesso, setAdesso] = useState(Date.now())
 
   useEffect(() => {
@@ -1639,7 +2055,7 @@ function BarraRiascolto({
   return (
     <div className="flex shrink-0 items-center gap-3 rounded-lg border border-vivo/40 bg-vivo/10 px-3 py-2 text-sm text-vivo">
       <Riavvolgi className="h-4 w-4 shrink-0" />
-      <span className="shrink-0">riascolto gli ultimi {Math.round(durata)} secondi</span>
+      <span className="shrink-0">{t('replaying the last {secondi} seconds', { secondi: Math.round(durata) })}</span>
       <div className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-vivo/20">
         <div
           className="h-full rounded-full bg-vivo transition-[width] duration-100 ease-linear"
@@ -1648,8 +2064,8 @@ function BarraRiascolto({
       </div>
       <button
         onClick={ferma}
-        title="Torna al vivo"
-        aria-label="Torna al vivo"
+        title={t('Back to live')}
+        aria-label={t('Back to live')}
         className="shrink-0 rounded p-1 hover:bg-vivo/20"
       >
         <Chiudi className="h-4 w-4" />
@@ -1671,6 +2087,30 @@ const VERSO: Record<PosizioneStriscia, string> = {
   sopra: 'flex-col-reverse',
   sinistra: 'flex-row-reverse',
   destra: 'flex-row'
+}
+
+/**
+ * Il posto che il riquadro trascinato ha lasciato libero.
+ *
+ * Sta dentro alla cella, che durante il trascinamento resta ferma dov'era:
+ * quello che si muove e' il figlio. Il segno serve a rispondere alla domanda
+ * che ci si fa mentre si trascina — «da dove l'ho preso, e dove torna se
+ * lascio qui» — che senza era affidata alla memoria.
+ *
+ * Giallo come il riquadro che se n'e' andato, perche' sono la stessa cosa vista
+ * da due parti: l'occhio deve poter legare il buco a cio' che ci stava dentro.
+ * Tratteggiato e quasi vuoto pero', e senza le righette: quelle stanno sulla
+ * cosa che si muove, e mettercele anche qui darebbe due cantieri per un solo
+ * spostamento.
+ */
+function PostoVuoto({ mostra }: { mostra: boolean }): React.JSX.Element | null {
+  if (!mostra) return null
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 rounded-xl border-2 border-dashed border-attenzione/45 bg-attenzione/[0.04]"
+    />
+  )
 }
 
 /**

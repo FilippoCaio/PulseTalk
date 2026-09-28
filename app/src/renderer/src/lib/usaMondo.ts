@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Evento, Spazio } from '@shared/tipi'
 import type { Api } from './api'
+import { traduciOra } from './usaLingua'
 
 /**
  * Cosa c'e' e cosa succede.
@@ -122,7 +123,7 @@ export function usaMondo(api: Api | null): {
 
         for (const iscritto of iscritti.current) iscritto(evento)
       },
-      (e) => setErrore(`${e.message} Riprovo…`)
+      (e) => setErrore(`${e.message} ${traduciOra('Trying again…')}`)
     )
   }, [api, ricarica, contaNonLetti])
 

@@ -26,6 +26,7 @@ import { AVVISI, leggiPreferenze, scriviPreferenze } from '../avvisi.mjs';
 import { richiedeRuolo } from '../auth.mjs';
 import { indirizzoValido } from '../posta.mjs';
 import { cifra, creaFreno, problemaConLaPassword, verifica } from '../password.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 /** Quanto vale un codice. Corto: e' una cosa che si fa subito o non si fa. */
 const VALIDO_MINUTI = 15;
@@ -101,7 +102,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
   app.put('/api/io/avvisi', { onRequest: richiedeRuolo('ospite') }, async (richiesta, risposta) => {
     const attuale = db.utente(richiesta.utente.id);
     if (!attuale?.email || !attuale.emailConfermata) {
-      return risposta.code(409).send({ errore: 'prima serve un indirizzo confermato' });
+      return risposta.code(409).send({ errore: frase('a confirmed address is needed first') });
     }
 
     db.impostaAvvisi(
@@ -127,26 +128,26 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
    */
   app.post('/api/io/email', { onRequest: richiedeRuolo('ospite') }, async (richiesta, risposta) => {
     if (!servizi.posta.disponibile) {
-      return risposta.code(501).send({ errore: 'su questo server la posta non e\' configurata' });
+      return risposta.code(501).send({ errore: frase('mail is not configured on this server') });
     }
 
     const attuale = db.utente(richiesta.utente.id);
     const { indirizzo, password } = richiesta.body ?? {};
 
     if (!attuale?.password) {
-      return risposta.code(409).send({ errore: 'questo account non ha ancora una password' });
+      return risposta.code(409).send({ errore: frase('this account does not have a password yet') });
     }
 
     await frenoUtenteAttendi(frenoCodice, attuale.id);
     if (!(await verifica(password, attuale.password))) {
       frenoCodice.sbagliato(`email:${attuale.id}`);
-      return risposta.code(403).send({ errore: 'la password non e\' corretta' });
+      return risposta.code(403).send({ errore: frase('the password is not correct') });
     }
     frenoCodice.riuscito(`email:${attuale.id}`);
 
     const pulito = String(indirizzo ?? '').trim().toLowerCase();
     if (!indirizzoValido(pulito)) {
-      return risposta.code(400).send({ errore: 'questo non sembra un indirizzo di posta' });
+      return risposta.code(400).send({ errore: frase('this does not look like an email address') });
     }
 
     // Un indirizzo confermato appartiene a un account solo. Due account con la
@@ -154,7 +155,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
     // entrambi, e che il recupero non sa piu' di quale sta parlando.
     const gia = db.utentePerEmail(pulito);
     if (gia && gia.id !== attuale.id) {
-      return risposta.code(409).send({ errore: 'questo indirizzo e\' gia\' collegato a un altro account' });
+      return risposta.code(409).send({ errore: frase('this address is already linked to another account') });
     }
 
     db.impostaEmail(attuale.id, pulito);
@@ -176,7 +177,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
       // niente da proteggere, e sapere che il server di posta rifiuta e'
       // esattamente cio' che serve a chi amministra.
       richiesta.log.error({ errore: errore.message }, 'invio della conferma fallito');
-      return risposta.code(502).send({ errore: `non sono riuscito a spedire: ${errore.message}` });
+      return risposta.code(502).send({ errore: riempi('I could not send it: {errore}', { errore: errore.message }) });
     }
 
     richiesta.log.info({ utente: attuale.id }, 'codice di conferma spedito');
@@ -185,7 +186,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
 
   app.post('/api/io/email/conferma', { onRequest: richiedeRuolo('ospite') }, async (richiesta, risposta) => {
     const attuale = db.utente(richiesta.utente.id);
-    if (!attuale?.email) return risposta.code(409).send({ errore: 'non c\'e\' nessun indirizzo da confermare' });
+    if (!attuale?.email) return risposta.code(409).send({ errore: frase('there is no address to confirm') });
 
     const esito = db.consumaCodice({
       scopo: 'conferma',
@@ -197,7 +198,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
     // Il codice dice di chi e'. Un codice valido ma di un'altra persona non
     // deve poter confermare l'indirizzo di questa: e' improbabile, ma
     // "improbabile" non e' una condizione da cui dipendere.
-    if (esito.utente !== attuale.id) return risposta.code(400).send({ errore: 'codice non valido' });
+    if (esito.utente !== attuale.id) return risposta.code(400).send({ errore: frase('invalid code') });
 
     db.confermaEmail(attuale.id, esito.indirizzo);
     richiesta.log.info({ utente: attuale.id }, 'indirizzo confermato');
@@ -231,7 +232,7 @@ export function rotteEmail(app, { db, servizi, avvisi = null }) {
       // Questa non e' una fuga di informazioni: e' una caratteristica del
       // server, uguale per tutti, e chi la riceve deve sapere che qui il
       // recupero non c'e' invece di aspettare un messaggio che non arrivera'.
-      return risposta.code(501).send({ errore: 'su questo server il recupero per posta non e\' attivo' });
+      return risposta.code(501).send({ errore: frase('recovery by email is not active on this server') });
     }
 
     const pulito = String(richiesta.body?.indirizzo ?? '').trim().toLowerCase();

@@ -3,8 +3,9 @@ import type { Conversazione, Profilo } from '@shared/tipi'
 import type { Api } from '../lib/api'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { PallinoStato } from '../PopupProfilo'
-import { classiInput } from '../ui'
+import { Pastiglia, classiInput } from '../ui'
 import { Piu, Utenti } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * L'elenco delle conversazioni, al posto della colonna dei canali.
@@ -35,18 +36,36 @@ export default function ColonnaDiretti({
 }): React.JSX.Element {
   const [cercando, setCercando] = useState(false)
   const [filtro, setFiltro] = useState('')
-  const [tutti, setTutti] = useState<(Profilo & { stato?: string })[] | null>(null)
+  const [amici, setAmici] = useState<(Profilo & { stato?: string })[] | null>(null)
+  const { t } = usaT()
 
+  /**
+   * Gli amici, e non tutti quelli che hanno un account qui.
+   *
+   * `api.utenti()` restituisce il registro intero del server, e con quello il
+   * `+` era un elenco di sconosciuti: su un server con cento iscritti,
+   * scrivere alla persona giusta voleva dire riconoscerne il nome fra cento
+   * che non si conoscono, e chiunque poteva aprire una conversazione con
+   * chiunque senza esserselo detto prima. L'amicizia e' il permesso che
+   * qualcuno ha gia' dato, ed e' quello il filtro giusto.
+   *
+   * Si ricarica a ogni apertura invece di una volta sola: un amico accettato
+   * mentre la colonna era li' aperta deve comparire, e l'elenco e' corto.
+   */
   useEffect(() => {
-    if (!cercando || tutti !== null) return
+    if (!cercando) return
+    let vivo = true
     void api
-      .utenti()
-      .then((r) => setTutti(r.utenti))
-      .catch(() => setTutti([]))
-  }, [api, cercando, tutti])
+      .amici()
+      .then((r) => vivo && setAmici(r.amici))
+      .catch(() => vivo && setAmici([]))
+    return () => {
+      vivo = false
+    }
+  }, [api, cercando])
 
   const gia = new Set(conversazioni.map((c) => c.con.id))
-  const trovati = (tutti ?? []).filter(
+  const trovati = (amici ?? []).filter(
     (u) =>
       !gia.has(u.id) &&
       (!filtro.trim() ||
@@ -56,11 +75,11 @@ export default function ColonnaDiretti({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center justify-between gap-2 border-b border-bordo px-4 py-3">
-        <h2 className="min-w-0 truncate font-medium">Messaggi diretti</h2>
+        <h2 className="min-w-0 truncate font-medium">{t('Direct messages')}</h2>
         <button
           onClick={() => setCercando((v) => !v)}
-          title="Scrivi a qualcuno"
-          aria-label="Scrivi a qualcuno"
+          title={t('Write to a friend')}
+          aria-label={t('Write to a friend')}
           className="shrink-0 text-testo-3 hover:text-testo"
         >
           <Piu className="h-4 w-4" />
@@ -73,14 +92,18 @@ export default function ColonnaDiretti({
             className={classiInput}
             value={filtro}
             onChange={(e) => setFiltro(e.target.value)}
-            placeholder="Cerca una persona"
+            placeholder={t('Search your friends')}
             autoFocus
           />
           <div className="max-h-56 overflow-y-auto">
-            {tutti === null ? (
-              <p className="respiro px-2 py-2 text-xs text-testo-3">carico…</p>
+            {amici === null ? (
+              <p className="respiro px-2 py-2 text-xs text-testo-3">{t('loading…')}</p>
             ) : trovati.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-testo-3">Nessuno da aggiungere.</p>
+              <p className="px-2 py-2 text-xs text-testo-3">
+                {amici.length === 0
+                  ? t('You have no friends yet: you write to people who have accepted you.')
+                  : t('You already have a conversation open with every one of your friends.')}
+              </p>
             ) : (
               trovati.map((u) => (
                 <button
@@ -105,12 +128,10 @@ export default function ColonnaDiretti({
         {conversazioni.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
             <Utenti className="h-6 w-6 text-testo-3" />
-            <p className="text-sm text-testo-2">Nessuna conversazione.</p>
-            <p className="text-xs text-testo-3">
-              Con il + qui sopra si scrive a chiunque abbia un account su questo server.
-            </p>
+            <p className="text-sm text-testo-2">{t('No conversations.')}</p>
+            <p className="text-xs text-testo-3">{t('The + above is how you write to your friends.')}</p>
             <button className="text-xs text-vivo underline" onClick={apriAmici}>
-              Guarda gli amici
+              {t('See your friends')}
             </button>
           </div>
         ) : (
@@ -131,15 +152,17 @@ export default function ColonnaDiretti({
                 <span className="block truncate text-sm">{c.con.nome}</span>
                 {c.ultimo && (
                   <span className="block truncate text-xs text-testo-3">
-                    {c.ultimo.eliminato ? 'messaggio rimosso' : c.ultimo.testo || 'allegato'}
+                    {c.ultimo.eliminato
+                      ? t('message removed')
+                      : c.ultimo.testo || t('attachment')}
                   </span>
                 )}
               </span>
 
               {c.nonLetti > 0 && (
-                <span className="numeri shrink-0 rounded-full bg-vivo px-1.5 py-0.5 text-[10px] font-semibold text-fondo">
+                <Pastiglia className="shrink-0 px-1.5 py-0.5">
                   {c.nonLetti > 99 ? '99+' : c.nonLetti}
-                </span>
+                </Pastiglia>
               )}
             </button>
           ))
@@ -160,7 +183,7 @@ function Faccia({
   avatar: string | null
   grande?: boolean
 }): React.JSX.Element {
-  const misura = grande ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[10px]'
+  const misura = grande ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[calc(10px*var(--pt-testo-scala))]'
   return avatar ? (
     <img src={avatar} alt="" className={`${misura} rounded-full object-cover`} />
   ) : (

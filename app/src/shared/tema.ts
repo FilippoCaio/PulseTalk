@@ -308,7 +308,7 @@ export const PRESET: Record<PresetTema, Colori> = {
     bordo: '#232b3d',
     testo: '#e6e9f0',
     'testo-2': '#98a2b8',
-    'testo-3': '#6b7590',
+    'testo-3': '#7e879f',
     vivo: '#4f9cf9',
     'vivo-2': '#7cb8ff',
     ok: '#3ecf8e',
@@ -322,7 +322,7 @@ export const PRESET: Record<PresetTema, Colori> = {
     bordo: '#2b2b31',
     testo: '#eaeaee',
     'testo-2': '#9d9da7',
-    'testo-3': '#6e6e78',
+    'testo-3': '#85858f',
     vivo: '#7f8cf8',
     'vivo-2': '#a4adfb',
     ok: '#4dc98c',
@@ -336,13 +336,13 @@ export const PRESET: Record<PresetTema, Colori> = {
     bordo: '#d5dae3',
     testo: '#141821',
     'testo-2': '#4c5568',
-    'testo-3': '#7b8497',
-    vivo: '#2f6fd0',
+    'testo-3': '#646d7f',
+    vivo: '#2d6ac7',
     // Piu' scuro, non piu' chiaro: e' il vivo *sotto al cursore*, e su un fondo
     // bianco un blu che schiarisce sparisce invece di rispondere.
     'vivo-2': '#1f52a4',
-    ok: '#18855a',
-    attenzione: '#a86a08',
+    ok: '#167b54',
+    attenzione: '#976007',
     male: '#c9313c'
   }
 }
@@ -505,6 +505,13 @@ export function temaDaPalette(palette: string[], verso: 'scuro' | 'chiaro' = 'sc
   // darebbero un fondo-2 indistinguibile dal fondo e un bordo troppo acceso.
   const passo = (quanto: number): string => esadecimale(mescola(fondo, testo, quanto))
 
+  // Lo stesso gradino di `fondo-3`, tenuto come colore invece che come
+  // stringa: e' il fondo su cui i due testi minori si leggono peggio, quindi
+  // e' quello contro cui va misurato il loro pavimento. Vale in tutti e due i
+  // versi — su tema scuro il gradino schiarisce e avvicina il testo chiaro, su
+  // tema chiaro scurisce e avvicina il testo scuro.
+  const fondoSollevato = mescola(fondo, testo, 0.11)
+
   // Regola 3: gli accenti, per tinta.
   //
   // Candidati sono i colori con abbastanza croma da essere riconoscibili come
@@ -554,8 +561,13 @@ export function temaDaPalette(palette: string[], verso: 'scuro' | 'chiaro' = 'sc
    * al fondo (`text-ok`) e fa da fondo lui stesso con il colore del fondo
    * scritto sopra (`bg-vivo text-fondo`). Sono la stessa coppia letta nei due
    * versi, quindi una misura sola li copre tutti e due.
+   *
+   * Contro il fondo sollevato per lo stesso motivo dei due testi minori: un
+   * accento sta quasi sempre dentro a qualcosa — una riga sotto al cursore, un
+   * pannello, un campo — e tararlo sul fondo nudo vuol dire tararlo sull'unico
+   * posto in cui non si trova quasi mai.
    */
-  const accento = (c: Rgb): Rgb => staccaDa(c, fondo, STACCO_ACCENTO)
+  const accento = (c: Rgb): Rgb => staccaDa(c, fondoSollevato, STACCO_ACCENTO)
 
   const vivo = accento(accenti.vivo!)
 
@@ -576,10 +588,19 @@ export function temaDaPalette(palette: string[], verso: 'scuro' | 'chiaro' = 'sc
     // accetta nemmeno il testo grande. Dipende da quanto sono distanti i due
     // estremi della tavolozza, e le tavolozze sono di chi le fa.
     //
-    // 3,2 per lo smorto e non 3,0: e' il pavimento, e un pavimento che tocca
-    // esattamente la soglia dell'avviso lo fa suonare a caso.
-    'testo-2': esadecimale(staccaDa(mescola(testo, fondo, 0.38), fondo, 4.5)),
-    'testo-3': esadecimale(staccaDa(mescola(testo, fondo, 0.58), fondo, 3.2)),
+    // 4,5 anche per lo smorto, e qui c'era 3,2. Il 3,2 nasceva dal trattarlo
+    // come testo grande, che e' la cosa che non e': lo smorto dipinge gli
+    // orari dei messaggi e i conteggi, scritti a dieci e undici pixel, e sotto
+    // ai ventiquattro il WCAG chiede 4,5 come per qualunque altro testo. Un
+    // testo che si e' deciso di non far leggere si spegne scegliendo un altro
+    // ruolo, non scendendo sotto la soglia di quello che ha.
+    //
+    // E il pavimento sta su `fondoSollevato` e non su `fondo`: e' il fondo
+    // peggiore dei tre, e uno smorto tarato sul fondo nudo perde mezzo punto
+    // di contrasto appena finisce sulla riga sotto al cursore o dentro a un
+    // campo — cioe' proprio dove un orario o un conteggio si va a guardare.
+    'testo-2': esadecimale(staccaDa(mescola(testo, fondo, 0.38), fondoSollevato, 4.5)),
+    'testo-3': esadecimale(staccaDa(mescola(testo, fondo, 0.58), fondoSollevato, 4.5)),
     vivo: esadecimale(vivo),
     // Il vivo sotto al cursore: sempre un passo *verso il testo*, che vuol
     // dire piu' chiaro su fondo scuro e piu' scuro su fondo chiaro. Una regola
@@ -596,10 +617,15 @@ export function temaDaPalette(palette: string[], verso: 'scuro' | 'chiaro' = 'sc
 /**
  * Quanto e' leggibile un tema, in una riga sola.
  *
- * Tre misure e non dodici: il testo sul fondo, il testo smorto sul fondo, e il
- * fondo sopra al colore vivo — che e' il caso che si dimentica sempre, perche'
- * e' l'unico in cui il fondo fa da inchiostro. Sono le tre coppie che, se
- * reggono, portano dietro tutte le altre.
+ * Tre misure e non dodici: il testo sul fondo, il testo smorto sul fondo
+ * sollevato, e il fondo sopra al colore vivo — che e' il caso che si dimentica
+ * sempre, perche' e' l'unico in cui il fondo fa da inchiostro. Sono le tre
+ * coppie che, se reggono, portano dietro tutte le altre.
+ *
+ * Lo smorto si misura sul sollevato e non sul fondo nudo per lo stesso motivo
+ * per cui `daTavolozza` ci mette il pavimento: e' il fondo su cui quel colore
+ * se la cava peggio, e misurare sull'altro vuol dire dare per buono un tema
+ * che si rompe sulla riga sotto al cursore.
  *
  * Serve alla pagina delle impostazioni per dire "qui non si legge" *prima* che
  * si applichi il tema, invece di lasciarlo scoprire dopo, quando per tornare
@@ -607,9 +633,10 @@ export function temaDaPalette(palette: string[], verso: 'scuro' | 'chiaro' = 'sc
  */
 export function leggibilita(colori: Colori): { minimo: number; scarso: boolean } {
   const fondo = leggiEsadecimale(colori.fondo)!
+  const sollevato = leggiEsadecimale(colori['fondo-3'])!
   const coppie = [
     contrasto(leggiEsadecimale(colori.testo)!, fondo),
-    contrasto(leggiEsadecimale(colori['testo-3'])!, fondo),
+    contrasto(leggiEsadecimale(colori['testo-3'])!, sollevato),
     contrasto(fondo, leggiEsadecimale(colori.vivo)!)
   ]
   const minimo = Math.min(...coppie)

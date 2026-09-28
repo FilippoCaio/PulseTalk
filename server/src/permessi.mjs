@@ -16,44 +16,45 @@
 // Le funzioni restituiscono un errore invece di lanciarlo: una rotta che
 // dimentica di controllare il valore di ritorno e' un bug che si vede subito
 // leggendo, mentre un'eccezione dimenticata sembra codice a posto.
+import { frase, riempi } from './frasi.mjs';
 
 export function accessoAlloSpazio(db, utente, spazioId, minimo = 'membro') {
   const spazio = db.spazio(Number(spazioId));
-  if (!spazio) return { errore: 'spazio inesistente', stato: 404 };
+  if (!spazio) return { errore: frase('space not found'), stato: 404 };
 
   // Gli spazi di sistema — quello che tiene i canali dei messaggi diretti —
   // non si raggiungono dalle rotte degli spazi. Non hanno impostazioni, non
   // hanno ruoli, e le loro conversazioni si aprono solo dalle rotte dei DM,
   // che controllano l'iscrizione al singolo canale.
-  if (spazio.sistema) return { errore: 'spazio inesistente', stato: 404 };
+  if (spazio.sistema) return { errore: frase('space not found'), stato: 404 };
 
   const ruolo = db.ruoloNelloSpazio(spazio.id, utente);
   // 404 e non 403 per chi non e' membro: dire "esiste ma non entri" racconta a
   // chi prova quali spazi esistono. Chi non ne fa parte non deve nemmeno
   // sapere che c'e'.
-  if (!ruolo) return { errore: 'spazio inesistente', stato: 404 };
+  if (!ruolo) return { errore: frase('space not found'), stato: 404 };
 
   const permessi = db.permessiIn(utente, { spazio });
 
   if (minimo === 'admin' && !permessi.has('manageServer')) {
-    return { errore: 'serve amministrare questo spazio', stato: 403 };
+    return { errore: frase('you need to administer this space'), stato: 403 };
   }
   return { spazio, ruolo, permessi };
 }
 
 export function accessoAlCanale(db, utente, canaleId, minimo = 'membro') {
   const canale = db.canale(Number(canaleId));
-  if (!canale) return { errore: 'canale inesistente', stato: 404 };
+  if (!canale) return { errore: frase('channel not found'), stato: 404 };
 
   const spazio = db.spazio(canale.spazio);
-  if (!spazio) return { errore: 'canale inesistente', stato: 404 };
+  if (!spazio) return { errore: frase('channel not found'), stato: 404 };
 
   // Un canale di un messaggio diretto: ci si sta se ci si e' dentro, e basta.
   // Nessun ruolo, nessun proprietario, nessun admin dell'istanza che passa
   // sopra — una conversazione fra due persone non ha un piano di sopra.
   if (spazio.sistema) {
     if (!db.eIscritto(canale.id, utente.id)) {
-      return { errore: 'canale inesistente', stato: 404 };
+      return { errore: frase('channel not found'), stato: 404 };
     }
     return {
       canale,
@@ -71,7 +72,7 @@ export function accessoAlCanale(db, utente, canaleId, minimo = 'membro') {
   // per gli spazi, non 403: un "non puoi entrare" direbbe comunque che quel
   // canale c'e', e con un nome davanti agli occhi si indovina il resto.
   if (canale.privato && esito.ruolo !== 'admin' && !db.eIscritto(canale.id, utente.id)) {
-    return { errore: 'canale inesistente', stato: 404 };
+    return { errore: frase('channel not found'), stato: 404 };
   }
 
   const permessi = db.permessiIn(utente, { spazio: esito.spazio, canale });
@@ -79,7 +80,7 @@ export function accessoAlCanale(db, utente, canaleId, minimo = 'membro') {
   // esiste. Vale anche per chi amministra lo spazio? No — chi amministra ha il
   // database sotto mano, e nascondergli un canale sarebbe una recita.
   if (!permessi.has('viewChannel') && esito.ruolo !== 'admin') {
-    return { errore: 'canale inesistente', stato: 404 };
+    return { errore: frase('channel not found'), stato: 404 };
   }
 
   return { canale, spazio: esito.spazio, ruolo: esito.ruolo, permessi };
@@ -99,7 +100,7 @@ export function richiedePermesso(db, utente, { spazio, canale = null }, permesso
   if (esito.errore) return esito;
 
   if (!esito.permessi.has(permesso)) {
-    return { errore: `non hai il permesso "${permesso}" qui`, stato: 403, ...esito };
+    return { errore: riempi('you do not have the "{permesso}" permission here', { permesso }), stato: 403, ...esito };
   }
   return esito;
 }

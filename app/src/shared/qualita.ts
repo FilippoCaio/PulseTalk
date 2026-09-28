@@ -49,6 +49,20 @@ export interface PresetSchermo {
    * codificatore le scelte che tengono i bordi netti — ed e' gratis.
    */
   indizio: 'text' | 'detail' | 'motion'
+  /**
+   * Questo preset esiste per far *leggere*, e la nitidezza non si baratta mai.
+   *
+   * E' l'unica esenzione dalla regola di casa (`limiti.preferisciFps`), che
+   * altrimenti manda tutti a tenere i fotogrammi e lasciar andare la
+   * risoluzione. Su una condivisione di codice quella regola e' il difetto:
+   * chi guarda non ha bisogno che lo scorrimento sia liscio, ha bisogno di
+   * leggere i nomi delle variabili — e mezzo secondo a scatti costa meno di
+   * una riga illeggibile.
+   *
+   * Ce l'ha un preset solo, e va bene cosi': se diventassero due, quello in
+   * piu' dovrebbe spiegare perche' anche lui si legge invece di guardarsi.
+   */
+  lettura: boolean
 }
 
 export const PRESET_SCHERMO: PresetSchermo[] = [
@@ -61,7 +75,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
     bitrate: 25_000_000,
     codec: 'vp9',
     degradazione: 'nitidezza',
-    indizio: 'text'
+    indizio: 'text',
+    lettura: true
   },
   {
     id: 'gioco',
@@ -72,7 +87,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
     bitrate: 35_000_000,
     codec: 'h264',
     degradazione: 'fluidita',
-    indizio: 'motion'
+    indizio: 'motion',
+    lettura: false
   },
   {
     id: 'tutto',
@@ -83,7 +99,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
     bitrate: 50_000_000,
     codec: 'vp9',
     degradazione: 'nitidezza',
-    indizio: 'detail'
+    indizio: 'detail',
+    lettura: false
   },
   {
     id: 'leggero',
@@ -94,7 +111,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
     bitrate: 4_000_000,
     codec: 'h264',
     degradazione: 'nitidezza',
-    indizio: 'text'
+    indizio: 'text',
+    lettura: false
   }
 ]
 
@@ -194,6 +212,20 @@ export interface Limiti {
   bitrateVoce: number
   streamPerPersona: number
   personePerStanza: number
+  /**
+   * La regola di casa su cosa lasciar cadere quando la banda non basta.
+   *
+   * Accesa — ed e' il default — ogni preset dello schermo tiene i fotogrammi
+   * e lascia scendere la risoluzione, tranne quello di lettura. Spenta, ogni
+   * preset resta com'e' scritto e «Senza compromessi» difende la risoluzione
+   * a scatti.
+   *
+   * Sta fra i tetti e non fra i preset perche' e' una domanda sulla *linea*,
+   * non sul contenuto: chi trasmette sa cosa sta mostrando, ma e' chi tiene
+   * il server a sapere quanta banda in salita c'e' davvero e cosa succede
+   * quando finisce.
+   */
+  preferisciFps: boolean
 }
 
 export const LIMITI_PRUDENTI: Limiti = {
@@ -204,7 +236,8 @@ export const LIMITI_PRUDENTI: Limiti = {
   altezzaCamera: 2160,
   bitrateVoce: 510_000,
   streamPerPersona: 4,
-  personePerStanza: 0
+  personePerStanza: 0,
+  preferisciFps: true
 }
 
 /**
@@ -223,7 +256,20 @@ export function entroILimiti(preset: PresetSchermo, limiti: Limiti): PresetScher
     // diventa il tetto — che e' comunque meglio che non trasmettere.
     altezza: preset.altezza === 0
       ? (limiti.altezzaSchermo >= 2160 ? 0 : limiti.altezzaSchermo)
-      : Math.min(preset.altezza, limiti.altezzaSchermo)
+      : Math.min(preset.altezza, limiti.altezzaSchermo),
+    // La regola di casa vince sul carattere del preset, tranne dove si legge.
+    //
+    // Il tetto e il modo di degradare sono la stessa decisione presa due
+    // volte: abbassare il bitrate senza dire cosa sacrificare significa
+    // lasciare che il codificatore difenda i pixel e mandi il movimento a
+    // tre fotogrammi al secondo — che e' come si guarda una condivisione
+    // rotta. Chi abbassa il tetto sta dicendo "ce n'e' meno di prima", e la
+    // risposta giusta per quasi tutto e' tenere il movimento.
+    //
+    // Quasi tutto, non tutto: «Codice e testo» esiste per essere letto, e li'
+    // la risposta giusta e' l'opposto.
+    degradazione:
+      limiti.preferisciFps && !preset.lettura ? 'fluidita' : preset.degradazione
   }
 }
 

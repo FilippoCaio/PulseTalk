@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ConnectionState } from 'livekit-client'
 import type {
   Amicizie,
@@ -28,6 +28,7 @@ import Accesso, { Completa } from './atrio/Accesso'
 import Avvio from './atrio/Avvio'
 import PannelloServer, { BottoneServer } from './atrio/Server'
 import { applicaTema } from './lib/tema'
+import { applicaAccessibilita } from './lib/accessibilita'
 import { caricaLingua } from './lib/pacchettiLingua'
 import { linguaDaUsare } from './atrio/ScegliLingua'
 import BarraSpazi from './spazi/BarraSpazi'
@@ -50,8 +51,11 @@ import PopupProfilo from './PopupProfilo'
 import { StrisciaProblemi } from './Problemi'
 import { LinguettaColonne } from './LinguettaColonne'
 import { usaProblema } from './lib/diagnostica'
+import { frase, usaT } from './lib/usaLingua'
 import { usaComparsa } from './lib/animazioni'
 import { usaInattivita } from './lib/usaInattivita'
+import { usaBrowserSource } from './lib/usaBrowserSource'
+import { usaSussurro } from './lib/usaSussurro'
 import { usaDesktop } from './lib/usaDesktop'
 import {
   fraseMancanti,
@@ -78,6 +82,7 @@ import {
  * ti costringe a guardare la griglia dei video per restare collegato.
  */
 export default function App(): React.JSX.Element {
+  const { t } = usaT()
   const [impostazioni, setImpostazioni] = useState<Impostazioni | null>(null)
   const [utente, setUtente] = useState<Utente | null>(null)
   const [verificaFatta, setVerificaFatta] = useState(false)
@@ -227,6 +232,41 @@ export default function App(): React.JSX.Element {
     if (tema) applicaTema(tema)
   }, [temaScritto])
 
+  /**
+   * L'accessibilita', accesa dalla stessa parte dei colori e per le stesse
+   * ragioni: e' cio' che dicono le impostazioni, non cio' che e' stato appena
+   * premuto — quindi vale anche all'apertura e anche se a cambiarla e' stata
+   * un'altra finestra.
+   *
+   * Le dipendenze sono i singoli valori e non l'oggetto: le impostazioni
+   * passano da IPC e tornano clonate a ogni salvataggio, anche quello di un
+   * cursore del volume. Legarsi all'oggetto vorrebbe dire riscrivere lo zoom
+   * della pagina ogni volta che si tocca qualunque cosa.
+   *
+   * Il daltonismo e le due manopole dei colori entrano da qui ma non
+   * finiscono qui: li tiene `lib/tema.ts`, che li riapplica anche quando a
+   * cambiare e' il tema. Vedi `impostaDaltonismo` e `impostaCorrezione`.
+   */
+  useEffect(() => {
+    if (!impostazioni) return
+    applicaAccessibilita(impostazioni)
+  }, [
+    impostazioni?.contrastoElevato,
+    impostazioni?.daltonismo,
+    impostazioni?.saturazione,
+    impostazioni?.gamma,
+    impostazioni?.densitaVisiva,
+    impostazioni?.scalaTesto,
+    impostazioni?.sottolineaLink,
+    impostazioni?.zoomInterfaccia,
+    // Il tema ridipinge i colori, e il daltonismo li rifa': senza questa,
+    // cambiare tavolozza con un aggiustamento acceso lo terrebbe comunque —
+    // ci pensa `lib/tema.ts` — ma la riga resta perche' l'ordine fra i due
+    // effetti non e' garantito e ridipingere due volte non costa niente.
+    temaScritto,
+    impostazioni
+  ])
+
   const api = useMemo(
     () => (impostazioni?.server && impostazioni.token ? new Api(impostazioni.server, impostazioni.token) : null),
     [impostazioni?.server, impostazioni?.token]
@@ -296,11 +336,11 @@ export default function App(): React.JSX.Element {
           gravita: 'attenzione',
           titolo:
             mancanti.length === 1
-              ? 'Un dispositivo scelto non risponde'
-              : 'Dei dispositivi scelti non rispondono',
+              ? t('A chosen device is not responding')
+              : t('Some chosen devices are not responding'),
           dettaglio: fraseMancanti(mancanti),
           azione: {
-            nome: 'Impostazioni audio',
+            nome: t('Audio settings'),
             fai: () => {
               setSezioneImpostazioni('audio')
               setMostraImpostazioni(true)
@@ -342,7 +382,8 @@ export default function App(): React.JSX.Element {
         if (problema instanceof ErroreApi && (problema.stato === 401 || problema.stato === 403)) {
           setUtente(null)
           setMotivoAccesso(
-            "La sessione non vale piu': puo' essere scaduta, oppure e' stata revocata da un altro dispositivo."
+            t('Your session is no longer valid: it may have expired, or been revoked from another device.'
+            )
           )
           void salva({ token: null })
           setVerificaFatta(true)
@@ -355,6 +396,40 @@ export default function App(): React.JSX.Element {
       vivo = false
     }
   }, [api, verificaFatta, salva])
+
+  /**
+   * Lo stato a tempo scade anche qui, non solo sul server.
+   *
+   * Il server lo rimette online da solo e lo annuncia a tutti, ma
+   * quell'annuncio dice `offline` a chi era invisibile — da fuori sono la
+   * stessa cosa, ed e' tutto il senso dell'invisibilita'. Applicarlo al proprio
+   * profilo scriverebbe addosso a se' stessi la bugia scritta per gli altri:
+   * l'unica risposta giusta per se' e' richiedere la propria riga.
+   *
+   * Un secondo e mezzo dopo la scadenza e non nell'istante esatto: i due
+   * orologi non sono lo stesso orologio, e chiedere un attimo prima vorrebbe
+   * dire riprendersi lo stato di prima e restarci.
+   */
+  useEffect(() => {
+    const fino = utente?.statoFino
+    if (!api || !fino) return
+    const manca = fino - Date.now()
+    // Oltre a venticinque giorni `setTimeout` sfonda il suo intero con segno e
+    // scatta subito. Nessuno tiene l'applicazione aperta cosi' a lungo, ma un
+    // timer che parte all'istante sarebbe un giro di richieste a vuoto.
+    if (manca > 2_000_000_000) return
+
+    const quando = window.setTimeout(
+      () => {
+        void api
+          .io()
+          .then(({ utente: fresco }) => setUtente(fresco))
+          .catch(() => {})
+      },
+      Math.max(0, manca) + 1500
+    )
+    return () => window.clearTimeout(quando)
+  }, [api, utente?.statoFino])
 
   /** Riprovare dopo un guasto di rete: si rimette in moto la verifica. */
   const riprovaAvvio = useCallback(() => {
@@ -501,6 +576,50 @@ export default function App(): React.JSX.Element {
   // -- I messaggi diretti ----------------------------------------------------
 
   const diretti = usaDiretti(utente ? api : null, utente?.id ?? null, mondo.iscrivi)
+
+  /**
+   * Il riquadro che compare sullo schermo principale a ogni messaggio diretto.
+   *
+   * Vive qui e non dentro a `usaDiretti` perche' gli servono due cose che
+   * quell'hook non ha: chi sta guardando (per non annunciarsi i propri
+   * messaggi) e le impostazioni (per l'interruttore). Il *se* mostrarlo lo
+   * decide comunque il processo principale, che e' l'unico a sapere dove sta
+   * la finestra e quanti monitor ci sono — vedi `main/avvisoDiretto.ts`.
+   *
+   * Il testo di un messaggio senza testo — una foto, un file — diventa la
+   * parola che descrive cosa e' arrivato: un riquadro vuoto non dice niente e
+   * si prende comunque un angolo di schermo.
+   */
+  useEffect(() => {
+    if (impostazioni?.avvisiDiretti === false) return
+    return mondo.iscrivi((evento) => {
+      if (evento.tipo !== 'messaggio' || !evento.diretto) return
+      const messaggio = evento.messaggio
+      if (!messaggio || messaggio.autore === utente?.id) return
+
+      const testo =
+        messaggio.testo?.trim() ||
+        (messaggio.allegati?.length ? t('{quanti} attachment(s)', { quanti: messaggio.allegati.length })
+          : t('They wrote to you'))
+
+      ponte.avvisoDiretto({
+        nome: messaggio.autoreNome ?? profili.get(messaggio.autore)?.nome ?? t('Someone'),
+        testo,
+        avatar: messaggio.autoreAvatar ?? profili.get(messaggio.autore)?.avatar ?? null,
+        conversazione: evento.conversazione ?? null
+      })
+    })
+  }, [impostazioni?.avvisiDiretti, mondo.iscrivi, profili, utente?.id])
+
+  /** Premuto quel riquadro: si torna dentro, sulla conversazione giusta. */
+  useEffect(() => {
+    return ponte.onApriDiretto((conversazione) => {
+      setVista('diretti')
+      if (conversazione !== null) setConversazioneApertaId(conversazione)
+      setNavigazioneMobileAperta(false)
+    })
+  }, [])
+
   const conversazioneAperta =
     diretti.conversazioni.find((c) => c.id === conversazioneApertaId) ??
     (vista === 'diretti' ? (diretti.conversazioni[0] ?? null) : null)
@@ -782,13 +901,53 @@ export default function App(): React.JSX.Element {
       )
       if (silenziato) continue
 
-      const nome = profili.get(chi)?.nome ?? 'Qualcuno'
-      ponte.notifica({ titolo: `${nome} e' entrato`, corpo: `In ${dove.canale}` })
+      const nome = profili.get(chi)?.nome ?? t('Someone')
+      ponte.notifica({
+        titolo: t('{nome} joined', { nome }),
+        corpo: t('In {canale}', { canale: dove.canale })
+      })
       suona('altroEntrato')
     }
   }, [spazi, impostazioni, profili, utente?.id])
 
   const inVoce = ingresso && sessione.stato !== ConnectionState.Disconnected ? ingresso.canale.id : null
+
+  /**
+   * Le browser source, una sola per tutta l'applicazione.
+   *
+   * Vive qui e non dentro alla sala perche' la guardano da due parti che non
+   * si vedono: il menu del tasto destro sui riquadri, e la scheda nelle
+   * impostazioni. Due copie dell'hook sarebbero due elenchi di consensi che si
+   * scoprono a vicenda con qualche secondo di ritardo — e, peggio, due volte
+   * la stessa domanda addosso a chi deve rispondere.
+   *
+   * Segue la chiamata in cui si e' adesso: uscendo, `inVoce` diventa nullo e
+   * con lui se ne vanno i consensi. E' la durata giusta — un permesso dato in
+   * una stanza non e' un permesso dato per sempre.
+   */
+  const sorgentiObs = usaBrowserSource(sessione.stanza, {
+    api,
+    canale: inVoce,
+    accesa: impostazioni?.browserSource ?? false
+  })
+
+  /**
+   * Il sussurro, e vive qui per una ragione precisa.
+   *
+   * La sala si smonta appena si apre una chat o un messaggio diretto — la
+   * chiamata continua, ma quel pezzo di albero no. Tenendo il sussurro
+   * la' dentro, andare a leggere due righe in un canale di testo lo
+   * chiuderebbe: due persone che si stanno parlando nell'orecchio si
+   * ritroverebbero scollegate perche' una delle due ha cliccato altrove.
+   */
+  const sussurro = usaSussurro(sessione.stanza, {
+    api,
+    canale: inVoce,
+    mutoNellaGrande: sessione.sussurroInCorso,
+    ascoltaAnche: sessione.ascoltaAnche,
+    microfonoId: impostazioni?.microfonoId,
+    altoparlanteId: impostazioni?.altoparlanteId
+  })
   /**
    * Le restrizioni vocali del canale in cui si sta parlando.
    *
@@ -927,8 +1086,8 @@ export default function App(): React.JSX.Element {
    * si stava guardando, e il pulsante sembrava non fare niente.
    */
   const spazioDellaChiamata = ingresso?.diretta
-    ? 'Messaggi diretti'
-    : (spazi.find((s) => s.id === ingresso?.canale.spazio)?.nome ?? 'Questo server')
+    ? t('Direct messages')
+    : (spazi.find((s) => s.id === ingresso?.canale.spazio)?.nome ?? t('This server'))
 
   /** Vero se sotto agli occhi c'e' gia' la stanza in cui si sta parlando. */
   const guardaLaChiamata = ingresso?.diretta
@@ -1111,6 +1270,58 @@ export default function App(): React.JSX.Element {
   const colonneRitirate = chiamataPiena || colonneChiuse
 
   /**
+   * Quanto e' alto il pannello della chiamata, misurato mentre cambia.
+   *
+   * Serve alla colonna di sinistra, che deve finire **sopra** a quel pannello
+   * invece di continuargli dietro: da quando i tre pannelli sono staccati e
+   * arrotondati, una colonna che gli passa sotto mostra il proprio angolo
+   * tondo dentro all'angolo tondo dell'altro, e in mezzo un dito di sfondo
+   * chiaro che non e' ne' dell'uno ne' dell'altro.
+   *
+   * Misurato e non scritto a mano perche' non e' un numero: quel pannello ha
+   * la riga verde da sola mentre si guarda la chiamata e la riga piu' i cinque
+   * comandi mentre si guarda altrove, e passa dall'una all'altra con
+   * un'animazione. Un'altezza fissa sarebbe giusta in uno dei due stati.
+   *
+   * Resta in posizione assoluta, e non e' una pigrizia: dentro ha due tendine
+   * che si aprono verso l'alto, e la colonna qui accanto ritaglia cio' che
+   * esce (`overflow: hidden`) per potersi ritirare senza sbrodolare.
+   */
+  const voce = useRef<HTMLDivElement>(null)
+  const [altezzaVoce, setAltezzaVoce] = useState(0)
+  useLayoutEffect(() => {
+    const nodo = voce.current
+    if (!nodo) {
+      setAltezzaVoce(0)
+      return
+    }
+    const occhio = new ResizeObserver(([misura]) => {
+      setAltezzaVoce(misura.contentRect.height)
+    })
+    occhio.observe(nodo)
+    return () => occhio.disconnect()
+  }, [inVoce, utente])
+
+  /**
+   * Quanto spazio lasciare in fondo alla colonna: il pannello, piu' lo stacco.
+   *
+   * **Margine e non imbottitura**, ed e' tutta la differenza fra tre pannelli e
+   * due: con l'imbottitura la colonna restava alta fino in fondo alla finestra
+   * e si limitava a tenere il suo contenuto piu' su, quindi il pannello della
+   * chiamata veniva a trovarsi *dentro* alla scatola della colonna - il suo
+   * angolo tondo dentro all'angolo tondo dell'altra. Il margine invece
+   * accorcia la scatola, e sotto resta il vuoto in cui l'altro pannello sta
+   * per conto suo.
+   *
+   * Lo stacco e' `var(--spacing) * 2`, cioe' esattamente il `p-2` del guscio
+   * detto nell'unita' di Tailwind invece che in pixel: quella unita' la
+   * moltiplica la manopola della densita', e otto pixel scritti a mano
+   * resterebbero otto mentre tutto il resto dell'interfaccia si stringe.
+   */
+  const spazioSottoLaColonna =
+    altezzaVoce > 0 ? `calc(${altezzaVoce}px + var(--spacing) * 2)` : undefined
+
+  /**
    * Quante colonne ci sono davvero: due, o solo la barra dei server.
    *
    * Serve alla linguetta, che deve stare sul loro bordo destro e non sa
@@ -1217,7 +1428,7 @@ export default function App(): React.JSX.Element {
   //   token da verificare     -> avvio, e da qui si esce in una direzione sola
   //   dentro, dati in arrivo  -> avvio, finche' non c'e' l'essenziale
   if (!impostazioni) {
-    return <Avvio passo="un istante…" />
+    return <Avvio passo={t('just a moment…')} />
   }
 
   /**
@@ -1349,7 +1560,7 @@ export default function App(): React.JSX.Element {
   if (erroreAvvio) {
     return conScambiatore(
       <Avvio
-        passo="Controllo la sessione…"
+        passo={t('Checking your session…')}
         errore={erroreAvvio}
         riprova={riprovaAvvio}
         vaiAllAccesso={vaiAllAccesso}
@@ -1358,7 +1569,7 @@ export default function App(): React.JSX.Element {
   }
 
   if (!verificaFatta) {
-    return <Avvio passo="Controllo la sessione…" />
+    return <Avvio passo={t('Checking your session…')} />
   }
 
   if (!utente) {
@@ -1396,7 +1607,7 @@ export default function App(): React.JSX.Element {
   // schermata di avvio invece di far lampeggiare le tre colonne vuote. Un
   // errore, invece, passa: sotto c'e' gia' chi lo mostra con il "riprova".
   if (mondo.spazi === null && !mondo.errore) {
-    return <Avvio passo="Carico i tuoi spazi…" />
+    return <Avvio passo={t('Loading your spaces…')} />
   }
 
   // -- Le tre colonne ---------------------------------------------------------
@@ -1435,6 +1646,11 @@ export default function App(): React.JSX.Element {
       >
       <BarraSpazi
         spazi={spazi}
+        // Le cartelle stanno nelle impostazioni e non sul server: sono un modo
+        // di disporsi le icone, non una proprieta' degli spazi. Vedi
+        // `lib/cartelleSpazi.ts`.
+        cartelle={impostazioni?.cartelleSpazi ?? []}
+        cambiaCartelle={(cartelleSpazi) => void salva({ cartelleSpazi })}
         aperto={vista === 'spazi' ? (spazioAperto?.id ?? null) : null}
         utente={utente}
         scegli={(id) => {
@@ -1456,6 +1672,7 @@ export default function App(): React.JSX.Element {
         // pulsante proprio per lasciargli l'ultima parola - vedi
         // `data-apre-profilo` in PopupProfilo.
         apriProfilo={() => setMostraProfilo((c) => !c)}
+        profiloAperto={mostraProfilo}
         apriImpostazioni={() => {
           setSezioneImpostazioni(null)
           setMostraImpostazioni(true)
@@ -1526,9 +1743,10 @@ export default function App(): React.JSX.Element {
           `guardando`, dentro al pannello. */}
       {inVoce && utente && (
         <div
-          className={`pannello-scorrevole absolute bottom-0 left-0 z-20 ${
+          ref={voce}
+          className={`pannello-scorrevole absolute bottom-2 left-2 z-20 ${
             navigazioneMobileAperta ? 'block' : 'hidden md:block'
-          } w-full md:w-60 ${colonneRitirate ? 'pannello-ritirato' : ''}`}
+          } right-2 md:right-auto md:w-60 ${colonneRitirate ? 'pannello-ritirato' : ''}`}
           inert={colonneRitirate}
         >
           <PannelloVoce
@@ -1577,8 +1795,8 @@ export default function App(): React.JSX.Element {
             setChiamataPiena(false)
             tornaAllaChiamata()
           }}
-          title="Torna alla chiamata"
-          aria-label="Torna alla chiamata"
+          title={t('Back to the call')}
+          aria-label={t('Back to the call')}
           className="absolute top-1/2 right-0 z-40 flex h-16 w-9 -translate-y-1/2 items-center justify-center rounded-l-2xl border border-r-0 border-bordo bg-fondo-2/95 text-vivo shadow-xl shadow-black/40 backdrop-blur md:hidden"
         >
           <Giu className="h-5 w-5 -rotate-90" />
@@ -1596,25 +1814,32 @@ export default function App(): React.JSX.Element {
           anche nella chat non ci sarebbe piu' modo di riaprirla.
 
           Il `left` e' calcolato e non e' una classe: sta sul bordo destro della
-          colonna, che cade a 15rem quando c'e' e a zero quando e' ritirata o
-          quando non ce n'e' nessuna. La stessa misura del pannello della voce
-          qui sopra, e come quella va rifatta a mano il giorno in cui la
-          colonna cambia larghezza: un elemento in posizione assoluta non puo'
-          misurare i fratelli. */}
+          colonna, che adesso non parte piu' da zero — i pannelli sono staccati
+          dal bordo della finestra di un `p-2`, e la colonna comincia di la'.
+          Quindi 15rem piu' quello stacco quando la colonna c'e', e il solo
+          stacco quando e' ritirata o quando non ce n'e' nessuna. La stessa
+          misura del pannello della voce qui sopra, e come quella va rifatta a
+          mano il giorno in cui la colonna cambia larghezza: un elemento in
+          posizione assoluta non puo' misurare i fratelli. */}
       {!salaInVista && (
         <LinguettaColonne
           ritirate={colonneRitirate}
           alterna={alternaColonne}
           className="linguetta-colonne absolute top-1/2 z-30 -translate-y-1/2"
-          style={{ left: colonneRitirate || !dueColonne ? 0 : '15rem' }}
+          style={{
+            left:
+              colonneRitirate || !dueColonne
+                ? 'calc(var(--spacing) * 2)'
+                : 'calc(15rem + var(--spacing) * 2)'
+          }}
         />
       )}
 
       {mostraProfilo && utente && (
         <PopupProfilo
           utente={utente}
-          cambiaStato={(stato) => {
-            void api.profilo({ stato }).then((r) => setUtente(r.utente))
+          cambiaStato={(stato, minuti) => {
+            void api.profilo({ stato, statoMinuti: minuti }).then((r) => setUtente(r.utente))
           }}
           apriAmici={() => setMostraAmici(true)}
           apriProfilo={() => {
@@ -1636,7 +1861,16 @@ export default function App(): React.JSX.Element {
           l'altezza del contenitore oltre lo schermo invece di scorrere
           dentro ai suoi limiti, ed e' il modo in cui una chat lunga si
           mangia la barra dei comandi. */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* L'imbottitura se ne va quando la chiamata si prende la finestra: a
+          tutto schermo un riquadro di otto pixel attorno al video, con gli
+          angoli smussati, e' una cornice che nessuno ha chiesto. Non e' lo
+          stesso caso delle colonne chiuse a mano — quella e' una preferenza su
+          come si sta seduti, e li' i pannelli restano pannelli. */}
+      <div
+        className={`guscio-pannelli flex min-h-0 flex-1 overflow-hidden ${
+          chiamataPiena ? '' : 'p-2'
+        }`}
+      >
         {vista === 'diretti' ? (
           <>
             {/* I messaggi diretti prendono le stesse due colonne dei server:
@@ -1644,10 +1878,10 @@ export default function App(): React.JSX.Element {
                 della voce. Cambiare geometria fra le due viste vorrebbe dire far
                 saltare l'interfaccia a ogni passaggio. */}
             <div
-              className={`colonna-collassabile w-full shrink-0 border-r border-bordo bg-fondo-2 md:w-60 ${
+              className={`colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
                 navigazioneMobileAperta ? 'flex' : 'hidden md:flex'
               } ${colonneRitirate ? 'colonna-collassata' : ''}`}
-              style={{ width: colonneRitirate ? 0 : undefined }}
+              style={{ width: colonneRitirate ? 0 : undefined, marginBottom: spazioSottoLaColonna }}
               inert={colonneRitirate}
             >
             {/* La larghezza di dentro e' fissa e in unita' di finestra, non in
@@ -1678,11 +1912,13 @@ export default function App(): React.JSX.Element {
 
             <main
               ref={finestra}
-              className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col`}
+              className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col overflow-hidden ${
+                chiamataPiena ? '' : 'rounded-xl border border-bordo'
+              }`}
             >
               {!guardaLaChiamata && (
                 <BarraMobile
-                  titolo={conversazioneAperta?.con.nome ?? 'Messaggi diretti'}
+                  titolo={conversazioneAperta?.con.nome ?? t('Direct messages')}
                   apri={() => setNavigazioneMobileAperta(true)}
                 />
               )}
@@ -1690,10 +1926,10 @@ export default function App(): React.JSX.Element {
                 <div className="p-3">
                   <Avviso tono="attenzione">
                     <div className="flex items-start gap-3">
-                      <p className="min-w-0 flex-1">{avviso}</p>
+                      <p className="min-w-0 flex-1">{t(avviso)}</p>
                       <BottoneIcona
                         tono="fantasma"
-                        title="Chiudi l'avviso"
+                        title={t('Dismiss the notice')}
                         className="h-7 w-7 shrink-0"
                         onClick={() => setAvviso(null)}
                       >
@@ -1735,6 +1971,8 @@ export default function App(): React.JSX.Element {
                   condivisioneServita={condivisioneServita}
                   restrizioni={restrizioni}
                   esci={esciDallaVoce}
+                  sorgentiObs={sorgentiObs}
+                  sussurro={sussurro}
                   apriImpostazioni={() => setMostraImpostazioni(true)}
                 />
               ) : conversazioneAperta ? (
@@ -1752,9 +1990,9 @@ export default function App(): React.JSX.Element {
                 />
               ) : (
                 <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">
-                  <p className="text-testo-2">Nessuna conversazione aperta.</p>
+                  <p className="text-testo-2">{t('No conversation open.')}</p>
                   <p className="text-sm text-testo-3">
-                    Con il + nella colonna a sinistra si scrive a chiunque abbia un account qui.
+                    {t('The + in the left column is how you write to anyone with an account here.')}
                   </p>
                 </div>
               )}
@@ -1766,10 +2004,10 @@ export default function App(): React.JSX.Element {
                 deve correre dall'alto al basso senza spezzarsi dove finisce
                 l'elenco dei canali e comincia la barra della voce. */}
             <div
-              className={`colonna-collassabile w-full shrink-0 border-r border-bordo bg-fondo-2 md:w-60 ${
+              className={`colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
                 navigazioneMobileAperta ? 'flex' : 'hidden md:flex'
               } ${colonneRitirate ? 'colonna-collassata' : ''}`}
-              style={{ width: colonneRitirate ? 0 : undefined }}
+              style={{ width: colonneRitirate ? 0 : undefined, marginBottom: spazioSottoLaColonna }}
               inert={colonneRitirate}
             >
             <div ref={colonna} className="flex w-screen shrink-0 flex-col md:w-60">
@@ -1834,7 +2072,9 @@ export default function App(): React.JSX.Element {
 
             <main
               ref={finestra}
-              className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col`}
+              className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col overflow-hidden ${
+                chiamataPiena ? '' : 'rounded-xl border border-bordo'
+              }`}
             >
               {!guardaLaChiamata && (
                 <BarraMobile
@@ -1847,10 +2087,10 @@ export default function App(): React.JSX.Element {
                 <div className="p-3">
                   <Avviso tono="attenzione">
                     <div className="flex items-start gap-3">
-                      <p className="min-w-0 flex-1">{avviso}</p>
+                      <p className="min-w-0 flex-1">{t(avviso)}</p>
                       <BottoneIcona
                         tono="fantasma"
-                        title="Chiudi l'avviso"
+                        title={t('Dismiss the notice')}
                         className="h-7 w-7 shrink-0"
                         onClick={() => setAvviso(null)}
                       >
@@ -1886,6 +2126,8 @@ export default function App(): React.JSX.Element {
                   condivisioneServita={condivisioneServita}
                   restrizioni={restrizioni}
                   esci={esciDallaVoce}
+                  sorgentiObs={sorgentiObs}
+                  sussurro={sussurro}
                   apriImpostazioni={() => setMostraImpostazioni(true)}
                 />
               ) : canaleAperto?.tipo === 'testo' ? (
@@ -1906,9 +2148,9 @@ export default function App(): React.JSX.Element {
                 />
               ) : (
                 <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">
-                  <p className="text-testo-2">Scegli un canale a sinistra.</p>
+                  <p className="text-testo-2">{t('Pick a channel on the left.')}</p>
                   <p className="text-sm text-testo-3">
-                    Quelli con il # si leggono, quelli con l'altoparlante si ascoltano.
+                    {t('The ones with a # are for reading, the ones with a speaker are for listening.')}
                   </p>
                 </div>
               )}
@@ -1924,17 +2166,17 @@ export default function App(): React.JSX.Element {
               <>
                 <Avviso>{mondo.errore}</Avviso>
                 <button className="text-sm text-testo-3 underline" onClick={mondo.ricarica}>
-                  riprova
+                  {t('try again')}
                 </button>
               </>
             ) : mondo.spazi === null ? (
-              <span className="respiro text-testo-3">carico…</span>
+              <span className="respiro text-testo-3">{t('loading…')}</span>
             ) : (
               <>
-                <p className="text-testo-2">Non c'e' ancora nessuno spazio.</p>
+                <p className="text-testo-2">{t('There are no spaces yet.')}</p>
                 <p className="text-sm text-testo-3">
-                  Creane uno con il + nella colonna a sinistra: nasce privato, e lo vedi solo tu
-                  finche' non inviti qualcuno.
+                  {t('Make one with the + in the left column: it starts private, and only you see it until you invite someone.'
+                  )}
                 </p>
               </>
             )}
@@ -1959,15 +2201,11 @@ export default function App(): React.JSX.Element {
 
       {cambioVocale && ingresso && (
         <Conferma
-          titolo={`Lasci ${ingresso.canale.nome}?`}
-          testo={
-            <>
-              Sei in <strong className="text-testo">{ingresso.canale.nome}</strong>. Per entrare in{' '}
-              <strong className="text-testo">{cambioVocale.nome}</strong> devi uscire da li': in due
-              stanze insieme non si puo' stare, e chi c'e' rimasto ti vedra' uscire.
-            </>
-          }
-          azione="Spostati"
+          titolo={t('Leave {canale}?', { canale: ingresso.canale.nome })}
+          testo={t('You are in {qui}. To join {la} you have to leave: you cannot be in two rooms at once, and whoever is left will see you go.',
+            { qui: ingresso.canale.nome, la: cambioVocale.nome }
+          )}
+          azione={t('Move')}
           conferma={() => {
             const dove = cambioVocale
             setCambioVocale(null)
@@ -2043,8 +2281,14 @@ export default function App(): React.JSX.Element {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Eventi di {spazioAperto.nome}</h2>
-              <BottoneIcona tono="fantasma" title="Chiudi" onClick={() => setMostraEventi(null)}>
+              <h2 className="font-semibold">
+                {t('Events in {spazio}', { spazio: spazioAperto.nome })}
+              </h2>
+              <BottoneIcona
+                tono="fantasma"
+                title={t('Close')}
+                onClick={() => setMostraEventi(null)}
+              >
                 <Chiudi />
               </BottoneIcona>
             </div>
@@ -2061,14 +2305,14 @@ export default function App(): React.JSX.Element {
 
       {confermaAbbandono && (
         <Conferma
-          titolo={`Abbandoni ${confermaAbbandono.nome}?`}
+          titolo={t('Leave {nome}?', { nome: confermaAbbandono.nome })}
           testo={
             <>
-              Sparisce dalla barra a sinistra e non vedrai piu' i suoi canali. Per rientrare servira'
-              un invito — a meno che il server non sia aperto a chiunque abbia un account qui.
+              {t('It disappears from the left bar and you will not see its channels any more. Getting back in will need an invite — unless the server is open to anyone with an account here.'
+              )}
             </>
           }
-          azione="Abbandona"
+          azione={t('Leave')}
           tono="male"
           conferma={() => {
             const quale = confermaAbbandono
@@ -2114,7 +2358,7 @@ export default function App(): React.JSX.Element {
           motivo={diretti.finita.motivo}
           nome={
             diretti.conversazioni.find((c) => c.id === diretti.finita!.chiamata.conversazione)?.con
-              .nome ?? 'La persona'
+              .nome ?? t('The person')
           }
           chiudi={diretti.scartaFinita}
         />
@@ -2128,6 +2372,13 @@ export default function App(): React.JSX.Element {
           utente={utente}
           salva={salva}
           inChiamata={!!inVoce}
+          sorgentiObs={sorgentiObs}
+          // Solo le persone: una condivisione di schermo non ha una faccia da
+          // riprendere, e una browser source su un desktop e' cio' che OBS sa
+          // gia' fare da solo con una cattura di finestra.
+          personeInChiamata={sessione.riquadri
+            .filter((r) => r.tipo === 'persona')
+            .map((r) => ({ identita: r.identita, nome: r.nome, locale: r.locale }))}
           apriServer={() => {
             setMostraImpostazioni(false)
             setMostraServer(true)
@@ -2158,9 +2409,10 @@ export default function App(): React.JSX.Element {
 }
 
 function BarraMobile({ titolo, apri }: { titolo: string; apri: () => void }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-bordo bg-fondo-2 px-2 md:hidden">
-      <BottoneIcona tono="fantasma" title="Apri spazi e canali" onClick={apri}>
+      <BottoneIcona tono="fantasma" title={t('Open spaces and channels')} onClick={apri}>
         <Menu className="h-5 w-5" />
       </BottoneIcona>
       <span className="min-w-0 flex-1 truncate font-medium">{titolo}</span>
@@ -2180,11 +2432,9 @@ function spiega(errore: Error): string {
   const testo = errore.message ?? ''
   if (/signal|websocket|could not (establish|connect)|timeout/i.test(testo)) {
     return (
-      'Il piano di controllo risponde, ma la SFU no. Di solito e\' una di tre cose: ' +
-      'il container livekit non e\' partito; SFU_URL nel .env punta a un indirizzo che ' +
-      'da qui non si raggiunge; oppure il reverse proxy non ha quel nome, o non ha il ' +
-      'supporto WebSocket acceso.'
+      frase('The control plane answers, but the SFU does not. It is usually one of three things: the livekit container did not start; SFU_URL in .env points to an address unreachable from here; or the reverse proxy does not have that name, or does not have WebSocket support switched on.'
+      )
     )
   }
-  return testo || 'Non sono riuscito a entrare, e non so dire perche\'.'
+  return testo || frase('I could not get in, and I cannot say why.')
 }

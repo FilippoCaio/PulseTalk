@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { catturaLaChiamata } from '../lib/catturaChiamata'
 import type { Bersaglio, Registratore } from '../lib/usaRegistrazione'
-import { Conferma } from '../ui'
+import { Conferma, Didascalia, Etichetta } from '../ui'
 import type { Riquadro } from '../lib/usaSessione'
 import { ponte } from '../ponte'
-import { SchermoCondividi, Utenti } from '../icone'
+import { PuntoDomanda, SchermoCondividi, Utenti } from '../icone'
 import { Pallino } from '../ui'
+import { usaT } from '../lib/usaLingua'
+import type { Traduci } from '../PopupProfilo'
 
 /**
  * La registrazione, in due pezzi che stanno in due posti diversi.
@@ -48,20 +50,21 @@ export interface CosaRegistrare {
  * scheda giusta nella finestra di Chrome, e li' si registra una condivisione e
  * basta.
  */
-export function coseDaRegistrare(riquadri: Riquadro[]): CosaRegistrare[] {
+export function coseDaRegistrare(riquadri: Riquadro[], t: Traduci): CosaRegistrare[] {
   const elenco: CosaRegistrare[] = []
 
   if (ponte.elettrone) {
     elenco.push({
       id: 'chiamata',
-      nome: 'Tutta la chiamata',
-      sotto: "La finestra di PulseTalk com'e' adesso: i riquadri, i nomi, e chi ha la camera accesa.",
+      nome: t('The whole call'),
+      sotto: t('The PulseTalk window as it is right now: the tiles, the names, and whoever has their camera on.'
+      ),
       icona: <Utenti className="h-4 w-4" />,
       prepara: async () => {
         const stream = await catturaLaChiamata()
         const video = stream.getVideoTracks()[0]
         if (!video) return null
-        return { cosa: 'chiamata', nome: 'la chiamata', video, nostra: true, contenutoDi: null }
+        return { cosa: 'chiamata', nome: t('the call'), video, nostra: true, contenutoDi: null }
       }
     })
   }
@@ -70,14 +73,14 @@ export function coseDaRegistrare(riquadri: Riquadro[]): CosaRegistrare[] {
     elenco.push({
       id: r.id,
       nome: r.etichetta ? `${r.nome} — ${r.etichetta}` : r.nome,
-      sotto: "Solo cio' che sta mostrando, con il suo audio: nessun riquadro, nessuna faccia.",
+      sotto: t('Only what they are showing, with its audio: no tiles, no faces.'),
       icona: <SchermoCondividi className="h-4 w-4" />,
       prepara: async () => {
         const video = r.traccia?.mediaStreamTrack
         if (!video) return null
         return {
           cosa: 'schermo',
-          nome: `lo schermo di ${r.nome}`,
+          nome: t('the screen of {nome}', { nome: r.nome }),
           video,
           nostra: false,
           contenutoDi: r.identita
@@ -108,8 +111,9 @@ export function usaComandoRegistrazione(
 } {
   const [inArrivo, setInArrivo] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
+  const { t } = usaT()
 
-  const voci = useMemo(() => coseDaRegistrare(riquadri), [riquadri])
+  const voci = useMemo(() => coseDaRegistrare(riquadri, t), [riquadri, t])
 
   // Un errore che resta li' per sempre diventa parte dell'arredamento.
   useEffect(() => {
@@ -125,9 +129,9 @@ export function usaComandoRegistrazione(
     try {
       const bersaglio = await voce.prepara()
       if (bersaglio) registratore.avvia(bersaglio)
-      else setErrore('Quella sorgente non sta mandando niente da registrare.')
+      else setErrore(t('That source is not sending anything to record.'))
     } catch (e) {
-      setErrore(e instanceof Error ? e.message : "La registrazione non e' partita.")
+      setErrore(e instanceof Error ? e.message : t('The recording did not start.'))
     } finally {
       setInArrivo(false)
     }
@@ -146,11 +150,12 @@ export function MenuRegistrazione({
   scegli: (voce: CosaRegistrare) => void
   errore: string | null
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <div className="w-[min(20rem,calc(100vw-1rem))] space-y-1 rounded-xl border border-bordo bg-fondo-2 p-1.5 shadow-xl shadow-black/40">
-      <span className="mb-1 block px-1.5 pt-1 text-[11px] tracking-wide text-testo-3 uppercase">
-        Cosa registrare
-      </span>
+      <Etichetta className="mb-1 block px-1.5 pt-1">
+        {t('What to record')}
+      </Etichetta>
 
       {voci.map((v) => (
         <button
@@ -161,12 +166,12 @@ export function MenuRegistrazione({
           <span className="mt-0.5 shrink-0 text-testo-3">{v.icona}</span>
           <span className="min-w-0">
             <span className="block truncate text-sm text-testo">{v.nome}</span>
-            <span className="block text-[11px] leading-snug text-testo-3">{v.sotto}</span>
+            <Didascalia className="block leading-snug">{v.sotto}</Didascalia>
           </span>
         </button>
       ))}
 
-      {errore && <p className="px-2 pb-1 text-[11px] text-male">{errore}</p>}
+      {errore && <Didascalia come="p" tono="male" className="px-2 pb-1">{t(errore)}</Didascalia>}
     </div>
   )
 }
@@ -185,12 +190,19 @@ export function MenuRegistrazione({
  * persona e non sul server, e dice che togliere il consenso vale da qui in
  * avanti e non all'indietro. Sono tre cose che l'utente non puo' dedurre e che
  * cambiano la risposta che darebbe.
+ *
+ * Detta pero' su una riga sola: la parte lunga sta dietro al punto
+ * interrogativo accanto ai tasti, e si apre passandoci sopra. Distesa sotto ai
+ * pulsanti era un muro di quattro righe fisso in cima alla stanza, e un muro si
+ * salta - quello che resta scritto e' la riga rossa con la domanda, che e' cio'
+ * che si legge davvero.
  */
 export default function BarraRegistrazione({
   registratore
 }: {
   registratore: Registratore
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const altri = registratore.mia ? [] : registratore.registrano
 
   /*
@@ -206,13 +218,13 @@ export default function BarraRegistrazione({
       <div className="pointer-events-auto w-full">
         <div className="flex items-center gap-2 rounded-xl border border-attenzione/50 bg-fondo-2/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur">
           <span className="min-w-0 flex-1 truncate text-xs font-semibold text-attenzione">
-            {registratore.rifiuto} La registrazione non e’ partita.
+            {registratore.rifiuto} {t('The recording did not start.')}
           </span>
           <button
             onClick={registratore.scordaRifiuto}
             className="shrink-0 rounded-lg px-2 py-1 text-xs text-testo-2 transition-colors hover:bg-fondo-3 hover:text-testo"
           >
-            Ho capito
+            {t('Got it')}
           </button>
         </div>
       </div>
@@ -227,140 +239,141 @@ export default function BarraRegistrazione({
             <Pallino colore="var(--color-testo-3)" />
           </span>
           <span className="min-w-0 flex-1 truncate text-xs font-semibold text-testo-2">
-            Aspetto il permesso di chi stai per registrare…
+            {t('Waiting for permission from whoever you are about to record...')}
           </span>
         </div>
       </div>
     )
   }
 
-  if (!registratore.mia && altri.length === 0) return null
-
-  const laChiamata = registratore.mia
-    ? registratore.mia.cosa === 'chiamata'
-    : altri.some((a) => a.cosa === 'chiamata')
-
-  const chi = registratore.mia
-    ? `Stai registrando ${registratore.mia.nome}`
-    : `${altri.map((a) => a.nome).join(', ')} sta registrando ${
-        laChiamata ? 'la chiamata' : 'lo schermo'
-      }`
-
-  return (
-    <div className="pointer-events-auto w-full">
-      <div className="rounded-xl border border-male/50 bg-fondo-2/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur">
-        <div className="flex items-center gap-2">
+  /*
+   * Registro io: un pallino che respira e il cronometro, e nient'altro.
+   *
+   * Qui c'erano anche il titolo, un «Ferma e salva» e tre righe che dicevano
+   * cosa finisce nel file e dove. Erano un riquadro alto quattro righe in cima
+   * alla stanza, sopra ai riquadri, per tutta la durata della registrazione: e
+   * diceva a chi ha appena premuto cio' che ha appena scelto.
+   *
+   * Niente di cio' che se ne va si perde davvero. Lo stop e' il tasto della
+   * registrazione fra i comandi della chiamata, che registrando diventa rosso
+   * ed e' proprio quello che ferma e salva - averlo anche qui erano due
+   * pulsanti per una cosa sola. Le frasi su cosa entra nel file si leggono nel
+   * menu in cui si sceglie cosa registrare, cioe' prima di premere, che e'
+   * quando servono a decidere invece che a ricordare.
+   *
+   * Resta il pallino, perche' quello non e' un promemoria: e' il segno che una
+   * registrazione e' in corso, e non deve poter passare inosservato.
+   *
+   * A chi *viene* registrato invece la domanda resta, e sta qui sotto: una
+   * riga con i tasti, e il resto dentro al punto interrogativo.
+   */
+  if (registratore.mia) {
+    return (
+      <div className="pointer-events-auto flex w-full justify-center">
+        <div className="flex items-center gap-2 rounded-xl border border-male/50 bg-fondo-2/95 px-2.5 py-1.5 shadow-lg shadow-black/40 backdrop-blur">
+          <span className="numeri text-xs text-testo-2">{durata(registratore.secondi)}</span>
           <span className="respiro flex h-2.5 w-2.5 shrink-0 items-center justify-center">
             <Pallino colore="var(--color-male)" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-male">
-            {chi}
-            {registratore.mia && (
-              <span className="numeri ml-2 font-normal text-testo-2">
-                {durata(registratore.secondi)}
-              </span>
-            )}
-          </span>
-
-          {registratore.mia ? (
-            <button
-              onClick={registratore.ferma}
-              className="shrink-0 rounded-lg border border-male/40 bg-male/10 px-2.5 py-1 text-xs text-male transition-colors hover:bg-male/20"
-            >
-              Ferma e salva
-            </button>
-          ) : (
-            <span className="flex shrink-0 gap-1.5">
-              {registratore.consensoMio === null ? (
-                <>
-                  <button
-                    onClick={() => registratore.rispondi(true)}
-                    className="rounded-lg border border-ok/40 bg-ok/10 px-2.5 py-1 text-xs text-ok transition-colors hover:bg-ok/20"
-                  >
-                    Acconsento
-                  </button>
-                  <button
-                    onClick={() => registratore.rispondi(false)}
-                    className="rounded-lg border border-bordo bg-fondo px-2.5 py-1 text-xs text-testo-2 transition-colors hover:border-fondo-3 hover:text-testo"
-                  >
-                    Rifiuto
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={() => registratore.rispondi(!registratore.consensoMio)}
-                  title={
-                    registratore.consensoMio
-                      ? 'Togli il consenso: da qui in avanti non sei piu’ nel file'
-                      : 'Dai il consenso: da qui in avanti la tua voce entra nel file'
-                  }
-                  className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${
-                    registratore.consensoMio
-                      ? 'border-ok/40 bg-ok/10 text-ok hover:bg-ok/20'
-                      : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3 hover:text-testo'
-                  }`}
-                >
-                  {registratore.consensoMio ? 'La mia voce e’ dentro' : 'Sono fuori'}
-                </button>
-              )}
-            </span>
-          )}
         </div>
+      </div>
+    )
+  }
 
-        {/* La riga che dice cio' che non si puo' dedurre.
+  if (altri.length === 0) return null
 
-            Tre fatti, e nessuno dei tre e' ovvio: dove finisce il file, che le
-            voci ci sono solo se qualcuno ha detto di si', e che il consenso
-            tolto non torna indietro su cio' che e' gia' scritto. Senza
-            l'ultimo, "includi la mia voce" sembrerebbe reversibile.
+  const laChiamata = altri.some((a) => a.cosa === 'chiamata')
 
-            Sulla chiamata intera ce n'e' un quarto, e va detto per primo a chi
-            non sta registrando: nel file c'e' anche la sua immagine. Il
-            consenso di questa barra e' sulle voci — l'unica cosa che si sappia
-            mescolare — e lasciar credere che copra anche la faccia sarebbe la
-            bugia peggiore che questo riquadro possa dire. */}
-        <p className="mt-1.5 text-[11px] leading-relaxed text-testo-3">
-          {registratore.mia ? (
-            <>
-              {laChiamata &&
-                'Nel file c’e’ la finestra cosi’ com’e’: i riquadri, i nomi e chi ha la camera accesa. '}
-              Il file finisce sul tuo computer, non sul server.{' '}
-              {registratore.vociDentro === 0
-                ? 'Nessuno ha acconsentito: per ora e’ solo immagine e audio di cio’ che mostri.'
-                : `${registratore.vociDentro} ${
-                    registratore.vociDentro === 1 ? 'voce' : 'voci'
-                  } nel file, oltre all’audio di cio’ che mostri.`}
-            </>
-          ) : (
-            <>
-              {laChiamata && (
-                <>
-                  Sta registrando la finestra della chiamata: se hai la camera accesa, la tua
-                  immagine e&rsquo; nel file. La domanda qui sopra riguarda la voce.{' '}
-                </>
-              )}
-              {registratore.consensoMio === null ? (
-                <>
-                  Ti sta chiedendo se la tua voce puo&rsquo; entrare nel file. Finche&rsquo; non
-                  rispondi non ci entra. Il file resta sul computer di chi registra, non sul
-                  server.
-                </>
-              ) : registratore.consensoMio ? (
-                <>
-                  La tua voce sta entrando nel file, che resta sul computer di chi registra.
-                  Togliendo il consenso smetti di essere registrato da quel momento &mdash;
-                  cio&rsquo; che e&rsquo; gia&rsquo; stato scritto ci resta.
-                </>
-              ) : (
-                <>
-                  La tua voce <span className="text-testo-2">non</span> e&rsquo; nel file. Il
-                  microfono di chi ha acconsentito pero&rsquo; puo&rsquo; sentirti lo stesso, se
-                  siete nella stessa stanza.
-                </>
-              )}
-            </>
-          )}
-        </p>
+  const chi = t('{chi} is recording {cosa}', {
+    chi: altri.map((a) => a.nome).join(', '),
+    cosa: laChiamata ? t('the call') : t('the screen')
+  })
+
+  /** La voce sta entrando nel file: e' l'unica cosa che l'interruttore dice. */
+  const dentro = registratore.consensoMio === true
+
+  /*
+   * Cio' che non si puo' dedurre, dentro al punto interrogativo.
+   *
+   * Dove finisce il file, che le voci ci sono solo se qualcuno ha detto di
+   * si', e che il consenso tolto non torna indietro su cio' che e' gia'
+   * scritto. Sulla chiamata intera se ne aggiunge una, ed e' quella che va
+   * detta per prima: nel file c'e' anche l'immagine di chi ha la camera
+   * accesa, mentre l'interruttore qui accanto riguarda solo la voce.
+   *
+   * Due frasi e non tre, da quando il tasto e' uno solo. «Non ho ancora
+   * risposto» e «ho detto di no» erano due stati diversi con la stessa
+   * conseguenza — la voce non entra nel file — e la conseguenza e' cio' che
+   * qui si legge: chi non ha risposto non va rassicurato con un'altra frase,
+   * va informato che la sua voce e' fuori.
+   *
+   * Stavano distese sotto ai pulsanti, ed erano quattro righe fisse in cima
+   * alla stanza per una cosa che si legge una volta. Adesso stanno dietro a un
+   * segno che si vede sempre e si apre passandoci sopra: la riga rossa e
+   * l'interruttore restano una riga sola, e la spiegazione resta a un
+   * movimento di distanza da chi la vuole.
+   *
+   * Una stringa e non del JSX perche' il cartellino porta testo e basta - il
+   * `non` in grassetto era l'unica cosa che si perdeva, e li' dentro puo'
+   * stare da solo su una frase corta.
+   */
+  const spiegazione = [
+    laChiamata &&
+      t('The call window is being recorded: if your camera is on, your picture is in the file. The switch next to this is about the voice.'),
+    dentro
+      ? t("Your voice is going into the file, which stays on the recorder's computer. Withdraw consent and you stop being recorded from that moment — what is already written stays written.")
+      : t('Your voice is not in the file: it goes in when you switch it on, and not before. The microphone of whoever agreed can still pick you up, though, if you are in the same room.')
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <div className="pointer-events-auto w-full">
+      <div className="flex items-center gap-2 rounded-xl border border-male/50 bg-fondo-2/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur">
+        <span className="respiro flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+          <Pallino colore="var(--color-male)" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-male">{chi}</span>
+
+        <button
+          type="button"
+          title={spiegazione}
+          className="shrink-0 rounded-full p-0.5 text-testo-3 transition-colors hover:text-testo"
+        >
+          <PuntoDomanda className="h-4 w-4" />
+        </button>
+
+        {/*
+         * Un interruttore solo, e c'e' da subito.
+         *
+         * Prima erano due pulsanti — «Acconsento» e «Rifiuto» — finche' non si
+         * rispondeva, e l'interruttore compariva dopo. Erano due disegni per
+         * una cosa sola: la voce entra nel file oppure non ci entra. E finche'
+         * non si risponde **non** ci entra, cioe' il «non ancora» e' gia' il
+         * no — disegnarlo come una domanda aperta faceva credere il contrario
+         * a chi lasciava li' i due pulsanti senza premerne nessuno.
+         *
+         * La scritta dice cosa fa premerlo, non in che stato si e'. Lo stato
+         * lo dicono gia' il colore del tasto e la riga rossa qui accanto, e su
+         * una riga sola, letta di sfuggita, mentre qualcuno registra, «mutami»
+         * si capisce senza rileggerlo due volte.
+         */}
+        <button
+          onClick={() => registratore.rispondi(!dentro)}
+          aria-pressed={dentro}
+          title={
+            dentro
+              ? t('Withdraw consent: from here on you are no longer in the file')
+              : t('Give consent: from here on your voice goes into the file')
+          }
+          className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+            dentro
+              ? 'border-ok/40 bg-ok/10 text-ok hover:bg-ok/20'
+              : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3 hover:text-testo'
+          }`}
+        >
+          {dentro ? t('Mute me') : t('Unmute me')}
+        </button>
       </div>
     </div>
   )
@@ -384,29 +397,40 @@ function durata(secondi: number): string {
  * Chiudere senza scegliere - Escape, un clic fuori - vale NO. E' l'unica
  * risposta giusta per un permesso: chi non ha detto di si' non ha detto di
  * si', e il silenzio non e' un consenso.
+ *
+ * Lo strato che se la porta dietro non e' un dettaglio. `Conferma` si stende
+ * sul primo antenato posizionato che trova, e non decide niente su chi gli sta
+ * sopra: appesa dov'era - dentro alla colonna delle barre, che e'
+ * `pointer-events-none` e larga trentaquattro rem - veniva fuori una finestra
+ * grande quanto quella colonna e attraversata dai clic, con i due pulsanti che
+ * rispondevano ai riquadri sotto invece che a chi li premeva. Da qui in avanti
+ * il velo se lo porta appresso: tutta la finestra, sopra a ogni altro pannello.
  */
 export function ChiedePermesso({
   registratore
 }: {
   registratore: Registratore
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const d = registratore.domanda
   if (!d) return null
 
   return (
-    <Conferma
-      titolo="Ti vogliono registrare"
-      testo={
-        <>
-          <b className="text-testo">{d.da}</b> vuole registrare {d.nome}. Il file resta sul suo
-          computer, non passa dal server, e la registrazione si ferma se ritiri il permesso.
-          <br />
-          <span className="text-testo-3">Vale per questa volta sola.</span>
-        </>
-      }
-      azione="Permetti"
-      conferma={() => registratore.rispondiDomanda(true)}
-      chiudi={() => registratore.rispondiDomanda(false)}
-    />
+    <div className="fixed inset-0 z-[90]">
+      <Conferma
+        titolo={t('Someone wants to record you')}
+        testo={
+          <>
+            <b className="text-testo">{d.da}</b>{' '}
+            {t('wants to record {cosa}. The file stays on their computer, it does not go through the server, and the recording stops if you withdraw permission.', { cosa: d.nome })}
+            <br />
+            <span className="text-testo-3">{t('It holds for this once only.')}</span>
+          </>
+        }
+        azione={t('Allow')}
+        conferma={() => registratore.rispondiDomanda(true)}
+        chiudi={() => registratore.rispondiDomanda(false)}
+      />
+    </div>
   )
 }

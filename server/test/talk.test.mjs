@@ -154,7 +154,7 @@ describe('accesso', () => {
     const vecchio = talk.db.creaInvito({ ruolo: 'membro', validoGiorni: -1 });
     const r = await registra(base, { codice: vecchio, utente: 'tardi', password: PASSWORD });
     assert.equal(r.status, 403);
-    assert.match((await r.json()).errore, /scaduto/);
+    assert.match((await r.json()).errore, /expired/);
   });
 
   it('non consuma il codice se il nome utente o la password non vanno', async (t) => {
@@ -1061,6 +1061,18 @@ describe('allegati', () => {
       body: contenuto,
     });
 
+  it('il nome codificato dal client torna leggibile', async (t) => {
+    const { talk, base } = await conServer(t);
+    const admin = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    const su = await carica(admin, base, admin.token, encodeURIComponent('logo e città.rar'), 'x');
+    assert.equal(su.status, 201);
+    assert.equal((await su.json()).nome, 'logo e città.rar');
+
+    const nudo = await carica(admin, base, admin.token, '100%.txt', 'y');
+    assert.equal((await nudo.json()).nome, '100%.txt');
+  });
+
   it('carica, lega a un messaggio e riscarica', async (t) => {
     const { talk, base } = await conServer(t);
     const admin = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
@@ -1466,6 +1478,23 @@ describe('configurazione', () => {
     assert.equal(config.limiti.fpsSchermo, 120);
   });
 
+  it('sceglie cosa lasciar cadere, e di default e\' la risoluzione', () => {
+    const casa = leggiConfig({ TALK_ROOT: tmpdir(), TALK_NO_AUTH: '1' });
+    assert.equal(casa.limiti.preferisciFps, true);
+
+    const nitido = leggiConfig({
+      TALK_ROOT: tmpdir(),
+      TALK_NO_AUTH: '1',
+      TALK_DEGRADAZIONE_SCHERMO: 'nitidezza',
+    });
+    assert.equal(nitido.limiti.preferisciFps, false);
+
+    assert.throws(
+      () => leggiConfig({ TALK_ROOT: tmpdir(), TALK_NO_AUTH: '1', TALK_DEGRADAZIONE_SCHERMO: 'boh' }),
+      /TALK_DEGRADAZIONE_SCHERMO/,
+    );
+  });
+
   it('rifiuta un tetto che non e\' un numero', () => {
     assert.throws(
       () => leggiConfig({ TALK_ROOT: tmpdir(), TALK_NO_AUTH: '1', TALK_MAX_FPS_SCHERMO: 'tanti' }),
@@ -1530,7 +1559,7 @@ describe('compatibilita client', () => {
       obbligatorio: true,
       azione: 'aggiorna',
       feedUrl: '/aggiornamenti/',
-      motivo: 'Il server richiede PulseTalk 0.3.6 prima di continuare.',
+      motivo: 'The server requires a newer PulseTalk before continuing.',
     });
 
     const corrente = await chiedi(base, '0.3.6');
@@ -1545,7 +1574,7 @@ describe('compatibilita client', () => {
     const corpoNuovo = await troppoNuovo.json();
     assert.equal(corpoNuovo.compatibile, false);
     assert.equal(corpoNuovo.azione, 'clientTroppoNuovo');
-    assert.match(corpoNuovo.motivo, /server accetta al massimo/);
+    assert.match(corpoNuovo.motivo, /server accepts 0.3.9 at most/);
   });
 
   it('resta permissiva senza configurazione e rifiuta query malformate', async (t) => {

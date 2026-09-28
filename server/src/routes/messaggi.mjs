@@ -7,6 +7,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlCanale, accessoAlloSpazio } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 const TESTO_MAX = 4000;
 
@@ -137,7 +138,7 @@ export function rotteMessaggi(app, { db, eventi }) {
       // dal fumetto mentre si e dentro. Il divieto che stava qui aveva senso
       // quando quella chat non esisteva.
       if (!esito.permessi.has('sendMessages')) {
-        return risposta.code(403).send({ errore: 'non puoi scrivere in questo canale' });
+        return risposta.code(403).send({ errore: frase('you cannot write in this channel') });
       }
 
       const { testo = '', rispondeA = null, allegati = [] } = richiesta.body ?? {};
@@ -146,7 +147,7 @@ export function rotteMessaggi(app, { db, eventi }) {
 
       // Un messaggio senza testo e senza allegati e' un a capo per sbaglio.
       if (!pulito && daLegare.length === 0) {
-        return risposta.code(400).send({ errore: 'il messaggio e\' vuoto' });
+        return risposta.code(400).send({ errore: frase('the message is empty') });
       }
 
       // Si puo' rispondere solo a qualcosa che sta in questo canale: l'id di un
@@ -205,7 +206,7 @@ export function rotteMessaggi(app, { db, eventi }) {
     { onRequest: richiedeRuolo('membro') },
     async (richiesta, risposta) => {
       const quello = db.messaggio(Number(richiesta.params.messaggio));
-      if (!quello) return risposta.code(404).send({ errore: 'messaggio inesistente' });
+      if (!quello) return risposta.code(404).send({ errore: frase('message not found') });
 
       const esito = accessoAlCanale(db, richiesta.utente, quello.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
@@ -214,11 +215,11 @@ export function rotteMessaggi(app, { db, eventi }) {
       // riscrivere: un messaggio modificato da qualcun altro sarebbe una cosa
       // che uno non ha detto, con sopra il suo nome.
       if (quello.autore !== richiesta.utente.id) {
-        return risposta.code(403).send({ errore: 'si possono modificare solo i propri messaggi' });
+        return risposta.code(403).send({ errore: frase('you can only edit your own messages') });
       }
 
       const testo = String(richiesta.body?.testo ?? '').trim().slice(0, TESTO_MAX);
-      if (!testo) return risposta.code(400).send({ errore: 'il messaggio e\' vuoto' });
+      if (!testo) return risposta.code(400).send({ errore: frase('the message is empty') });
 
       db.modificaMessaggio(quello.id, testo);
       const messaggio = db.messaggi(quello.canale, { prima: quello.id + 1, quanti: 1 })[0];
@@ -238,7 +239,7 @@ export function rotteMessaggi(app, { db, eventi }) {
     { onRequest: richiedeRuolo('membro') },
     async (richiesta, risposta) => {
       const quello = db.messaggio(Number(richiesta.params.messaggio));
-      if (!quello) return risposta.code(404).send({ errore: 'messaggio inesistente' });
+      if (!quello) return risposta.code(404).send({ errore: frase('message not found') });
 
       const esito = accessoAlCanale(db, richiesta.utente, quello.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
@@ -254,7 +255,7 @@ export function rotteMessaggi(app, { db, eventi }) {
       const suo = quello.autore === richiesta.utente.id
         || quello.richiestoDa === richiesta.utente.id;
       if (!suo) {
-        return risposta.code(403).send({ errore: 'non puoi eliminare i messaggi degli altri' });
+        return risposta.code(403).send({ errore: frase('you cannot delete other people’s messages') });
       }
 
       db.eliminaMessaggio(quello.id);
@@ -276,14 +277,14 @@ export function rotteMessaggi(app, { db, eventi }) {
     async (richiesta, risposta) => {
       const quello = db.messaggio(Number(richiesta.params.messaggio));
       if (!quello || quello.eliminato) {
-        return risposta.code(404).send({ errore: 'messaggio inesistente' });
+        return risposta.code(404).send({ errore: frase('message not found') });
       }
 
       const esito = accessoAlCanale(db, richiesta.utente, quello.canale);
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       const emoji = String(richiesta.body?.emoji ?? '');
-      if (!EMOJI.test(emoji)) return risposta.code(400).send({ errore: 'serve una emoji' });
+      if (!EMOJI.test(emoji)) return risposta.code(400).send({ errore: frase('an emoji is needed') });
 
       // Premere due volte toglie, come ovunque: e' lo stesso gesto, e avere
       // due rotte per accendere e spegnere costringerebbe il client a sapere
@@ -330,6 +331,103 @@ export function rotteMessaggi(app, { db, eventi }) {
 
   // -- Ricerca ---------------------------------------------------------------
 
+  // -- «Sta scrivendo» -------------------------------------------------------
+  //
+  // Non tocca il database e non lascia traccia: e' un fatto che vale tre
+  // secondi. Scriverlo da qualche parte vorrebbe dire tenere una tabella di
+  // righe che scadono da sole, per un'informazione che a nessuno serve piu'
+  // un istante dopo.
+  //
+  // Il ritmo lo decide il client, che manda un colpo ogni tanto mentre le dita
+  // si muovono. Qui non c'e' nessuna difesa contro chi ne manda mille: chi
+  // vuole intasare il proprio canale ci riesce comunque scrivendo mille
+  // messaggi veri, e quelli restano pure.
+
+  app.post(
+    '/api/canali/:canale/scrivo',
+    { onRequest: richiedeRuolo('membro') },
+    async (richiesta, risposta) => {
+      const esito = accessoAlCanale(db, richiesta.utente, Number(richiesta.params.canale));
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+
+      // A tutti tranne che a se stessi: vedersi scritto «stai scrivendo» e'
+      // una notizia che si aveva gia'.
+      const altri = destinatari(esito).filter((u) => u !== richiesta.utente.id);
+      eventi.aUtenti(altri, {
+        tipo: 'scrive',
+        ...dove(esito),
+        canale: esito.canale.id,
+        utente: richiesta.utente.id,
+        nome: richiesta.utente.nome,
+      });
+      return { detto: altri.length };
+    },
+  );
+
+  // -- I fissati -------------------------------------------------------------
+  //
+  // Un canale che dura mesi ha una manciata di cose che vanno ritrovate dopo:
+  // l'indirizzo del server, la regola di casa, il link alla cartella. Senza
+  // spilla scorrono via come tutto il resto, e l'unico modo di riprenderle e'
+  // ricordarsi una parola da cercare.
+
+  app.get(
+    '/api/canali/:canale/fissati',
+    { onRequest: richiedeRuolo('ospite') },
+    async (richiesta, risposta) => {
+      const esito = accessoAlCanale(db, richiesta.utente, Number(richiesta.params.canale));
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+      return { fissati: db.fissati(esito.canale.id) };
+    },
+  );
+
+  app.post(
+    '/api/messaggi/:messaggio/fissa',
+    { onRequest: richiedeRuolo('membro') },
+    async (richiesta, risposta) => {
+      const quello = db.messaggio(Number(richiesta.params.messaggio));
+      if (!quello) return risposta.code(404).send({ errore: frase('message not found') });
+      if (quello.eliminato) {
+        return risposta.code(400).send({ errore: frase('a removed message cannot be pinned') });
+      }
+
+      const esito = accessoAlCanale(db, richiesta.utente, quello.canale);
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+
+      /*
+       * Fissare e' un atto di curatela, non di scrittura.
+       *
+       * Non basta poter scrivere qui dentro: se bastasse, l'elenco dei fissati
+       * diventerebbe lungo quanto il canale e smetterebbe di rispondere alla
+       * domanda per cui esiste. Serve `pinMessages`, che il proprietario e gli
+       * admin hanno d'ufficio e un ruolo qualunque si fa dare.
+       *
+       * In una conversazione diretta non c'e' nessuno che curi niente per
+       * conto di altri: sono due persone, e tutt'e due possono fissare. E' lo
+       * stesso motivo per cui li' non c'e' moderazione.
+       */
+      const suo = esito.diretto
+        || db.puo(richiesta.utente, 'pinMessages', {
+          spazio: esito.spazio,
+          canale: esito.canale,
+        });
+      if (!suo) {
+        return risposta.code(403).send({ errore: frase('you cannot pin messages in this channel') });
+      }
+
+      db.fissaMessaggio(quello.id, Boolean(richiesta.body?.fissato));
+      const messaggio = db.messaggi(quello.canale, { prima: quello.id + 1, quanti: 1 })[0];
+
+      eventi.aUtenti(destinatari(esito), {
+        tipo: 'messaggio-fissato',
+        ...dove(esito),
+        canale: quello.canale,
+        messaggio,
+      });
+      return { messaggio };
+    },
+  );
+
   app.get(
     '/api/spazi/:spazio/cerca',
     { onRequest: richiedeRuolo('ospite') },
@@ -338,7 +436,7 @@ export function rotteMessaggi(app, { db, eventi }) {
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       if (!db.ricercaDisponibile) {
-        return risposta.code(501).send({ errore: 'questa installazione non ha l\'indice di ricerca' });
+        return risposta.code(501).send({ errore: frase('this installation has no search index') });
       }
 
       const query = String(richiesta.query.q ?? '');
@@ -349,7 +447,7 @@ export function rotteMessaggi(app, { db, eventi }) {
       if (canale) {
         const suo = db.canale(canale);
         if (!suo || suo.spazio !== esito.spazio.id) {
-          return risposta.code(404).send({ errore: 'canale inesistente' });
+          return risposta.code(404).send({ errore: frase('channel not found') });
         }
       }
 

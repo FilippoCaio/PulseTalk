@@ -2,9 +2,19 @@ import { useEffect, useState } from 'react'
 import type { Api, Bando, Membro } from '../../lib/api'
 import type { Ruolo, Spazio, Utente } from '@shared/tipi'
 import { puo } from '@shared/permessi'
-import { coloreDi, inizialiDi } from '../../lib/avatar'
-import { Avviso, Bottone, classiInput, Conferma, Sezione } from '../../ui'
+import { inizialiDi } from '../../lib/avatar'
+import {
+  Avviso,
+  Bottone,
+  Conferma,
+  Didascalia,
+  Iniziali,
+  Sezione,
+  Tendina,
+  classiInput
+} from '../../ui'
 import { Chiudi, Piu, Stella } from '../../icone'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * Chi c'e' dentro, con quali ruoli, e chi non deve rientrare.
@@ -31,6 +41,7 @@ export default function Membri({
   ruoli: Ruolo[] | null
   rileggi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [filtro, setFiltro] = useState('')
   const [errore, setErrore] = useState<string | null>(null)
   const [daCacciare, setDaCacciare] = useState<Membro | null>(null)
@@ -65,18 +76,18 @@ export default function Membri({
 
   return (
     <>
-      <Sezione titolo={`Membri (${membri?.length ?? 0})`} sotto="Chi c'e', e con quali ruoli.">
-        {errore && <Avviso>{errore}</Avviso>}
+      <Sezione titolo={t('Members ({quanti})', { quanti: membri?.length ?? 0 })} sotto={t('Who is here, and with which roles.')}>
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         <input
           className={classiInput}
           value={filtro}
           onChange={(e) => setFiltro(e.target.value)}
-          placeholder="Cerca per nome"
+          placeholder={t('Search by name')}
         />
 
         {membri === null ? (
-          <p className="respiro text-sm text-testo-3">carico…</p>
+          <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
         ) : (
           <div className="space-y-1">
             {cercati.map((membro) => (
@@ -87,19 +98,16 @@ export default function Membri({
                 {membro.avatar ? (
                   <img src={membro.avatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
                 ) : (
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-black/75"
-                    style={{ background: coloreDi(`u${membro.id}`) }}
-                  >
+                  <Iniziali identita={`u${membro.id}`} misura="grande">
                     {inizialiDi(membro.nome)}
-                  </span>
+                  </Iniziali>
                 )}
 
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-sm">
                     <span className="truncate">{membro.nome}</span>
                     {membro.proprietario && (
-                      <span title="Proprietario del server" className="shrink-0 text-attenzione">
+                      <span title={t('Server owner')} className="shrink-0 text-attenzione">
                         <Stella className="h-3.5 w-3.5" />
                       </span>
                     )}
@@ -110,10 +118,7 @@ export default function Membri({
 
                   <div className="mt-1 flex flex-wrap items-center gap-1">
                     {membro.ruoli.map((r) => (
-                      <span
-                        key={r.id}
-                        className="flex items-center gap-1 rounded-full border border-bordo px-2 py-0.5 text-[11px] text-testo-2"
-                      >
+                      <Didascalia key={r.id} tono="secondario" className="flex items-center gap-1 rounded-full border border-bordo px-2 py-0.5">
                         <span
                           className="h-1.5 w-1.5 rounded-full"
                           style={{ background: r.colore ?? 'var(--color-testo-3)' }}
@@ -121,28 +126,28 @@ export default function Membri({
                         {r.nome}
                         {gestisceRuoli && (
                           <button
-                            title={`Togli ${r.nome} a ${membro.nome}`}
-                            aria-label={`Togli ${r.nome}`}
+                            title={t('Take {ruolo} away from {nome}', { ruolo: r.nome, nome: membro.nome })}
+                            aria-label={t('Take away {ruolo}', { ruolo: r.nome })}
                             className="text-testo-3 hover:text-male"
                             onClick={() => con(api.togliRuolo(spazio.id, r.id, membro.id))}
                           >
                             <Chiudi className="h-2.5 w-2.5" />
                           </button>
                         )}
-                      </span>
+                      </Didascalia>
                     ))}
 
                     {gestisceRuoli && assegnabili.some((r) => !membro.ruoli.some((s) => s.id === r.id)) && (
-                      <select
-                        value=""
-                        aria-label={`Aggiungi un ruolo a ${membro.nome}`}
-                        onChange={(e) => {
-                          if (!e.target.value) return
-                          con(api.assegnaRuolo(spazio.id, Number(e.target.value), membro.id))
+                      <Tendina
+                        valore=""
+                        aria-label={t('Add a role to {nome}', { nome: membro.nome })}
+                        cambia={(v) => {
+                          if (!v) return
+                          con(api.assegnaRuolo(spazio.id, Number(v), membro.id))
                         }}
-                        className="rounded-full border border-dashed border-bordo bg-transparent px-2 py-0.5 text-[11px] text-testo-3 hover:border-vivo hover:text-vivo"
+                        className="rounded-full border-2 border-dashed border-bordo bg-transparent px-2 py-0.5 text-[calc(11px*var(--pt-testo-scala))] text-testo-3 hover:border-vivo hover:text-vivo"
                       >
-                        <option value="">+ ruolo</option>
+                        <option value="">{t('+ role')}</option>
                         {assegnabili
                           .filter((r) => !membro.ruoli.some((s) => s.id === r.id))
                           .map((r) => (
@@ -150,7 +155,7 @@ export default function Membri({
                               {r.nome}
                             </option>
                           ))}
-                      </select>
+                      </Tendina>
                     )}
                   </div>
                 </div>
@@ -163,7 +168,7 @@ export default function Membri({
                         className="py-1 text-xs"
                         onClick={() => setDaCacciare(membro)}
                       >
-                        Caccia
+                        {t('Kick')}
                       </Bottone>
                     )}
                     {bandisce && (
@@ -172,7 +177,7 @@ export default function Membri({
                         className="py-1 text-xs"
                         onClick={() => setDaBandire(membro)}
                       >
-                        Bandisci
+                        {t('Ban')}
                       </Bottone>
                     )}
                   </div>
@@ -185,13 +190,13 @@ export default function Membri({
 
       {bandisce && (
         <Sezione
-          titolo={`Banditi (${bandi?.length ?? 0})`}
-          sotto="Non rientrano nemmeno con un invito valido, finche' non li si perdona."
+          titolo={t('Banned ({quanti})', { quanti: bandi?.length ?? 0 })}
+          sotto={t('They cannot come back even with a valid invite, until they are forgiven.')}
         >
           {bandi === null ? (
-            <p className="respiro text-sm text-testo-3">carico…</p>
+            <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
           ) : bandi.length === 0 ? (
-            <p className="text-sm text-testo-3">Nessuno.</p>
+            <p className="text-sm text-testo-3">{t('Nobody.')}</p>
           ) : (
             <div className="space-y-1">
               {bandi.map((bando) => (
@@ -215,7 +220,7 @@ export default function Membri({
                         .catch((e) => setErrore((e as Error).message))
                     }
                   >
-                    Perdona
+                    {t('Forgive')}
                   </Bottone>
                 </div>
               ))}
@@ -230,9 +235,9 @@ export default function Membri({
 
       {daCacciare && (
         <Conferma
-          titolo={`Cacci ${daCacciare.nome}?`}
-          testo="Esce subito da qui, anche se sta parlando in un canale vocale. Puo' rientrare con un nuovo invito."
-          azione="Caccia"
+          titolo={t('Kick {nome}?', { nome: daCacciare.nome })}
+          testo={t('They leave right away, even mid-sentence in a voice channel. They can come back with a new invite.')}
+          azione={t('Kick')}
           tono="male"
           conferma={() => {
             con(api.cacciaMembro(spazio.id, daCacciare.id))
@@ -244,9 +249,9 @@ export default function Membri({
 
       {daBandire && (
         <Conferma
-          titolo={`Bandisci ${daBandire.nome}?`}
-          testo="Esce subito e non rientra: nemmeno con un invito valido, finche' non lo perdoni."
-          azione="Bandisci"
+          titolo={t('Ban {nome}?', { nome: daBandire.nome })}
+          testo={t('They leave right away and cannot come back: not even with a valid invite, until you forgive them.')}
+          azione={t('Ban')}
           tono="male"
           conferma={() => {
             con(
@@ -281,6 +286,7 @@ function AggiungiMembro({
   membri: Membro[] | null
   quandoFatto: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [tutti, setTutti] = useState<{ id: number; nome: string; utente: string | null }[] | null>(
     null
   )
@@ -298,23 +304,23 @@ function AggiungiMembro({
   const fuori = (tutti ?? []).filter((u) => !dentro.has(u.id))
 
   return (
-    <Sezione titolo="Aggiungi qualcuno" sotto="Chi ha gia' un account su questo server.">
+    <Sezione titolo={t('Add someone')} sotto={t('People who already have an account on this server.')}>
       {fuori.length === 0 ? (
-        <p className="text-sm text-testo-3">Ci sono gia' dentro tutti.</p>
+        <p className="text-sm text-testo-3">{t('They are all already in.')}</p>
       ) : (
         <div className="flex gap-2">
-          <select
+          <Tendina
             className={classiInput}
-            value={scelto ?? ''}
-            onChange={(e) => setScelto(e.target.value ? Number(e.target.value) : null)}
+            valore={scelto ?? ''}
+            cambia={(v) => setScelto(v ? Number(v) : null)}
           >
-            <option value="">Scegli una persona…</option>
+            <option value="">{t('Pick a person…')}</option>
             {fuori.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.nome} {u.utente ? `(@${u.utente})` : ''}
               </option>
             ))}
-          </select>
+          </Tendina>
           <Bottone
             tono="normale"
             disabled={!scelto}
@@ -331,11 +337,11 @@ function AggiungiMembro({
             }}
           >
             <Piu className="h-4 w-4" />
-            Aggiungi
+            {t('Add')}
           </Bottone>
         </div>
       )}
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
     </Sezione>
   )
 }

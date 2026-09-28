@@ -34,15 +34,58 @@ export type Suono =
   | 'sordinaSpenta'
   | 'registrazioneIniziata'
   | 'registrazioneFinita'
+  | 'applauso'
+
+/**
+ * Tutti, in fila, per chi li deve elencare.
+ *
+ * Ricavato a mano e non dalle chiavi di `SEQUENZE`, per una ragione sola:
+ * l'ordine. Un `Object.keys` li darebbe nell'ordine in cui sono stati scritti,
+ * che e' l'ordine in cui sono nati; questo e' l'ordine in cui ha senso
+ * ascoltarli, a coppie di acceso e spento.
+ */
+export const SUONI: Suono[] = [
+  'microfonoAcceso',
+  'microfonoSpento',
+  'cameraAccesa',
+  'cameraSpenta',
+  'condivisioneIniziata',
+  'condivisioneFinita',
+  'insiemeIniziato',
+  'insiemeFinito',
+  'entrato',
+  'uscito',
+  'altroEntrato',
+  'altroUscito',
+  'sordinaAccesa',
+  'sordinaSpenta',
+  'registrazioneIniziata',
+  'registrazioneFinita',
+  'applauso'
+]
 
 interface Nota {
-  /** Hertz. 440 e' il la. */
+  /** Hertz. 440 e' il la. Su una nota di rumore e' il centro della banda. */
   frequenza: number
   /** Quando parte, in millisecondi dall'inizio del suono. */
   quando: number
   durata: number
   volume: number
   forma?: OscillatorType
+  /**
+   * Rumore filtrato invece di un oscillatore.
+   *
+   * Tutto il resto di questo file e' fatto di note, e va bene: accendere,
+   * spegnere, entrare, uscire sono cose a cui una nota **puo'** somigliare. Un
+   * battimano no. Uno schiocco non ha un'altezza, e' uno strappo largo di
+   * banda che si spegne in cinquanta millisecondi: con un oscillatore verrebbe
+   * un «tin», che e' il suono di un'altra cosa.
+   *
+   * Quindi rumore bianco dentro a un passa-banda, che e' come si sintetizza
+   * qualsiasi percussione da sempre. La frequenza qui sopra diventa il centro
+   * della banda: piu' alta e' piu' secco, piu' bassa e piu' cupo.
+   */
+  rumore?: boolean
 }
 
 /**
@@ -146,7 +189,43 @@ const SEQUENZE: Record<Suono, Nota[]> = {
   // La sordina e' l'unica che si sente *mentre* si spegne tutto il resto:
   // una nota sola, cupa, che non si confonde con il muto del microfono.
   sordinaAccesa: [{ frequenza: 300, quando: 0, durata: 180, volume: 0.45, forma: 'triangle' }],
-  sordinaSpenta: [{ frequenza: 500, quando: 0, durata: 180, volume: 0.45, forma: 'triangle' }]
+  sordinaSpenta: [{ frequenza: 500, quando: 0, durata: 180, volume: 0.45, forma: 'triangle' }],
+
+  /*
+   * Il battimano: uno strappo largo di banda e un tonfo sotto.
+   *
+   * Due pezzi perche' un battimano vero ne ha due — lo schiocco dei palmi, che
+   * e' acuto e finisce subito, e il colpo d'aria fra le mani, che e' cupo e
+   * gli da' il corpo. Con il solo rumore acuto sembra una graffetta che cade;
+   * con il solo tonfo, una porta.
+   *
+   * Corto sul serio: cinquanta millisecondi. Si puo' battere le mani due volte
+   * e mezzo al secondo, e un suono piu' lungo di cosi' si accavallerebbe con
+   * quello dopo diventando un ronzio invece che un applauso.
+   */
+  applauso: [
+    { frequenza: 1900, quando: 0, durata: 55, volume: 0.42, rumore: true },
+    { frequenza: 300, quando: 0, durata: 40, volume: 0.2 }
+  ]
+}
+
+/**
+ * Mezzo secondo di rumore bianco, fatto una volta sola.
+ *
+ * Serve a ogni battimano e non cambia mai: rigenerarlo a ogni schiocco
+ * vorrebbe dire ventiquattromila numeri a caso due volte e mezzo al secondo
+ * per ottenere lo stesso identico risultato.
+ */
+let rumoreBianco: AudioBuffer | null = null
+
+function prendiRumore(dove: AudioContext): AudioBuffer {
+  if (rumoreBianco && rumoreBianco.sampleRate === dove.sampleRate) return rumoreBianco
+  const quanti = Math.floor(dove.sampleRate * 0.5)
+  const buffer = dove.createBuffer(1, quanti, dove.sampleRate)
+  const dentro = buffer.getChannelData(0)
+  for (let i = 0; i < quanti; i++) dentro[i] = Math.random() * 2 - 1
+  rumoreBianco = buffer
+  return buffer
 }
 
 let contesto: AudioContext | null = null
@@ -200,10 +279,6 @@ export function suona(quale: Suono, { sempre = false }: { sempre?: boolean } = {
       const inizio = adesso + nota.quando / 1000
       const fine = inizio + nota.durata / 1000
 
-      const oscillatore = contesto.createOscillator()
-      oscillatore.type = nota.forma ?? 'sine'
-      oscillatore.frequency.value = nota.frequenza
-
       // L'inviluppo, che e' quasi tutto il lavoro.
       //
       // Un oscillatore acceso e spento di netto fa "click" a tutti e due i
@@ -211,10 +286,35 @@ export function suona(quale: Suono, { sempre = false }: { sempre?: boolean } = {
       // Cinque millisecondi di salita e una discesa esponenziale bastano a
       // togliere il click e a far sembrare che qualcuno abbia pizzicato
       // qualcosa invece che acceso un generatore.
+      //
+      // Su una percussione la salita e' dieci volte piu' corta: li' lo
+      // scalino *e'* il suono, ed e' l'unica cosa che distingue uno schiocco
+      // da un soffio.
       const inviluppo = contesto.createGain()
       inviluppo.gain.setValueAtTime(0, inizio)
-      inviluppo.gain.linearRampToValueAtTime(nota.volume, inizio + 0.005)
+      inviluppo.gain.linearRampToValueAtTime(nota.volume, inizio + (nota.rumore ? 0.0005 : 0.005))
       inviluppo.gain.exponentialRampToValueAtTime(0.0001, fine)
+
+      if (nota.rumore) {
+        const sorgente = contesto.createBufferSource()
+        sorgente.buffer = prendiRumore(contesto)
+        // Il rumore parte da un punto a caso del mezzo secondo: due battimani
+        // di fila che leggono gli stessi campioni suonano identici, e due
+        // schiocchi identici si sentono come una registrazione ripetuta.
+        const banda = contesto.createBiquadFilter()
+        banda.type = 'bandpass'
+        banda.frequency.value = nota.frequenza
+        banda.Q.value = 0.8
+
+        sorgente.connect(banda).connect(inviluppo).connect(generale)
+        sorgente.start(inizio, Math.random() * 0.4)
+        sorgente.stop(fine + 0.02)
+        continue
+      }
+
+      const oscillatore = contesto.createOscillator()
+      oscillatore.type = nota.forma ?? 'sine'
+      oscillatore.frequency.value = nota.frequenza
 
       oscillatore.connect(inviluppo).connect(generale)
       oscillatore.start(inizio)

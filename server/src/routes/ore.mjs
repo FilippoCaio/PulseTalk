@@ -1,5 +1,6 @@
 import { richiedeRuolo } from '../auth.mjs';
 import { giorniDellaSettimana, lunediDi } from '../ore-lavoro.mjs';
+import { frase } from '../frasi.mjs';
 
 // routes/ore.mjs - il cartellino, da leggere in due modi.
 //
@@ -30,7 +31,7 @@ export function rotteOre(app, { servizi, ore, config }) {
   const acceso = () => impostazioni()?.attivo === true;
 
   const spento = (risposta) =>
-    risposta.code(404).send({ errore: "il registro delle ore non e' acceso su questo server" });
+    risposta.code(404).send({ errore: frase('the hours log is not turned on on this server') });
 
   /** L'ossatura comune: settimana, giorni, obiettivo. */
   const cornice = (settimana) => ({
@@ -42,10 +43,17 @@ export function rotteOre(app, { servizi, ore, config }) {
   /**
    * Le mie ore di questa settimana, o di una passata.
    *
-   * Non chiede nessun ruolo: sono i propri numeri, e l'unica ragione per cui
-   * questa rotta esiste e' che chi e' contato possa contare a sua volta.
+   * Non chiede nessun ruolo *particolare*: sono i propri numeri, e l'unica
+   * ragione per cui questa rotta esiste e' che chi e' contato possa contare a
+   * sua volta. Ma un ruolo lo chiede — «ospite», il piu' basso — e quel
+   * dettaglio mancava: il gancio globale dell'autenticazione riempie
+   * `richiesta.utente` quando c'e' un token e lo lascia nullo quando non c'e',
+   * ed e' `richiedeRuolo` a rifiutare. Senza, una chiamata senza token
+   * arrivava fin dentro e leggeva `richiesta.utente.id` su niente: un 500 su
+   * una rotta aperta a internet, che si sarebbe visto solo il giorno in cui
+   * qualcuno accende il registro.
    */
-  app.get('/api/ore/mie', async (richiesta, risposta) => {
+  app.get('/api/ore/mie', { onRequest: richiedeRuolo('ospite') }, async (richiesta, risposta) => {
     if (!acceso()) return spento(risposta);
 
     const settimana = settimanaChiesta(richiesta.query?.settimana) ?? lunediDi();
@@ -57,7 +65,12 @@ export function rotteOre(app, { servizi, ore, config }) {
       secondi: 0,
     };
 
-    return { ...cornice(settimana), mie };
+    // Il dettaglio viaggia insieme al totale e non dietro a una seconda
+    // chiamata: sono la stessa domanda fatta a due profondita', e chiederli
+    // separatamente vorrebbe dire due giri di rete per disegnare una pagina.
+    // Va solo a chi li ha fatti - e' questa rotta, quella senza ruoli, dove
+    // «chi chiede» e «di chi sono» sono la stessa persona per costruzione.
+    return { ...cornice(settimana), mie, ...ore.dettaglio(settimana, richiesta.utente.id) };
   });
 
   /** Tutte le ore di tutti, per chi amministra l'istanza. */
@@ -91,7 +104,7 @@ export function rotteOre(app, { servizi, ore, config }) {
     const settimana = settimanaChiesta(richiesta.body?.settimana) ?? lunediDi();
     const percorso = await ore.scriviSettimana(settimana);
     if (!percorso) {
-      return risposta.code(400).send({ errore: 'in quella settimana non ha lavorato nessuno' });
+      return risposta.code(400).send({ errore: frase('nobody worked that week') });
     }
     richiesta.log.info({ da: richiesta.utente.id, settimana }, 'ore: settimana chiusa a mano');
     return { settimana, scritto: true };

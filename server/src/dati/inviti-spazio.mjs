@@ -10,6 +10,7 @@
 // ristamparlo. Se si perde se ne fa un altro.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { frase } from '../frasi.mjs';
 
 const ora = () => Math.floor(Date.now() / 1000);
 const impronta = (valore) => createHash('sha256').update(valore, 'utf8').digest('hex');
@@ -38,9 +39,9 @@ export function creaInvitiSpazio(sql) {
   };
 
   const problema = (riga) => {
-    if (!riga) return 'codice non valido';
-    if (riga.scade < ora()) return 'codice scaduto';
-    if (riga.usiMax > 0 && riga.usi >= riga.usiMax) return 'codice gia\' usato';
+    if (!riga) return frase('invalid code');
+    if (riga.scade < ora()) return frase('code expired');
+    if (riga.usiMax > 0 && riga.usi >= riga.usiMax) return frase('code already used');
     return null;
   };
 
@@ -79,7 +80,7 @@ export function creaInvitiSpazio(sql) {
       const riga = q.perImpronta.get(impronta(String(codice)));
       const male = problema(riga);
       if (male) return { errore: male };
-      if (q.consuma.run(riga.id, ora()).changes !== 1) return { errore: 'codice gia\' usato' };
+      if (q.consuma.run(riga.id, ora()).changes !== 1) return { errore: frase('code already used') };
       return { invito: riga };
     },
 

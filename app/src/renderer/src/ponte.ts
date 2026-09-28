@@ -1,5 +1,6 @@
 import {
   IMPOSTAZIONI_INIZIALI,
+  type AvvisoDiretto,
   type InformazioniClient,
   type Impostazioni,
   type PersonaOverlay,
@@ -23,6 +24,7 @@ import {
   trovaServer,
   type ServerCollegato
 } from '@shared/collegamenti'
+import { frase, traduciOra } from './lib/usaLingua'
 
 /**
  * La stessa interfaccia, due case.
@@ -110,7 +112,13 @@ export interface Ponte {
    */
   avviaAudioProcesso(sorgenteId: string): Promise<{ id: string } | { errore: string }>
   fermaAudioProcesso(id: string): void
-  onAudioProcessoDati(callback: (id: string, campioni: Uint8Array) => void): () => void
+  /**
+   * La porta su cui arrivano i campioni di una cattura appena avviata.
+   *
+   * Nulla se entro due secondi non arriva: vuol dire che la cattura e' morta
+   * fra la risposta e adesso, e chi chiama la tratta come un rifiuto.
+   */
+  portaAudioProcesso(id: string): Promise<MessagePort | null>
   onAudioProcessoFinito(callback: (id: string) => void): () => void
 
   leggiImpostazioni(): Promise<Impostazioni>
@@ -155,8 +163,29 @@ export interface Ponte {
    */
   puntatoreSulloSchermo(punta: Puntata): void
 
+  /**
+   * Lo zoom di tutta l'interfaccia, come Ctrl+rotellina.
+   *
+   * Nell'app lo fa Chromium (`setZoomFactor`); nel browser non si puo' chiedere
+   * al motore, quindi lo fa la proprieta' `zoom` sulla radice — che nei
+   * Chromium recenti scala tutto allo stesso modo, pixel compresi.
+   */
+  zoomInterfaccia(fattore: number): void
+
   /** Una notifica di Windows. Nel browser non fa niente. */
   notifica(avviso: { titolo: string; corpo: string }): void
+
+  /**
+   * Il riquadro di un messaggio diretto sullo schermo principale.
+   *
+   * Solo nell'app installata: una pagina non puo' disegnare fuori da se'. Il
+   * processo principale decide anche **se** mostrarlo — la regola dipende da
+   * dove sta la finestra e da quanti monitor ci sono, e il renderer non lo sa.
+   */
+  avvisoDiretto(avviso: AvvisoDiretto): void
+
+  /** Il clic su quel riquadro: la conversazione da aprire. */
+  onApriDiretto(callback: (conversazione: number | null) => void): () => void
 
   /** Registra una misura WebRTC anonima; nell'app resta in `audio.log`. */
   diagnosticaAudio(testo: string): void
@@ -164,7 +193,61 @@ export interface Ponte {
 
 // -- Dentro Electron ----------------------------------------------------------
 
+/**
+ * Le porte dei campioni arrivate dal preload e non ancora ritirate, e chi le
+ * sta aspettando.
+ *
+ * La porta e la risposta a `avviaAudioProcesso` viaggiano su due strade
+ * diverse, e nessuna delle due promette di arrivare prima: si tiene quella che
+ * arriva prima finche' arriva l'altra.
+ */
+const porteArrivate = new Map<string, MessagePort>()
+const porteAttese = new Map<string, (porta: MessagePort) => void>()
+let porteAscoltate = false
+
+function ascoltaPorte(): void {
+  if (porteAscoltate) return
+  porteAscoltate = true
+  window.addEventListener('message', (evento: MessageEvent) => {
+    // Solo dal preload di questa finestra: l'iframe di YouTube puo' scrivere
+    // alla pagina che lo contiene, e non deve poterci infilare una porta.
+    if (evento.source !== window) return
+    const id = (evento.data as { pulsetalkPortaAudio?: unknown } | null)?.pulsetalkPortaAudio
+    const porta = evento.ports[0]
+    if (typeof id !== 'string' || !porta) return
+    const attesa = porteAttese.get(id)
+    if (attesa) {
+      porteAttese.delete(id)
+      attesa(porta)
+    } else {
+      porteArrivate.set(id, porta)
+    }
+  })
+}
+
+function portaAudioProcesso(id: string): Promise<MessagePort | null> {
+  const gia = porteArrivate.get(id)
+  if (gia) {
+    porteArrivate.delete(id)
+    return Promise.resolve(gia)
+  }
+  return new Promise((risolvi) => {
+    const scadenza = setTimeout(() => {
+      porteAttese.delete(id)
+      risolvi(null)
+    }, 2000)
+    porteAttese.set(id, (porta) => {
+      clearTimeout(scadenza)
+      risolvi(porta)
+    })
+  })
+}
+
 function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
+  // Subito, e non alla prima cattura: la porta puo' arrivare prima che chi
+  // l'ha chiesta si metta ad aspettarla, e un messaggio senza ascoltatore si
+  // perde.
+  ascoltaPorte()
   return {
     elettrone: true,
     android: false,
@@ -185,7 +268,7 @@ function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
     overlay: api.overlay,
     avviaAudioProcesso: (sorgenteId) => api.avviaAudioProcesso(sorgenteId),
     fermaAudioProcesso: (id) => api.fermaAudioProcesso(id),
-    onAudioProcessoDati: (callback) => api.onAudioProcessoDati(callback),
+    portaAudioProcesso,
     onAudioProcessoFinito: (callback) => api.onAudioProcessoFinito(callback),
     leggiImpostazioni: () => api.leggiImpostazioni(),
     scriviImpostazioni: (modifiche) => api.scriviImpostazioni(modifiche),
@@ -197,7 +280,10 @@ function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
     apriEsterno: (url) => api.apriEsterno(url),
     puntatoreSulloSchermo: (punta) => api.puntatore(punta),
     diagnosticaAudio: (testo) => api.diagnosticaAudio(testo),
-    notifica: (avviso) => api.notifica(avviso)
+    notifica: (avviso) => api.notifica(avviso),
+    zoomInterfaccia: (fattore) => api.zoomInterfaccia(fattore),
+    avvisoDiretto: (avviso) => api.avvisoDiretto(avviso),
+    onApriDiretto: (callback) => api.onApriDiretto(callback)
   }
 }
 
@@ -329,9 +415,9 @@ function ponteBrowser(): Ponte {
     preparaCattura: async () => {},
     sorgenteFinestra: async () => null,
     overlay: { persone: () => {}, voci: () => {} },
-    avviaAudioProcesso: async () => ({ errore: "Solo nell'applicazione per Windows." }),
+    avviaAudioProcesso: async () => ({ errore: frase('Only in the Windows app.') }),
     fermaAudioProcesso: () => {},
-    onAudioProcessoDati: () => () => {},
+    portaAudioProcesso: async () => null,
     onAudioProcessoFinito: () => () => {},
 
     leggiImpostazioni: () => leggi(),
@@ -380,7 +466,7 @@ function ponteBrowser(): Ponte {
         // profilo di Chrome ce l'ha. Nell'app installata e' cifrato con la
         // DPAPI dell'utente di Windows.
         errore: modifiche.token && !suAndroid
-          ? 'Il browser tiene il token in chiaro nella memoria del sito. Per un accesso permanente conviene l\'app installata.'
+          ? traduciOra('The browser keeps the token in plain text in the site’s storage. For a permanent login the installed app is better.')
           : undefined
       }
     },
@@ -388,7 +474,7 @@ function ponteBrowser(): Ponte {
     collegaServer: async (dati) => {
       const indirizzo = normalizzaIndirizzo(dati.indirizzo)
       if (!indirizzo) {
-        return { impostazioni: await leggi(), errore: "Serve l\'indirizzo del server." }
+        return { impostazioni: await leggi(), errore: traduciOra('The server address is needed.') }
       }
 
       if (dati.token !== undefined) {
@@ -415,7 +501,10 @@ function ponteBrowser(): Ponte {
       await salva(impostazioni)
       return {
         impostazioni,
-        errore: dati.token && !suAndroid ? "Il browser tiene il token in chiaro nella memoria del sito. Per un accesso permanente conviene l\'app installata." : undefined
+        errore:
+          dati.token && !suAndroid
+            ? traduciOra('The browser keeps the token in plain text in the site’s storage. For a permanent login the installed app is better.')
+            : undefined
       }
     },
 
@@ -488,7 +577,17 @@ function ponteBrowser(): Ponte {
     // esiste: sono le due cose che una pagina non puo' fare fuori da se'.
     puntatoreSulloSchermo: () => {},
     diagnosticaAudio: (testo) => console.warn(`[audio] ${testo}`),
-    notifica: () => {}
+    notifica: () => {},
+    zoomInterfaccia: (fattore) => {
+      // `zoom` sulla radice: e' l'unico ingrandimento che una pagina puo'
+      // chiedere a se stessa, e nei Chromium recenti scala anche le misure
+      // scritte in pixel — che qui sono parecchie.
+      document.documentElement.style.zoom = fattore === 1 ? '' : String(fattore)
+    },
+    // Una pagina non puo' aprire una finestra sopra al desktop di chi guarda,
+    // ed e' giusto cosi'. Nel browser il messaggio resta dove sta.
+    avvisoDiretto: () => {},
+    onApriDiretto: () => () => {}
   }
 }
 

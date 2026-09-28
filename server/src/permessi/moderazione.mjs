@@ -34,6 +34,7 @@
 
 import { accessoAlCanale } from '../permessi.mjs';
 import { eventoInCorso } from '../dati/restrizioni.mjs';
+import { frase } from '../frasi.mjs';
 
 /**
  * Quale permesso serve per ciascun provvedimento.
@@ -69,7 +70,7 @@ const INTOCCABILI_DA_ORGANIZZATORE = ['manageServer', 'manageEvents'];
  */
 export function puoModerareLaVoce(db, chi, canaleId, { bersaglio, genere }) {
   const permesso = PERMESSO_PER_GENERE[genere];
-  if (!permesso) return { errore: 'provvedimento sconosciuto', stato: 400 };
+  if (!permesso) return { errore: frase('unknown measure'), stato: 400 };
   return verifica(db, chi, canaleId, { bersaglio, permesso });
 }
 
@@ -107,20 +108,20 @@ export function poteriDiModerazione(db, chi, { canale, spazio, permessi }) {
 function verifica(db, chi, canaleId, { bersaglio, permesso }) {
   const esito = accessoAlCanale(db, chi, canaleId);
   if (esito.errore) return esito;
-  if (esito.diretto) return { errore: 'canale inesistente', stato: 404 };
+  if (esito.diretto) return { errore: frase('channel not found'), stato: 404 };
   if (esito.canale.tipo !== 'voce') {
-    return { errore: 'questo non e\' un canale vocale', stato: 400 };
+    return { errore: frase('this is not a voice channel'), stato: 400 };
   }
 
   if (bersaglio === chi.id) {
-    return { errore: 'non puoi farlo a te stesso', stato: 400 };
+    return { errore: frase('you cannot do it to yourself'), stato: 400 };
   }
-  if (!db.utente(bersaglio)) return { errore: 'utente inesistente', stato: 404 };
+  if (!db.utente(bersaglio)) return { errore: frase('user not found'), stato: 404 };
   // Chi non e' nello spazio non e' moderabile in nessun canale suo: non e' una
   // finezza, e' cio' che impedisce di scrivere restrizioni per persone che con
   // questo spazio non hanno niente a che fare.
   if (!db.ruoloNelloSpazio(esito.spazio.id, { id: bersaglio, ruolo: 'membro' })) {
-    return { errore: 'questa persona non e\' in questo spazio', stato: 404 };
+    return { errore: frase('this person is not in this space'), stato: 404 };
   }
 
   // -- La strada dell'amministratore ----------------------------------------
@@ -133,7 +134,7 @@ function verifica(db, chi, canaleId, { bersaglio, permesso }) {
   // -- La strada dell'organizzatore -----------------------------------------
   const evento = eventoCheAutorizza(db, chi, esito);
   if (!evento) {
-    return { errore: `non puoi moderare questo canale vocale`, stato: 403 };
+    return { errore: frase('you cannot moderate this voice channel'), stato: 403 };
   }
 
   const suoi = db.permessiIn({ id: bersaglio, ruolo: 'membro' }, {
@@ -141,18 +142,18 @@ function verifica(db, chi, canaleId, { bersaglio, permesso }) {
     canale: esito.canale,
   });
   if (bersaglio === esito.spazio.proprietario) {
-    return { errore: 'il proprietario dello spazio non si tocca', stato: 403 };
+    return { errore: frase('the space owner cannot be touched'), stato: 403 };
   }
   if (INTOCCABILI_DA_ORGANIZZATORE.some((p) => suoi.has(p))) {
     return {
-      errore: 'questa persona sta piu\' in alto di te in questo spazio',
+      errore: frase('this person is higher than you in this space'),
       stato: 403,
     };
   }
   // L'admin dell'istanza non lo tocca nemmeno l'organizzatore: e' lo stesso
   // che potrebbe aprire il database a mano.
   if (db.utente(bersaglio)?.ruolo === 'admin') {
-    return { errore: 'questa persona sta piu\' in alto di te in questo spazio', stato: 403 };
+    return { errore: frase('this person is higher than you in this space'), stato: 403 };
   }
 
   return { ...esito, evento: evento.id, comeOrganizzatore: true };
@@ -189,7 +190,7 @@ function eventoCheAutorizza(db, chi, esito) {
  * posto giusto e' questo — non l'altro.
  */
 function fermatoDallaGerarchia(db, esito, chi, bersaglio) {
-  if (bersaglio === esito.spazio.proprietario) return 'il proprietario non si tocca';
+  if (bersaglio === esito.spazio.proprietario) return frase('the owner cannot be touched');
   // Chi amministra la macchina e il padrone di casa passano sopra a tutto:
   // sono gli stessi che potrebbero aprire il database a mano, e fingere che un
   // numero di priorita' li fermi sarebbe una recita.
@@ -198,5 +199,5 @@ function fermatoDallaGerarchia(db, esito, chi, bersaglio) {
   const alto = (elenco) => elenco.reduce((max, r) => Math.max(max, r.priorita ?? 0), 0);
   const suoi = alto(db.ruoli.diUtente(esito.spazio.id, bersaglio));
   const miei = alto(db.ruoli.diUtente(esito.spazio.id, chi.id));
-  return suoi >= miei ? 'questa persona sta al tuo stesso livello, o piu\' in alto' : null;
+  return suoi >= miei ? frase('this person is at your level, or higher') : null;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Messaggio, Spazio } from '@shared/tipi'
 import type { Api } from '../lib/api'
-import { Avviso, classiInput } from '../ui'
+import { Avviso, Didascalia, classiInput } from '../ui'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Cercare nello storico.
@@ -25,6 +26,7 @@ export default function Ricerca({
   vaiA: (canale: number) => void
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [query, setQuery] = useState('')
   const [risultati, setRisultati] = useState<Messaggio[] | null>(null)
   const [cercando, setCercando] = useState(false)
@@ -54,7 +56,7 @@ export default function Ricerca({
   }, [api, spazio.id, query])
 
   const nomeCanale = (id: number): string =>
-    spazio.canali.find((c) => c.id === id)?.nome ?? 'un canale'
+    spazio.canali.find((c) => c.id === id)?.nome ?? t('a channel')
 
   return (
     <div
@@ -71,22 +73,24 @@ export default function Ricerca({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && chiudi()}
-            placeholder={`Cerca in ${spazio.nome}…`}
+            placeholder={t('Search in {spazio}…', { spazio: spazio.nome })}
             autoFocus
           />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           {query.trim().length > 0 && query.trim().length < 3 && (
-            <p className="py-6 text-center text-sm text-testo-3">Almeno tre lettere.</p>
+            <p className="py-6 text-center text-sm text-testo-3">{t('At least three letters.')}</p>
           )}
 
-          {cercando && <p className="respiro py-6 text-center text-sm text-testo-3">cerco…</p>}
+          {cercando && <p className="respiro py-6 text-center text-sm text-testo-3">{t('searching…')}</p>}
 
           {!cercando && risultati?.length === 0 && (
-            <p className="py-6 text-center text-sm text-testo-3">Niente che contenga quelle parole.</p>
+            <p className="py-6 text-center text-sm text-testo-3">
+              {t('Nothing contains those words.')}
+            </p>
           )}
 
           <div className="space-y-1">
@@ -100,7 +104,7 @@ export default function Ricerca({
                   <span className="text-testo-2">
                     {profili.get(messaggio.autore)?.nome ?? 'qualcuno'}
                   </span>
-                  <span>in #{nomeCanale(messaggio.canale)}</span>
+                  <span>{t('in #{canale}', { canale: nomeCanale(messaggio.canale) })}</span>
                   <span className="numeri">
                     {new Date(messaggio.istante).toLocaleDateString('it-IT', {
                       day: 'numeric',
@@ -117,10 +121,10 @@ export default function Ricerca({
           </div>
         </div>
 
-        <p className="border-t border-bordo px-3 py-2 text-[11px] text-testo-3">
-          Cerca in tutti i canali di questo spazio. L'indice sta sul NAS: nessun messaggio esce di
-          casa per essere cercato.
-        </p>
+        <Didascalia come="p" className="border-t border-bordo px-3 py-2">
+          {t('Searches every channel in this space. The index lives on the NAS: no message leaves the house to be searched.'
+          )}
+        </Didascalia>
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import type { Canale, Spazio } from '@shared/tipi'
-import { coloreDi, inizialiDi } from '../lib/avatar'
+import { inizialiDi } from '../lib/avatar'
 import { Altoparlante } from '../icone'
-import { Freccetta } from '../ui'
+import { Freccetta, Iniziali, Numero } from '../ui'
 
 /**
  * Il cartellino che compare passando sopra a un'icona nella barra degli spazi.
@@ -123,18 +123,18 @@ export default function OverlaySpazio({
                     className="h-5 w-5 rounded-full object-cover"
                   />
                 ) : (
-                  <span
+                  <Iniziali
                     key={persona.identita}
                     title={persona.nome}
-                    className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold text-black/75"
-                    style={{ background: coloreDi(persona.identita) }}
+                    identita={persona.identita}
+                    misura="minima"
                   >
                     {inizialiDi(persona.nome)}
-                  </span>
+                  </Iniziali>
                 )
               })}
               {presenti.length > 8 && (
-                <span className="numeri text-[10px] text-testo-3">+{presenti.length - 8}</span>
+                <Numero misura={10}>+{presenti.length - 8}</Numero>
               )}
             </div>
           )}

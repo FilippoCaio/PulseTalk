@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Canale, Profilo } from '@shared/tipi'
 import type { Api, Membro } from '../lib/api'
-import { coloreDi, inizialiDi } from '../lib/avatar'
-import { Avviso, Bottone, BottoneIcona } from '../ui'
+import { inizialiDi } from '../lib/avatar'
+import { Avviso, Bottone, BottoneIcona, Iniziali, Intestazione } from '../ui'
 import { Chiudi, Espelli, Lucchetto, Piu } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Chi sta dentro a un canale privato.
@@ -36,6 +37,7 @@ export default function IscrittiCanale({
   io: number
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [iscritti, setIscritti] = useState<Profilo[] | null>(null)
   const [membri, setMembri] = useState<Membro[] | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
@@ -103,20 +105,20 @@ export default function IscrittiCanale({
             <Lucchetto className="h-4 w-4 shrink-0 text-attenzione" />
             <span className="truncate">{canale.nome}</span>
           </h2>
-          <BottoneIcona tono="fantasma" onClick={chiudi} title="Chiudi">
+          <BottoneIcona tono="fantasma" onClick={chiudi} title={t('Close')}>
             <Chiudi />
           </BottoneIcona>
         </header>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           <section className="space-y-1">
-            <h3 className="text-xs font-semibold tracking-wide text-testo-2 uppercase">
-              Dentro ({iscritti?.length ?? 0})
-            </h3>
+            <Intestazione>
+              {t('Inside')} ({iscritti?.length ?? 0})
+            </Intestazione>
             {iscritti === null ? (
-              <p className="respiro text-sm text-testo-3">carico…</p>
+              <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
             ) : (
               iscritti.map((persona) => (
                 <Riga key={persona.id} persona={persona}>
@@ -126,7 +128,7 @@ export default function IscrittiCanale({
                       className="text-male"
                       disabled={inCorso === persona.id}
                       onClick={() => void togli(persona.id)}
-                      title={persona.id === io ? 'Esci da questo canale' : `Togli ${persona.nome}`}
+                      title={persona.id === io ? t('Leave this channel') : t('Remove {nome}', { nome: persona.nome })}
                     >
                       <Espelli className="h-4 w-4" />
                     </BottoneIcona>
@@ -137,13 +139,13 @@ export default function IscrittiCanale({
           </section>
 
           <section className="space-y-1">
-            <h3 className="text-xs font-semibold tracking-wide text-testo-2 uppercase">
-              Nello spazio, ma non qui
-            </h3>
+            <Intestazione>
+              {t('In the space, but not here')}
+            </Intestazione>
             {membri === null ? (
-              <p className="respiro text-sm text-testo-3">carico…</p>
+              <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
             ) : daInvitare.length === 0 ? (
-              <p className="text-sm text-testo-3">Ci sono già tutti.</p>
+              <p className="text-sm text-testo-3">{t('Everyone is already here.')}</p>
             ) : (
               daInvitare.map((persona) => (
                 <Riga key={persona.id} persona={persona}>
@@ -151,7 +153,7 @@ export default function IscrittiCanale({
                     tono="fantasma"
                     disabled={inCorso === persona.id}
                     onClick={() => void invita(persona.id)}
-                    title={`Invita ${persona.nome}`}
+                    title={t('Invite {nome}', { nome: persona.nome })}
                   >
                     <Piu className="h-4 w-4" />
                   </BottoneIcona>
@@ -163,7 +165,7 @@ export default function IscrittiCanale({
 
         <footer className="border-t border-bordo px-5 py-3">
           <Bottone tono="fantasma" onClick={chiudi}>
-            Chiudi
+            {t('Close')}
           </Bottone>
         </footer>
       </div>
@@ -183,12 +185,7 @@ function Riga({
       {persona.avatar ? (
         <img src={persona.avatar} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" />
       ) : (
-        <span
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-black/75"
-          style={{ background: coloreDi(`u${persona.id}`) }}
-        >
-          {inizialiDi(persona.nome)}
-        </span>
+        <Iniziali identita={`u${persona.id}`}>{inizialiDi(persona.nome)}</Iniziali>
       )}
       <span className="min-w-0 flex-1 truncate text-sm">
         {persona.nome}

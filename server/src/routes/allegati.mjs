@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { richiedeRuolo } from '../auth.mjs';
+import { frase } from '../frasi.mjs';
 
 /**
  * Dove stanno i caricamenti a meta'.
@@ -52,20 +53,38 @@ async function schedaDi(radice, id) {
  * filesystem cominciano a soffrire. E' la disposizione che usano git e quasi
  * tutti gli archivi indirizzati per contenuto.
  */
-function percorsoDi(radice, impronta, estensione) {
+export function percorsoDi(radice, impronta, estensione) {
   return join(radice, 'allegati', impronta.slice(0, 2), `${impronta}${estensione}`);
 }
 
-function estensioneDa(nome) {
+export function estensioneDa(nome) {
   const punto = nome.lastIndexOf('.');
   if (punto <= 0 || nome.length - punto > 12) return '';
   return nome.slice(punto).toLowerCase().replace(/[^a-z0-9.]/g, '');
 }
 
+/**
+ * Il nome del file come lo manda il client.
+ *
+ * Un'intestazione accetta solo ASCII, quindi il client codifica il nome con
+ * `encodeURIComponent`: qui si torna al nome vero, altrimenti in chat compare
+ * `logo%20e%20esempio.rar`. Se non si decodifica (client vecchio, o un `%`
+ * che non fa parte di una sequenza) si tiene com'e'.
+ */
+export function nomeDaIntestazione(valore) {
+  let nome = String(valore ?? 'file');
+  try {
+    nome = decodeURIComponent(nome);
+  } catch {
+    // non era codificato: va bene cosi'
+  }
+  return nome.replace(/[\r\n]/g, '').slice(0, 120) || 'file';
+}
+
 /** Salva byte prodotti da un servizio server-side usando lo stesso archivio deduplicato. */
 export async function salvaAllegatoInterno({ db, config, utente, nome, tipo, corpo }) {
   if (!Buffer.isBuffer(corpo) || corpo.length === 0 || corpo.length > config.limiti.allegatoMax) {
-    throw Object.assign(new Error('allegato interno non valido'), { statusCode: 422 });
+    throw Object.assign(new Error(frase('invalid internal attachment')), { statusCode: 422 });
   }
   const digest = createHash('sha256').update(corpo).digest('hex');
   const definitivo = percorsoDi(config.root, digest, estensioneDa(nome));
@@ -118,9 +137,7 @@ export function rotteAllegati(app, { db, config }) {
       bodyLimit: config.limiti.allegatoMax,
     },
     async (richiesta, risposta) => {
-      const nome = String(richiesta.headers['x-nome'] ?? 'file')
-        .replace(/[\r\n]/g, '')
-        .slice(0, 120);
+      const nome = nomeDaIntestazione(richiesta.headers['x-nome']);
       const tipo = String(richiesta.headers['content-type'] ?? 'application/octet-stream')
         .split(';')[0]
         .slice(0, 80);
@@ -152,12 +169,12 @@ export function rotteAllegati(app, { db, config }) {
       } catch (errore) {
         await rm(appoggio, { force: true });
         richiesta.log.warn({ err: errore }, 'caricamento interrotto');
-        return risposta.code(400).send({ errore: 'il caricamento si e\' interrotto' });
+        return risposta.code(400).send({ errore: frase('the upload was interrupted') });
       }
 
       if (dimensione === 0) {
         await rm(appoggio, { force: true });
-        return risposta.code(400).send({ errore: 'il file e\' vuoto' });
+        return risposta.code(400).send({ errore: frase('the file is empty') });
       }
 
       const impronta = digestore.digest('hex');
@@ -201,21 +218,19 @@ export function rotteAllegati(app, { db, config }) {
     async (richiesta, risposta) => {
       richiesta.body?.resume?.();
 
-      const nome = String(richiesta.headers['x-nome'] ?? 'file')
-        .replace(/[\r\n]/g, '')
-        .slice(0, 120);
+      const nome = nomeDaIntestazione(richiesta.headers['x-nome']);
       const tipo = String(richiesta.headers['x-tipo'] ?? 'application/octet-stream')
         .split(';')[0]
         .slice(0, 80);
       const dimensione = Number(richiesta.headers['x-dimensione']);
 
       if (!Number.isSafeInteger(dimensione) || dimensione <= 0) {
-        return risposta.code(400).send({ errore: 'dimensione mancante o non valida' });
+        return risposta.code(400).send({ errore: frase('size missing or invalid') });
       }
       if (dimensione > config.limiti.allegatoMax) {
         return risposta
           .code(413)
-          .send({ errore: 'file troppo grande', massimo: config.limiti.allegatoMax });
+          .send({ errore: frase('file too big'), massimo: config.limiti.allegatoMax });
       }
 
       const id = randomBytes(16).toString('hex');
@@ -245,7 +260,7 @@ export function rotteAllegati(app, { db, config }) {
     async (richiesta, risposta) => {
       const scheda = await schedaDi(config.root, richiesta.params.id);
       if (!scheda || scheda.utente !== richiesta.utente.id) {
-        return risposta.code(404).send({ errore: 'caricamento inesistente' });
+        return risposta.code(404).send({ errore: frase('upload not found') });
       }
 
       const informazioni = await stat(percorsoParziale(config.root, richiesta.params.id)).catch(
@@ -271,7 +286,7 @@ export function rotteAllegati(app, { db, config }) {
       const scheda = await schedaDi(config.root, richiesta.params.id);
       if (!scheda || scheda.utente !== richiesta.utente.id) {
         richiesta.body?.resume?.();
-        return risposta.code(404).send({ errore: 'caricamento inesistente' });
+        return risposta.code(404).send({ errore: frase('upload not found') });
       }
 
       const parziale = percorsoParziale(config.root, richiesta.params.id);
@@ -284,7 +299,7 @@ export function rotteAllegati(app, { db, config }) {
       // di contenuto: se ne accorgerebbe solo chi apre il file, domani.
       if (!Number.isSafeInteger(offset) || offset !== prima) {
         richiesta.body?.resume?.();
-        return risposta.code(409).send({ errore: 'pezzo fuori posto', ricevuti: prima });
+        return risposta.code(409).send({ errore: frase('chunk out of place'), ricevuti: prima });
       }
 
       try {
@@ -292,7 +307,7 @@ export function rotteAllegati(app, { db, config }) {
       } catch (errore) {
         // Il troncone resta: e' proprio il punto da cui si riprende.
         richiesta.log.warn({ err: errore }, 'pezzo interrotto');
-        return risposta.code(400).send({ errore: 'il pezzo si e\' interrotto', ricevuti: prima });
+        return risposta.code(400).send({ errore: frase('the chunk was interrupted'), ricevuti: prima });
       }
 
       const dopo = (await stat(parziale)).size;
@@ -301,7 +316,7 @@ export function rotteAllegati(app, { db, config }) {
         // prima e si dice di no. Senza questo, la dimensione dichiarata
         // all'inizio non sarebbe un limite ma un suggerimento.
         await truncate(parziale, prima).catch(() => {});
-        return risposta.code(413).send({ errore: 'piu\' byte del previsto', ricevuti: prima });
+        return risposta.code(413).send({ errore: frase('more bytes than expected'), ricevuti: prima });
       }
 
       return risposta.send({ ricevuti: dopo, dimensione: scheda.dimensione });
@@ -316,14 +331,14 @@ export function rotteAllegati(app, { db, config }) {
 
       const scheda = await schedaDi(config.root, richiesta.params.id);
       if (!scheda || scheda.utente !== richiesta.utente.id) {
-        return risposta.code(404).send({ errore: 'caricamento inesistente' });
+        return risposta.code(404).send({ errore: frase('upload not found') });
       }
 
       const parziale = percorsoParziale(config.root, richiesta.params.id);
       const informazioni = await stat(parziale).catch(() => null);
       if (!informazioni || informazioni.size !== scheda.dimensione) {
         return risposta.code(409).send({
-          errore: 'il caricamento non e\' completo',
+          errore: frase('the upload is not complete'),
           ricevuti: informazioni?.size ?? 0,
           dimensione: scheda.dimensione,
         });
@@ -372,7 +387,7 @@ export function rotteAllegati(app, { db, config }) {
     { onRequest: richiedeRuolo('ospite') },
     async (richiesta, risposta) => {
       const allegato = db.allegato(Number(richiesta.params.id));
-      if (!allegato) return risposta.code(404).send({ errore: 'allegato inesistente' });
+      if (!allegato) return risposta.code(404).send({ errore: frase('attachment not found') });
 
       // Un allegato gia' mandato si vede solo se si ha accesso al suo canale.
       // Uno non ancora mandato lo vede solo chi l'ha caricato: e' il suo,
@@ -381,16 +396,16 @@ export function rotteAllegati(app, { db, config }) {
         const messaggio = db.messaggio(allegato.messaggio);
         const canale = messaggio && db.canale(messaggio.canale);
         const ruolo = canale && db.ruoloNelloSpazio(canale.spazio, richiesta.utente);
-        if (!ruolo) return risposta.code(404).send({ errore: 'allegato inesistente' });
+        if (!ruolo) return risposta.code(404).send({ errore: frase('attachment not found') });
       } else if (allegato.utente !== richiesta.utente.id) {
-        return risposta.code(404).send({ errore: 'allegato inesistente' });
+        return risposta.code(404).send({ errore: frase('attachment not found') });
       }
 
       const percorso = percorsoDi(config.root, allegato.impronta, estensioneDa(allegato.nome));
       const informazioni = await stat(percorso).catch(() => null);
       if (!informazioni) {
         richiesta.log.error({ allegato: allegato.id }, 'il file non c\'e\' piu\' sul disco');
-        return risposta.code(410).send({ errore: 'il file non c\'e\' piu\'' });
+        return risposta.code(410).send({ errore: frase('the file is no longer there') });
       }
 
       // Le immagini si mostrano, il resto si scarica. Senza `attachment` un

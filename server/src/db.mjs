@@ -16,6 +16,7 @@ import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 
 import { RUOLI } from './config.mjs';
+import { creaBiblioteca } from './dati/biblioteca.mjs';
 import { creaCollegamenti } from './dati/collegamenti.mjs';
 import { creaDiretti } from './dati/diretti.mjs';
 import { creaEventiSpazio } from './dati/eventi-spazio.mjs';
@@ -23,9 +24,11 @@ import { creaRestrizioni } from './dati/restrizioni.mjs';
 import { creaInvitiSpazio } from './dati/inviti-spazio.mjs';
 import { creaMedia } from './dati/media.mjs';
 import { creaRuoli } from './dati/ruoli.mjs';
+import { creaSuoni } from './dati/suoni.mjs';
 import { PERMESSI } from './permessi/catalogo.mjs';
 import { risolvi } from './permessi/risoluzione.mjs';
 import { SCHEMA, SCHEMA_RICERCA } from './schema.mjs';
+import { frase, riempi } from './frasi.mjs';
 
 export const impronta = (valore) => createHash('sha256').update(valore, 'utf8').digest('hex');
 
@@ -92,10 +95,10 @@ export function normalizzaNomeUtente(grezzo) {
 
 export function problemaConIlNomeUtente(grezzo) {
   const nome = normalizzaNomeUtente(grezzo);
-  if (nome.length < 3) return 'Il nome utente deve essere lungo almeno 3 caratteri.';
-  if (nome.length > 32) return 'Il nome utente non puo\' superare i 32 caratteri.';
+  if (nome.length < 3) return frase('The username must be at least 3 characters long.');
+  if (nome.length > 32) return frase('The username cannot be longer than 32 characters.');
   if (!NOME_UTENTE.test(nome)) {
-    return 'Il nome utente puo\' contenere lettere, numeri, punto, trattino e trattino basso, e deve cominciare e finire con una lettera o un numero.';
+    return frase('The username can contain letters, numbers, dot, hyphen and underscore, and must start and end with a letter or a number.');
   }
   return null;
 }
@@ -132,6 +135,11 @@ const COLONNE_AGGIUNTE = [
   // ha dato per essere avvisato.
   ['utenti', 'avvisiEmail', "TEXT NOT NULL DEFAULT ''"],
   ['token', 'dispositivo', 'TEXT'],
+  // Quando e' stato fissato, non se: zero vuol dire "non fissato", e per gli
+  // altri l'istante da' gratis l'ordine dell'elenco - i piu' recenti in cima,
+  // che e' l'ordine in cui li si va a cercare. Una colonna booleana avrebbe
+  // voluto accanto una seconda colonna con la data, per la stessa cosa.
+  ['messaggi', 'fissato', 'INTEGER NOT NULL DEFAULT 0'],
   ['inviti', 'usiMax', 'INTEGER NOT NULL DEFAULT 1'],
   ['inviti', 'usi', 'INTEGER NOT NULL DEFAULT 0'],
   ['inviti', 'creatoDa', 'INTEGER'],
@@ -165,6 +173,14 @@ const COLONNE_AGGIUNTE = [
   // chiusura dell'applicazione: chi si mette "non disturbare" la sera non
   // vuole ritrovarsi online il mattino dopo per aver riavviato il computer.
   ['utenti', 'stato', "TEXT NOT NULL DEFAULT 'online'"],
+  // Quando lo stato scelto a mano smette di valere, in millisecondi. Nullo:
+  // vale finche' non lo si cambia, che e' com'e' sempre stato.
+  //
+  // Una colonna e non un lavoro programmato: la scadenza dev'essere vera anche
+  // per un server rimasto spento tre giorni, e un timer in memoria non
+  // sopravvive a un riavvio. Chi legge lo stato guarda l'orologio (vedi
+  // `stati.mjs`), e il giro periodico serve solo ad *annunciarlo* agli altri.
+  ['utenti', 'statoFino', 'INTEGER'],
 
   // Uno spazio non e' piu' solo un nome e un'icona.
   //
@@ -238,11 +254,39 @@ export class TalkDb {
     this.restrizioni = creaRestrizioni(this.sql, this);
     this.media = creaMedia(this.sql);
     this.collegamenti = creaCollegamenti(this.sql);
+    this.biblioteca = creaBiblioteca(this.sql);
+    this.suoni = creaSuoni(this.sql);
     this.diretti = creaDiretti(this.sql, this);
 
     this.#migraStanze();
     this.#migraPrivacySpazi();
     this.#migraRuoli();
+    this.#migraNomiAllegati();
+  }
+
+  /**
+   * I nomi degli allegati salvati ancora codificati.
+   *
+   * Il client manda il nome con `encodeURIComponent` e il server, fino a
+   * questa versione, lo salvava cosi' com'era: in chat si leggeva
+   * `logo%20e%20esempio.rar`. Idempotente: tocca solo i nomi con una sequenza
+   * `%XX` che si decodifica in qualcosa di diverso.
+   */
+  #migraNomiAllegati() {
+    const aggiorna = this.sql.prepare('UPDATE allegati SET nome = ? WHERE id = ?');
+    const migra = this.sql.transaction(() => {
+      for (const riga of this.sql.prepare("SELECT id, nome FROM allegati WHERE instr(nome, '%') > 0").all()) {
+        if (!/%[0-9A-Fa-f]{2}/.test(riga.nome)) continue;
+        let nome;
+        try {
+          nome = decodeURIComponent(riga.nome);
+        } catch {
+          continue;
+        }
+        if (nome && nome !== riga.nome) aggiorna.run(nome.slice(0, 120), riga.id);
+      }
+    });
+    migra();
   }
 
   close() {
@@ -401,7 +445,7 @@ export class TalkDb {
   // riscatta puo' cambiarlo. Da quando esistono gli account non identifica
   // piu' nessuno: quello lo fa il nome utente, che se lo sceglie chi entra.
   creaInvito({ nome = '', ruolo, validoGiorni = 14, usiMax = 1, creatoDa = null }) {
-    if (!RUOLI.includes(ruolo)) throw new Error(`ruolo sconosciuto: ${ruolo}`);
+    if (!RUOLI.includes(ruolo)) throw new Error(riempi('unknown role: {ruolo}', { ruolo }));
     const codice = segretoNuovo(18);
 
     // Zero giorni vuol dire che non scade, e si salva come zero: la colonna e'
@@ -428,10 +472,10 @@ export class TalkDb {
    * prima o poi divergono, e a divergere e' quella che concede.
    */
   #problemaConInvito(riga) {
-    if (!riga) return 'codice non valido';
+    if (!riga) return frase('invalid code');
     // `scade` a zero e' l'invito a vita: non c'e' nessuna data da confrontare.
-    if (riga.scade !== 0 && riga.scade < ora()) return 'codice scaduto';
-    if (riga.usi >= riga.usiMax) return 'codice gia\' usato';
+    if (riga.scade !== 0 && riga.scade < ora()) return frase('code expired');
+    if (riga.usi >= riga.usiMax) return frase('code already used');
     return null;
   }
 
@@ -594,6 +638,49 @@ export class TalkDb {
       .all(...parametri);
   }
 
+  /**
+   * Un minuto di dettaglio: in quale canale, e col microfono in che stato.
+   *
+   * Sta accanto a `aggiungiSecondiVocale` e non dentro: il totale deve poter
+   * restare giusto anche se il dettaglio non si scrive — un canale sparito
+   * dalla SFU, uno stato che non si e' potuto sapere. Se un giorno le due
+   * somme non combaciassero, quella che vale e' il totale, che e' quello che
+   * qualcuno paga.
+   */
+  aggiungiDettaglioVocale(utente, giorno, canale, stato, secondi) {
+    return this.sql
+      .prepare(
+        `INSERT INTO ore_dettaglio (utente, giorno, canale, stato, secondi) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(utente, giorno, canale, stato)
+         DO UPDATE SET secondi = ore_dettaglio.secondi + excluded.secondi`,
+      )
+      .run(utente, giorno, canale, stato, secondi).changes;
+  }
+
+  /**
+   * Il dettaglio di una persona sola, fra due giorni compresi.
+   *
+   * Sempre di una persona sola, e il parametro non e' facoltativo: questa
+   * tabella non ha una lettura «di tutti», perche' non esiste nessuno a cui
+   * spetti. Una firma senza `utente` sarebbe un invito a scriverla.
+   *
+   * La giunzione e' a sinistra: un canale cancellato lascia la sua riga con
+   * il nome vuoto, e chi legge dira' a parole che quel canale non c'e' piu'.
+   * Con una giunzione normale quelle ore sparirebbero dal conto.
+   */
+  dettaglioVocaleFra(da, a, utente) {
+    return this.sql
+      .prepare(
+        `SELECT d.giorno, d.canale, d.stato, d.secondi, c.nome AS canaleNome, s.nome AS spazioNome
+           FROM ore_dettaglio d
+           LEFT JOIN canali c ON c.id = d.canale
+           LEFT JOIN spazi s ON s.id = c.spazio
+          WHERE d.giorno >= ? AND d.giorno <= ? AND d.utente = ?
+          ORDER BY d.giorno, d.canale, d.stato`,
+      )
+      .all(da, a, utente);
+  }
+
   /** Il primo giorno con qualcosa dentro: da li' comincia lo storico. */
   primoGiornoVocale() {
     return this.sql.prepare('SELECT MIN(giorno) AS giorno FROM ore_vocale').get()?.giorno ?? null;
@@ -654,7 +741,7 @@ export class TalkDb {
 
     const nomeUtente = normalizzaNomeUtente(utente);
     const gia = this.sql.prepare('SELECT id FROM utenti WHERE utente = ?').get(nomeUtente);
-    if (gia) return { errore: 'questo nome utente e\' gia\' preso' };
+    if (gia) return { errore: frase('this username is already taken') };
 
     const transazione = this.sql.transaction(() => {
       const ins = this.sql
@@ -676,7 +763,7 @@ export class TalkDb {
           'UPDATE inviti SET usi = usi + 1, usato = COALESCE(usato, ?), utente = COALESCE(utente, ?) WHERE id = ? AND usi < usiMax',
         )
         .run(ora(), utenteId, riga.id);
-      if (agg.changes !== 1) throw new Error('codice gia\' usato');
+      if (agg.changes !== 1) throw new Error(frase('code already used'));
 
       // Chi entra adesso entra negli spazi aperti. Su un'istanza di casa e'
       // cio' che ci si aspetta: l'invito all'istanza e' gia' il filtro, e
@@ -707,9 +794,9 @@ export class TalkDb {
       };
     } catch (errore) {
       if (String(errore.message).includes('UNIQUE')) {
-        return { errore: 'questo nome utente e\' gia\' preso' };
+        return { errore: frase('this username is already taken') };
       }
-      return { errore: 'codice gia\' usato' };
+      return { errore: frase('code already used') };
     }
   }
 
@@ -796,10 +883,10 @@ export class TalkDb {
    * copie divergono a divergere e' quella che lascia passare.
    */
   #problemaConCodice(riga) {
-    if (!riga) return 'codice non valido';
-    if (riga.usato) return 'codice gia\' usato';
-    if (riga.scade < ora()) return 'codice scaduto';
-    if (riga.tentativi >= TENTATIVI_MAX) return 'troppi tentativi: chiedine uno nuovo';
+    if (!riga) return frase('invalid code');
+    if (riga.usato) return frase('code already used');
+    if (riga.scade < ora()) return frase('code expired');
+    if (riga.tentativi >= TENTATIVI_MAX) return frase('too many attempts: ask for a new one');
     return null;
   }
 
@@ -828,7 +915,7 @@ export class TalkDb {
       this.sql
         .prepare('UPDATE codici SET tentativi = tentativi + 1 WHERE scopo = ? AND indirizzo = ? AND usato IS NULL')
         .run(scopo, dove);
-      return { problema: 'codice non valido' };
+      return { problema: frase('invalid code') };
     }
 
     const problema = this.#problemaConCodice(riga);
@@ -872,17 +959,17 @@ export class TalkDb {
    */
   consumaAccoppiamento(codice) {
     const pulito = String(codice ?? '').trim().toUpperCase().replace(/[\s-]/g, '');
-    if (!pulito) return { problema: 'codice non valido' };
+    if (!pulito) return { problema: frase('invalid code') };
 
     const riga = this.sql.prepare('SELECT * FROM accoppiamenti WHERE impronta = ?').get(impronta(pulito));
-    if (!riga) return { problema: 'codice non valido' };
-    if (riga.usato) return { problema: 'codice gia\' usato' };
-    if (riga.scade < ora()) return { problema: 'codice scaduto' };
+    if (!riga) return { problema: frase('invalid code') };
+    if (riga.usato) return { problema: frase('code already used') };
+    if (riga.scade < ora()) return { problema: frase('code expired') };
 
     this.sql.prepare('UPDATE accoppiamenti SET usato = ? WHERE id = ?').run(ora(), riga.id);
 
     const utente = this.utente(riga.utente);
-    if (!utente || !utente.attivo) return { problema: 'codice non valido' };
+    if (!utente || !utente.attivo) return { problema: frase('invalid code') };
     return { utente };
   }
 
@@ -899,24 +986,59 @@ export class TalkDb {
   }
 
   /** Nome visibile e foto: non toccano le credenziali. */
-  aggiornaProfilo(utenteId, { nome, avatar, stato }) {
+  aggiornaProfilo(utenteId, { nome, avatar, stato, statoFino }) {
     const attuale = this.utente(utenteId);
     if (!attuale) return 0;
     return this.sql
-      .prepare('UPDATE utenti SET nome = ?, avatar = ?, stato = ? WHERE id = ?')
+      .prepare('UPDATE utenti SET nome = ?, avatar = ?, stato = ?, statoFino = ? WHERE id = ?')
       .run(
         nome === undefined ? attuale.nome : nome,
         avatar === undefined ? attuale.avatar : avatar,
         stato === undefined ? (attuale.stato ?? 'online') : stato,
+        // La scadenza segue lo stato: cambiando stato senza dire per quanto,
+        // quella di prima non ha piu' niente a cui riferirsi. Passandola sola
+        // — `statoFino` senza `stato` — la si sposta e basta.
+        statoFino !== undefined
+          ? statoFino
+          : stato !== undefined
+            ? null
+            : (attuale.statoFino ?? null),
         utenteId,
       ).changes;
+  }
+
+  /**
+   * Chi ha uno stato a tempo gia' scaduto, e va rimesso online.
+   *
+   * Torna gli id e non le righe: chi chiama deve solo annunciarli, e portarsi
+   * dietro venti colonne per un id sarebbe leggere l'intera tabella utenti ogni
+   * mezzo minuto.
+   *
+   * In millisecondi, come `Date.now()`: e' una scadenza da confrontare con
+   * l'orologio anche dentro al client, e i secondi di `ora()` avrebbero voluto
+   * dire una moltiplicazione da ricordarsi in tre posti diversi.
+   */
+  statiScaduti(adesso = Date.now()) {
+    return this.sql
+      .prepare('SELECT id FROM utenti WHERE statoFino IS NOT NULL AND statoFino <= ?')
+      .all(adesso)
+      .map((r) => r.id);
+  }
+
+  /** Rimette online chi era a tempo e il tempo e' finito. */
+  scadeLoStato(utenteId) {
+    return this.sql
+      .prepare(
+        "UPDATE utenti SET stato = 'online', statoFino = NULL WHERE id = ? AND statoFino IS NOT NULL",
+      )
+      .run(utenteId).changes;
   }
 
   /** Sceglie il nome utente per chi e' nato prima che esistessero gli account. */
   impostaNomeUtente(utenteId, nomeUtente) {
     const nome = normalizzaNomeUtente(nomeUtente);
     const gia = this.sql.prepare('SELECT id FROM utenti WHERE utente = ?').get(nome);
-    if (gia && gia.id !== utenteId) return { errore: 'questo nome utente e\' gia\' preso' };
+    if (gia && gia.id !== utenteId) return { errore: frase('this username is already taken') };
     this.sql.prepare('UPDATE utenti SET utente = ? WHERE id = ?').run(nome, utenteId);
     return { ok: true };
   }
@@ -934,7 +1056,10 @@ export class TalkDb {
    */
   elencoProfili() {
     return this.sql
-      .prepare('SELECT id, nome, utente, avatar, tipo, stato FROM utenti WHERE attivo = 1 ORDER BY id')
+      .prepare(
+        `SELECT id, nome, utente, avatar, tipo, stato, statoFino
+           FROM utenti WHERE attivo = 1 ORDER BY id`,
+      )
       .all();
   }
 
@@ -1006,7 +1131,7 @@ export class TalkDb {
       .prepare(
         `SELECT t.id AS tokenId, t.revocato,
                 u.id, u.nome, u.utente, u.ruolo, u.attivo, u.avatar, u.password,
-                u.stato
+                u.stato, u.statoFino
            FROM token t JOIN utenti u ON u.id = t.utente
           WHERE t.impronta = ?`,
       )
@@ -1027,6 +1152,9 @@ export class TalkDb {
       ruolo: riga.ruolo,
       avatar: riga.avatar,
       stato: riga.stato ?? 'online',
+      // La scadenza viaggia con lo stato, o la riga direbbe "occupato" per
+      // sempre a chi la legge — ed e' la riga da cui passa ogni richiesta.
+      statoFino: riga.statoFino ?? null,
       tokenId: riga.tokenId,
       deveCompletare: !riga.utente || !riga.password,
     };
@@ -1172,12 +1300,12 @@ export class TalkDb {
   trasferisciProprieta(spazioId, proprietarioAttuale, nuovoProprietario) {
     const trasferisci = this.sql.transaction(() => {
       const spazio = this.spazio(spazioId);
-      if (!spazio || spazio.sistema) return { errore: 'spazio inesistente', stato: 404 };
+      if (!spazio || spazio.sistema) return { errore: frase('space not found'), stato: 404 };
       if (spazio.proprietario !== proprietarioAttuale) {
-        return { errore: 'solo il proprietario passa la proprieta\'', stato: 403 };
+        return { errore: frase('only the owner hands over ownership'), stato: 403 };
       }
       if (!Number.isInteger(nuovoProprietario) || nuovoProprietario === proprietarioAttuale) {
-        return { errore: 'scegli un altro membro dello spazio', stato: 400 };
+        return { errore: frase('pick another member of the space'), stato: 400 };
       }
 
       const membro = this.sql
@@ -1186,11 +1314,11 @@ export class TalkDb {
             WHERE m.spazio = ? AND m.utente = ? AND u.attivo = 1`,
         )
         .get(spazioId, nuovoProprietario);
-      if (!membro) return { errore: 'questa persona non e\' in questo spazio', stato: 404 };
+      if (!membro) return { errore: frase('this person is not in this space'), stato: 404 };
 
       const amicizia = this.amicizia(proprietarioAttuale, nuovoProprietario);
       if (amicizia?.stato !== 'amici') {
-        return { errore: 'la proprieta\' si puo\' passare soltanto a un amico', stato: 400 };
+        return { errore: frase('ownership can only be handed to a friend'), stato: 400 };
       }
 
       const admin = this.ruoli.perTipo(spazioId, 'admin');
@@ -1198,7 +1326,7 @@ export class TalkDb {
       const cambiato = this.sql
         .prepare('UPDATE spazi SET proprietario = ? WHERE id = ? AND proprietario = ?')
         .run(nuovoProprietario, spazioId, proprietarioAttuale).changes;
-      if (cambiato !== 1) return { errore: 'la proprieta\' e\' cambiata, rileggi lo spazio', stato: 409 };
+      if (cambiato !== 1) return { errore: frase('the ownership has changed, reload the space'), stato: 409 };
       return { spazio: this.spazio(spazioId) };
     });
     return trasferisci();
@@ -1449,7 +1577,7 @@ export class TalkDb {
       scade = null,
     },
   ) {
-    if (tipo !== 'testo' && tipo !== 'voce') return { errore: 'il tipo deve essere testo o voce' };
+    if (tipo !== 'testo' && tipo !== 'voce') return { errore: frase('the type must be text or voice') };
 
     let chiave = chiaveDa(nome);
     // Due canali con lo stesso nome dentro allo stesso spazio: si aggiunge un
@@ -1615,8 +1743,8 @@ export class TalkDb {
    * momento diventano amiche, invece di restare ognuna in attesa dell'altra.
    */
   chiediAmicizia(chiedente, altro) {
-    if (chiedente === altro) return { errore: 'non si diventa amici di se stessi' };
-    if (!this.utente(altro)) return { errore: 'questa persona non esiste' };
+    if (chiedente === altro) return { errore: frase('you cannot become friends with yourself') };
+    if (!this.utente(altro)) return { errore: frase('this person does not exist') };
 
     const esistente = this.amicizia(chiedente, altro);
     if (esistente?.stato === 'amici') return { stato: 'amici' };
@@ -1636,10 +1764,10 @@ export class TalkDb {
 
   accettaAmicizia(chiAccetta, altro) {
     const esistente = this.amicizia(chiAccetta, altro);
-    if (!esistente) return { errore: 'non c\'e\' nessuna richiesta' };
+    if (!esistente) return { errore: frase('there is no request') };
     // Solo chi ha ricevuto puo' accettare: accettare la propria richiesta
     // sarebbe diventare amici da soli.
-    if (esistente.chiedente === chiAccetta) return { errore: 'sei tu ad aver chiesto' };
+    if (esistente.chiedente === chiAccetta) return { errore: frase('you are the one who asked') };
 
     const [uno, due] = this.#coppia(chiAccetta, altro);
     this.sql
@@ -1834,6 +1962,7 @@ export class TalkDb {
       modificato: riga.modificato,
       rispondeA: riga.rispondeA,
       eliminato: !!riga.eliminato,
+      fissato: riga.fissato ?? 0,
       origine: riga.origine ?? 'umano',
       provider: riga.provider ?? null,
       modello: riga.modello ?? null,
@@ -1844,6 +1973,39 @@ export class TalkDb {
       allegati: riga.eliminato ? [] : this.allegatiDi(riga.id),
       reazioni: this.reazioniDi(riga.id),
     };
+  }
+
+  /**
+   * Fissa o libera un messaggio. Torna l'istante scritto, o 0.
+   *
+   * Un messaggio eliminato non si fissa: sarebbe un «messaggio rimosso» in
+   * cima al canale, cioe' un segnaposto per una cosa che non c'e' piu'.
+   */
+  fissaMessaggio(id, fissato) {
+    const attuale = this.messaggio(id);
+    if (!attuale || attuale.eliminato) return 0;
+    const quando = fissato ? Date.now() : 0;
+    this.sql.prepare('UPDATE messaggi SET fissato = ? WHERE id = ?').run(quando, id);
+    return quando;
+  }
+
+  /**
+   * I messaggi fissati di un canale, dal piu' recente.
+   *
+   * Con un tetto, e stretto: un elenco di fissati lungo come il canale non
+   * risponde piu' alla domanda per cui esiste — «quali sono le cose che qui
+   * dentro contano» — e chi ne fissa cinquanta li sta usando come segnalibri
+   * personali, che sono un'altra cosa.
+   */
+  fissati(canaleId, quanti = 50) {
+    return this.sql
+      .prepare(
+        `SELECT * FROM messaggi
+          WHERE canale = ? AND eliminato = 0 AND fissato > 0
+          ORDER BY fissato DESC LIMIT ?`,
+      )
+      .all(canaleId, Math.min(Math.max(1, quanti), 100))
+      .map((m) => this.#componiMessaggio(m));
   }
 
   modificaMessaggio(id, testo) {
@@ -1916,9 +2078,21 @@ export class TalkDb {
   }
 
   /** Gli allegati caricati e mai mandati, piu' vecchi di un tot. */
+  /**
+   * I file caricati e mai mandati, che dopo un giorno si buttano.
+   *
+   * "Mai mandati" non vuol dire "di nessuno": un suono della pulsantiera e'
+   * un allegato senza messaggio, e resta tale per sempre. Senza questa
+   * esclusione lo spazzino se lo porterebbe via il giorno dopo averlo
+   * caricato, e la pulsantiera si svuoterebbe da sola ogni notte.
+   */
   allegatiOrfani(primaDi) {
     return this.sql
-      .prepare('SELECT id, impronta, nome FROM allegati WHERE messaggio IS NULL AND caricato < ?')
+      .prepare(
+        `SELECT a.id, a.impronta, a.nome FROM allegati a
+          WHERE a.messaggio IS NULL AND a.caricato < ?
+            AND NOT EXISTS (SELECT 1 FROM suoni_spazio s WHERE s.allegato = a.id)`,
+      )
       .all(primaDi);
   }
 
@@ -2025,10 +2199,20 @@ export class TalkDb {
   }
 
   /** Quanti messaggi non letti per canale, per una persona sola. */
+  /**
+   * Quanti messaggi non letti per canale, e da quale in poi.
+   *
+   * `letto` non serve al pallino - quello conta e basta - ma alla riga che nel
+   * canale segna dove ci si era fermati. Senza, il client saprebbe che ce ne
+   * sono quaranta e non da dove cominciano, e l'unica cosa che puo' fare e'
+   * lasciar cercare a occhio.
+   */
   nonLetti(utenteId, spazioId) {
     return this.sql
       .prepare(
-        `SELECT c.id AS canale, COUNT(m.id) AS quanti
+        `SELECT c.id AS canale,
+                COUNT(m.id) AS quanti,
+                COALESCE(MAX(l.ultimoMessaggio), 0) AS letto
            FROM canali c
            LEFT JOIN letture l ON l.canale = c.id AND l.utente = ?
            LEFT JOIN messaggi m ON m.canale = c.id

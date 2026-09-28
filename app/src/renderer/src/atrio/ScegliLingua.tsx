@@ -3,15 +3,16 @@ import { LINGUE, linguaDelSistema } from '@shared/lingue'
 import { ponte } from '../ponte'
 import { caricaLingua, tradotteDentro } from '../lib/pacchettiLingua'
 import { usaT } from '../lib/usaLingua'
+import { Tendina } from '../ui'
 
 /**
  * La tendina della lingua.
  *
- * Un `select` del sistema e non un menu disegnato a mano, e per una volta e'
- * la scelta giusta senza riserve: la tendina nativa sa gia' scorrere con la
- * tastiera, sa cavarsela su un telefono, e chi usa un lettore di schermo la
- * conosce. Un elenco fatto in casa avrebbe dovuto reimparare tutte e tre le
- * cose per guadagnare un bordo piu' bello.
+ * La `Tendina` di casa, come tutte le altre. Era un `select` di sistema, e la
+ * ragione per tenerlo era buona - le frecce, la ricerca scrivendo e i lettori
+ * di schermo li sapeva gia' fare - ma il prezzo era un rettangolo bianco di
+ * Windows in mezzo a una schermata scura. Quelle tre cose adesso le sa fare
+ * anche la nostra, ed e' li' che andavano messe una volta sola.
  *
  * Ogni lingua e' scritta **nel proprio nome**: chi cerca il tedesco cerca
  * «Deutsch», non «Tedesco». Una tendina che traduce i nomi delle lingue e'
@@ -49,20 +50,20 @@ export default function ScegliLingua({
 
   return (
     <label className={`flex items-center gap-2 ${className}`}>
-      <span className="sr-only">{t('Lingua')}</span>
-      <select
-        value={scelta}
-        onChange={(e) => cambia(e.target.value)}
-        aria-label={t('Lingua')}
+      <span className="sr-only">{t('Language')}</span>
+      <Tendina
+        valore={scelta}
+        cambia={cambia}
+        aria-label={t('Language')}
         className="rounded-lg border border-bordo bg-fondo-2 px-2 py-1.5 text-xs text-testo-2 outline-none transition-colors hover:border-fondo-3 focus:border-vivo"
       >
         {LINGUE.map((l) => (
           <option key={l.codice} value={l.codice}>
             {l.bandiera} {l.nome}
-            {dentro.includes(l.codice) ? '' : ` — ${t('non ancora tradotta')}`}
+            {dentro.includes(l.codice) ? '' : ` — ${t('not translated yet')}`}
           </option>
         ))}
-      </select>
+      </Tendina>
     </label>
   )
 }

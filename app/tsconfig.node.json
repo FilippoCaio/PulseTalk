@@ -27,6 +27,7 @@
     "capacitor.config.ts",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "src/renderer/src/lingue/**/*"
   ]
 }

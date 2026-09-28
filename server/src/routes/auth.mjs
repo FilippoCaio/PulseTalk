@@ -13,6 +13,7 @@ import { richiedeRuolo } from '../auth.mjs';
 import { problemaConIlNomeUtente } from '../db.mjs';
 import { cifra, creaFreno, daRicifrare, problemaConLaPassword, verifica } from '../password.mjs';
 import { STATI_SCELTI } from '../stati.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 // Massimo 256 KB per la foto profilo. Il ridimensionamento lo fa il client
 // prima di mandarla; questo e' il muro contro chi non lo fa.
@@ -26,14 +27,43 @@ function dispositivoDa(richiesta) {
 }
 
 function vistaUtente(utente) {
+  // Uno stato a tempo gia' scaduto si legge come "online" anche prima che il
+  // giro delle scadenze lo pulisca: sono trenta secondi, ma sono i trenta
+  // secondi in cui uno riapre l'app e si rivede addosso il "non disturbare"
+  // che aveva messo per un'ora ieri.
+  const scaduto = Boolean(utente.statoFino) && utente.statoFino <= Date.now();
   return {
     id: utente.id,
     nome: utente.nome,
     utente: utente.utente ?? null,
     ruolo: utente.ruolo,
     avatar: utente.avatar ?? null,
-    stato: utente.stato ?? 'online',
+    stato: scaduto ? 'online' : (utente.stato ?? 'online'),
+    /** Quando lo stato scelto smette di valere, in ms. Nullo: finche' non si cambia. */
+    statoFino: scaduto ? null : (utente.statoFino ?? null),
   };
+}
+
+/**
+ * Per quanto tempo, in minuti, dura lo stato appena scelto.
+ *
+ * Tre risposte e non due. `undefined` vuol dire che il client non ne ha
+ * parlato — vecchia versione, o una PATCH che cambia solo il nome — e allora
+ * non si tocca niente. `null` e `0` vogliono dire "finche' non lo cambio", ed
+ * e' cio' che si e' sempre fatto. Un numero e' una scadenza.
+ *
+ * Il tetto e' trenta giorni: oltre non e' piu' uno stato a tempo, e un numero
+ * assurdo scritto da un client rifatto a mano diventerebbe una data nel 2094
+ * che nessun giro di scadenze raggiungerebbe mai.
+ */
+const MINUTI_MAX = 30 * 24 * 60;
+
+function scadenzaDa(minuti) {
+  if (minuti === undefined) return undefined;
+  if (minuti === null) return null;
+  const numero = Number(minuti);
+  if (!Number.isFinite(numero) || numero <= 0) return null;
+  return Date.now() + Math.min(Math.round(numero), MINUTI_MAX) * 60_000;
 }
 
 /**
@@ -62,7 +92,7 @@ export function rotteAuth(app, { db, config, stati }) {
   app.post('/api/auth/invito', async (richiesta, risposta) => {
     const codice = richiesta.body?.codice;
     if (typeof codice !== 'string' || !codice.trim()) {
-      return risposta.code(400).send({ errore: 'serve un codice di invito' });
+      return risposta.code(400).send({ errore: frase('an invite code is needed') });
     }
     const esito = db.guardaInvito(codice.trim());
     if (esito.errore) return risposta.code(403).send({ errore: esito.errore });
@@ -91,7 +121,7 @@ export function rotteAuth(app, { db, config, stati }) {
   app.post('/api/auth/nome-libero', async (richiesta, risposta) => {
     const { codice, utente } = richiesta.body ?? {};
     if (typeof codice !== 'string' || !codice.trim()) {
-      return risposta.code(400).send({ errore: 'serve un codice di invito' });
+      return risposta.code(400).send({ errore: frase('an invite code is needed') });
     }
     const invito = db.guardaInvito(codice.trim());
     if (invito.errore) return risposta.code(403).send({ errore: invito.errore });
@@ -106,7 +136,7 @@ export function rotteAuth(app, { db, config, stati }) {
     const { codice, utente, password, nome } = richiesta.body ?? {};
 
     if (typeof codice !== 'string' || !codice.trim()) {
-      return risposta.code(400).send({ errore: 'serve un codice di invito' });
+      return risposta.code(400).send({ errore: frase('an invite code is needed') });
     }
 
     const problemaUtente = problemaConIlNomeUtente(utente);
@@ -127,7 +157,7 @@ export function rotteAuth(app, { db, config, stati }) {
       richiesta.log.warn({ motivo: esito.errore }, 'riscatto rifiutato');
       // 409 per il nome gia' preso — e' una cosa che si sistema cambiando
       // nome — e 403 per il codice, che invece non si sistema.
-      const stato = esito.errore.includes('nome utente') ? 409 : 403;
+      const stato = esito.errore.includes('username') ? 409 : 403;
       return risposta.code(stato).send({ errore: esito.errore });
     }
 
@@ -140,7 +170,7 @@ export function rotteAuth(app, { db, config, stati }) {
   app.post('/api/auth/accedi', async (richiesta, risposta) => {
     const { utente: nomeUtente, password } = richiesta.body ?? {};
     if (typeof nomeUtente !== 'string' || typeof password !== 'string') {
-      return risposta.code(400).send({ errore: 'servono nome utente e password' });
+      return risposta.code(400).send({ errore: frase('username and password are needed') });
     }
 
     const chiave = String(nomeUtente).toLowerCase();
@@ -155,7 +185,7 @@ export function rotteAuth(app, { db, config, stati }) {
       frenoUtente.sbagliato(chiave);
       frenoIndirizzo.sbagliato(richiesta.ip);
       richiesta.log.warn({ utente: chiave, ip: richiesta.ip }, 'accesso rifiutato');
-      return risposta.code(401).send({ errore: 'nome utente o password non validi' });
+      return risposta.code(401).send({ errore: frase('invalid username or password') });
     };
 
     if (!riga || !riga.password) return rifiuta();
@@ -203,12 +233,12 @@ export function rotteAuth(app, { db, config, stati }) {
     { onRequest: richiedeRuolo('ospite') },
     async (richiesta, risposta) => {
       const attuale = db.utente(richiesta.utente.id);
-      if (!attuale) return risposta.code(404).send({ errore: 'utente inesistente' });
+      if (!attuale) return risposta.code(404).send({ errore: frase('user not found') });
 
       // Questa rotta serve solo a chi non ha ancora credenziali. Chi ce le ha
       // gia' deve passare da /password, che la vecchia password la chiede.
       if (attuale.utente && attuale.password) {
-        return risposta.code(409).send({ errore: 'questo account ha gia\' delle credenziali' });
+        return risposta.code(409).send({ errore: frase('this account already has credentials') });
       }
 
       const { utente: nomeUtente, password } = richiesta.body ?? {};
@@ -236,13 +266,13 @@ export function rotteAuth(app, { db, config, stati }) {
       const { vecchia, nuova } = richiesta.body ?? {};
       const attuale = db.utente(richiesta.utente.id);
       if (!attuale?.password) {
-        return risposta.code(409).send({ errore: 'questo account non ha ancora una password' });
+        return risposta.code(409).send({ errore: frase('this account does not have a password yet') });
       }
 
       await frenoUtente.attendi(`cambio:${attuale.id}`);
       if (!(await verifica(vecchia, attuale.password))) {
         frenoUtente.sbagliato(`cambio:${attuale.id}`);
-        return risposta.code(403).send({ errore: 'la password attuale non e\' corretta' });
+        return risposta.code(403).send({ errore: frase('the current password is not correct') });
       }
       frenoUtente.riuscito(`cambio:${attuale.id}`);
 
@@ -270,23 +300,30 @@ export function rotteAuth(app, { db, config, stati }) {
     '/api/auth/profilo',
     { onRequest: richiedeRuolo('ospite') },
     async (richiesta, risposta) => {
-      const { nome, avatar, stato } = richiesta.body ?? {};
+      const { nome, avatar, stato, statoMinuti } = richiesta.body ?? {};
 
       if (stato !== undefined && !STATI.includes(stato)) {
-        return risposta.code(400).send({ errore: `stato sconosciuto: ${stato}` });
+        return risposta.code(400).send({ errore: riempi('unknown status: {stato}', { stato }) });
+      }
+      if (
+        statoMinuti !== undefined &&
+        statoMinuti !== null &&
+        (!Number.isFinite(Number(statoMinuti)) || Number(statoMinuti) < 0)
+      ) {
+        return risposta.code(400).send({ errore: frase('the status duration is written in minutes') });
       }
 
       if (nome !== undefined && (typeof nome !== 'string' || !nome.trim())) {
-        return risposta.code(400).send({ errore: 'il nome visibile non puo\' essere vuoto' });
+        return risposta.code(400).send({ errore: frase('the display name cannot be empty') });
       }
       if (avatar !== undefined && avatar !== null) {
         if (typeof avatar !== 'string' || !avatar.startsWith('data:image/')) {
-          return risposta.code(400).send({ errore: 'la foto deve essere un\'immagine' });
+          return risposta.code(400).send({ errore: frase('the photo must be an image') });
         }
         if (avatar.length > AVATAR_MAX) {
           return risposta
             .code(413)
-            .send({ errore: `la foto e' troppo grande: al massimo ${AVATAR_MAX / 1024} KB` });
+            .send({ errore: riempi('the photo is too big: {kb} KB at most', { kb: AVATAR_MAX / 1024 }) });
         }
       }
 
@@ -294,6 +331,7 @@ export function rotteAuth(app, { db, config, stati }) {
         nome: nome === undefined ? undefined : nome.trim().slice(0, 60),
         avatar,
         stato,
+        statoFino: scadenzaDa(statoMinuti),
       });
       // Lo stato scelto e' cambiato: chi ha la faccia di questa persona in un
       // elenco deve vederlo adesso, non al prossimo ricaricamento.
@@ -350,7 +388,7 @@ export function rotteAuth(app, { db, config, stati }) {
       // basterebbe per buttare fuori chiunque.
       const mie = db.sessioniDi(richiesta.utente.id);
       if (!mie.some((s) => s.id === id)) {
-        return risposta.code(404).send({ errore: 'sessione inesistente' });
+        return risposta.code(404).send({ errore: frase('session not found') });
       }
       db.revocaToken(id);
       return { revocata: id };

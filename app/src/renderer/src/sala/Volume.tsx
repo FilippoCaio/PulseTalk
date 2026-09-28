@@ -1,4 +1,5 @@
 import { Altoparlante, AltoparlanteMuto } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Il volume di qualcuno, o di tutti.
@@ -31,14 +32,15 @@ export interface VoceVolume {
 }
 
 export function PannelloVolume({ voci }: { voci: VoceVolume[] }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <div className="space-y-1.5">
       {voci.map((voce) => (
         <div key={voce.chiave} className="flex items-center gap-1.5">
           <button
             onClick={voce.alternaMuto}
-            title={voce.muto ? `Riattiva: ${voce.nome}` : `Zittisci: ${voce.nome}`}
-            aria-label={voce.muto ? `Riattiva: ${voce.nome}` : `Zittisci: ${voce.nome}`}
+            title={voce.muto ? t('Unmute: {nome}', { nome: voce.nome }) : t('Mute: {nome}', { nome: voce.nome })}
+            aria-label={voce.muto ? t('Unmute: {nome}', { nome: voce.nome }) : t('Mute: {nome}', { nome: voce.nome })}
             className={`shrink-0 rounded p-1 transition-colors ${
               voce.muto ? 'text-male hover:bg-male/15' : 'text-testo-3 hover:bg-fondo-3 hover:text-testo'
             }`}
@@ -63,7 +65,7 @@ export function PannelloVolume({ voci }: { voci: VoceVolume[] }): React.JSX.Elem
           />
 
           <span
-            className={`numeri w-9 shrink-0 text-right text-[11px] ${
+            className={`numeri w-9 shrink-0 text-right text-[calc(11px*var(--pt-testo-scala))] ${
               voce.muto ? 'text-male' : 'text-testo-3'
             }`}
           >
@@ -97,8 +99,9 @@ export function BottoneMuto({
   /** Cosa si sta zittendo, per il nome del pulsante. */
   titolo: string
 }): React.JSX.Element {
+  const { t } = usaT()
   const zittito = voci.every((v) => v.muto || v.volume === 0)
-  const nome = zittito ? `Riattiva ${titolo}` : `Zittisci ${titolo}`
+  const nome = zittito ? t('Unmute {nome}', { nome: titolo }) : t('Mute {nome}', { nome: titolo })
 
   return (
     <button
@@ -109,7 +112,7 @@ export function BottoneMuto({
         // un'icona che dice "acceso" sopra a qualcosa che non si sente.
         for (const v of voci) if (v.muto === zittito) v.alternaMuto()
       }}
-      title={`${nome} — il livello preciso sta nel menu del tasto destro`}
+      title={t('{nome} — the exact level is in the right-click menu', { nome })}
       aria-label={nome}
       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg backdrop-blur-sm transition-colors ${
         zittito

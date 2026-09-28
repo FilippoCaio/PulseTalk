@@ -14,6 +14,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { ErroreProvider } from '../provider/musica.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 /** Da eccezione del provider a risposta HTTP, in un posto solo. */
 function rispondiMale(risposta, errore) {
@@ -23,18 +24,18 @@ function rispondiMale(risposta, errore) {
     const stato = errore.stato >= 500 ? 502 : errore.stato;
     return risposta.code(stato).send({ errore: errore.message });
   }
-  return risposta.code(502).send({ errore: 'il servizio di musica non risponde' });
+  return risposta.code(502).send({ errore: frase('the music service does not respond') });
 }
 
 export function rotteMusica(app, { db, registro, config }) {
   /** Il provider chiesto, se esiste ed e' configurato. */
   function quale(richiesta) {
     const provider = registro.ottieni(richiesta.params.provider);
-    if (!provider) return { errore: 'provider sconosciuto', stato: 404 };
+    if (!provider) return { errore: frase('unknown provider'), stato: 404 };
     if (!provider.configurato) {
       return {
         errore:
-          'questo server non ha le credenziali per questo servizio: vanno messe nel .env e il server va riavviato',
+          frase('this server does not have the credentials for this service: they go in the .env file and the server must be restarted'),
         stato: 501,
       };
     }
@@ -46,7 +47,7 @@ export function rotteMusica(app, { db, registro, config }) {
     '/api/musica',
     { onRequest: richiedeRuolo('ospite') },
     async (richiesta) => ({
-      provider: registro.disponibili(),
+      provider: registro.disponibili(config.musica?.modo ?? 'tutti'),
       collegamenti: db.collegamenti.riassunto(richiesta.utente.id),
       // L'indirizzo a cui torna il browser dopo il consenso: serve a chi
       // configura, per copiarlo dentro al cruscotto del servizio.
@@ -84,21 +85,21 @@ export function rotteMusica(app, { db, registro, config }) {
    */
   app.get('/api/musica/:provider/ritorno', async (richiesta, risposta) => {
     const provider = registro.ottieni(richiesta.params.provider);
-    if (!provider) return risposta.code(404).send({ errore: 'provider sconosciuto' });
+    if (!provider) return risposta.code(404).send({ errore: frase('unknown provider') });
 
     const { code, state, error } = richiesta.query ?? {};
-    if (error) return risposta.type('text/html').send(pagina(`Autorizzazione annullata: ${error}`));
+    if (error) return risposta.type('text/html').send(pagina(riempi('Authorisation cancelled: {motivo}', { motivo: error })));
     if (!code || !state) {
-      return risposta.type('text/html').send(pagina('Manca il codice di autorizzazione.'));
+      return risposta.type('text/html').send(pagina(frase('The authorisation code is missing.')));
     }
 
     try {
       await provider.scambia(String(code), String(state));
       richiesta.log.info({ provider: provider.nome }, 'account di musica collegato');
-      return risposta.type('text/html').send(pagina(`${provider.etichetta} e' collegato. Puoi chiudere questa pagina.`, true));
+      return risposta.type('text/html').send(pagina(riempi('{servizio} is connected. You can close this page.', { servizio: provider.etichetta }), true));
     } catch (errore) {
       richiesta.log.warn({ err: errore }, 'collegamento fallito');
-      return risposta.type('text/html').send(pagina(errore.message ?? 'Collegamento fallito.'));
+      return risposta.type('text/html').send(pagina(errore.message ?? frase('Connection failed.')));
     }
   });
 
@@ -202,6 +203,184 @@ export function rotteMusica(app, { db, registro, config }) {
     },
   );
 
+  // -- La biblioteca del server ----------------------------------------------
+  //
+  // Queste rotte esistono solo per i provider che suonano sul computer di chi
+  // ascolta. Restano generiche - `:provider` - perche' il giorno in cui
+  // qualcuno aggiunge una seconda cartella, o un Navidrome, la differenza deve
+  // stare dentro al provider e non qui.
+
+  /** Il provider chiesto, se e' uno di quelli che suonano in locale. */
+  function locale(richiesta) {
+    const esito = quale(richiesta);
+    if (esito.errore) return esito;
+    if (!esito.provider.riproduzioneLocale) {
+      return { errore: frase('this service plays by itself: there is nothing to download'), stato: 400 };
+    }
+    return esito;
+  }
+
+  /**
+   * Il biglietto per ascoltare un brano.
+   *
+   * Perche' non basta il token di sempre: un `<audio src="...">` non manda
+   * intestazioni, quindi l'`Authorization: Bearer` qui non arriva mai. E il
+   * token della sessione dentro all'URL finirebbe nei log del server e in
+   * qualunque proxy in mezzo - un segreto che vale per tutto, scritto in
+   * chiaro in tre posti. Il biglietto invece vale per un brano, due ore, e
+   * questa persona.
+   */
+  app.post(
+    '/api/musica/:provider/biglietto',
+    { onRequest: richiedeRuolo('membro') },
+    async (richiesta, risposta) => {
+      const esito = locale(richiesta);
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+      try {
+        return esito.provider.biglietto(
+          richiesta.utente.id,
+          String(richiesta.body?.riferimento ?? ''),
+        );
+      } catch (errore) {
+        return rispondiMale(risposta, errore);
+      }
+    },
+  );
+
+  /**
+   * I byte del brano, un pezzo alla volta.
+   *
+   * `Range` non e' un lusso: senza, trascinare la barra di avanzamento
+   * vorrebbe dire riscaricare il file dall'inizio, e su un FLAC da quaranta
+   * megabyte si sente. Il browser lo chiede da solo appena vede
+   * `Accept-Ranges: bytes`, e si aspetta indietro un 206 con `Content-Range`;
+   * un 200 con tutto il file, a quel punto, gli fa credere che il salto non si
+   * possa fare.
+   *
+   * Niente `richiedeRuolo` qui, e non e' una dimenticanza: chi arriva non ha
+   * intestazioni da mostrare. A dire chi e' e' il biglietto, e un biglietto
+   * inventato non apre niente.
+   */
+  app.get('/api/musica/:provider/file/:biglietto', async (richiesta, risposta) => {
+    const provider = registro.ottieni(richiesta.params.provider);
+    if (!provider?.riscuoti) return risposta.code(404).send({ errore: frase('unknown provider') });
+
+    let aperto;
+    try {
+      aperto = provider.riscuoti(richiesta.params.biglietto);
+    } catch (errore) {
+      return rispondiMale(risposta, errore);
+    }
+    if (!aperto) return risposta.code(403).send({ errore: frase('ticket expired or invalid') });
+
+    const totale = aperto.riga.dimensione;
+    const intervallo = leggiRange(richiesta.headers.range, totale);
+
+    risposta.header('accept-ranges', 'bytes');
+    risposta.header('content-type', aperto.tipo);
+    // Privata perche' e' musica di qualcuno: nessun proxy in mezzo deve
+    // tenersene una copia da dare a un altro.
+    risposta.header('cache-control', 'private, max-age=3600');
+
+    if (intervallo === 'assurdo') {
+      return risposta.code(416).header('content-range', `bytes */${totale}`).send();
+    }
+
+    if (!intervallo) {
+      risposta.header('content-length', String(totale));
+      return risposta.send(provider.flusso(aperto.percorso, 0, totale - 1));
+    }
+
+    const { da, a } = intervallo;
+    risposta.code(206);
+    risposta.header('content-range', `bytes ${da}-${a}/${totale}`);
+    risposta.header('content-length', String(a - da + 1));
+    return risposta.send(provider.flusso(aperto.percorso, da, a));
+  });
+
+  /** La copertina, con lo stesso biglietto del brano. */
+  app.get('/api/musica/:provider/copertina/:biglietto', async (richiesta, risposta) => {
+    const provider = registro.ottieni(richiesta.params.provider);
+    if (!provider?.copertina) return risposta.code(404).send({ errore: frase('unknown provider') });
+    const immagine = await provider.copertina(richiesta.params.biglietto);
+    if (!immagine) return risposta.code(404).send({ errore: frase('no cover') });
+    return risposta
+      .header('content-type', immagine.tipo)
+      .header('cache-control', 'private, max-age=86400')
+      .send(immagine.dati);
+  });
+
+  /**
+   * Rileggere la cartella.
+   *
+   * Da admin, e non da chiunque: percorrere ottomila file e' lavoro vero, e un
+   * pulsante che chiunque puo' premere in continuazione e' un modo per mettere
+   * in ginocchio il NAS senza nemmeno volerlo. La scansione parte comunque da
+   * sola a ogni avvio del container.
+   */
+  app.post(
+    '/api/musica/:provider/scansiona',
+    { onRequest: richiedeRuolo('admin') },
+    async (richiesta, risposta) => {
+      const esito = locale(richiesta);
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+      try {
+        // Non si aspetta la fine: su una biblioteca grande sono minuti, e la
+        // richiesta scadrebbe prima. Si risponde con lo stato, e chi guarda
+        // ricarica.
+        void esito.provider.scansiona();
+        return { avviata: true, ...esito.provider.stato() };
+      } catch (errore) {
+        return rispondiMale(risposta, errore);
+      }
+    },
+  );
+
+  app.get(
+    '/api/musica/:provider/stato',
+    { onRequest: richiedeRuolo('membro') },
+    async (richiesta, risposta) => {
+      const esito = locale(richiesta);
+      if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
+      return esito.provider.stato();
+    },
+  );
+}
+
+/**
+ * L'intestazione `Range` di una richiesta, in numeri.
+ *
+ * Si regge solo il caso che i browser mandano davvero - `bytes=inizio-fine`,
+ * un intervallo solo - e si ignora il resto. Gli intervalli multipli esistono
+ * nella specifica e nessun elemento `<audio>` li ha mai chiesti: implementarli
+ * vorrebbe dire scrivere una risposta multipart per un caso che non arriva.
+ *
+ * Torna `null` quando non c'e' niente da tagliare e `'assurdo'` quando
+ * l'intervallo cade fuori dal file - che e' un 416, non un file intero.
+ */
+export function leggiRange(intestazione, totale) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(intestazione ?? '').trim());
+  if (!m || totale <= 0) return null;
+
+  const [, inizio, fine] = m;
+  if (inizio === '' && fine === '') return null;
+
+  let da;
+  let a;
+  if (inizio === '') {
+    // `bytes=-500` vuol dire gli ultimi 500 byte, non i primi 500. Sbagliarlo
+    // fa partire la musica dalla fine, e sembra un file rotto.
+    const quanti = Number(fine);
+    if (quanti <= 0) return 'assurdo';
+    da = Math.max(0, totale - quanti);
+    a = totale - 1;
+  } else {
+    da = Number(inizio);
+    a = fine === '' ? totale - 1 : Math.min(Number(fine), totale - 1);
+  }
+
+  if (!Number.isFinite(da) || !Number.isFinite(a) || da > a || da >= totale) return 'assurdo';
+  return { da, a };
 }
 
 /** La paginetta che vede il browser dopo il consenso. Statica, senza script. */
@@ -213,7 +392,7 @@ function pagina(testo, riuscito = false) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
-  return `<!doctype html><html lang="it"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>PulseTalk</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>

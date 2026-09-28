@@ -1,4 +1,4 @@
-import { app, type BrowserWindow } from 'electron'
+import { app, MessageChannelMain, type BrowserWindow, type MessagePortMain } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,9 +27,11 @@ import { IPC } from '@shared/tipi'
  *
  * Qui si tiene acceso quell'eseguibile, uno per condivisione, e si passano al
  * renderer i campioni che scrive: 48000 Hz, due canali, 16 bit interi con
- * segno. Il renderer li rimette dentro una traccia vera - vedi
- * `renderer/src/lib/audioProcesso.ts` - e da li' in poi la condivisione non sa
- * di essere diversa da prima.
+ * segno. Viaggiano su una `MessagePort` che finisce dentro all'AudioWorklet
+ * della pagina, cioe' sul thread dell'audio: il thread della pagina, occupato
+ * da React durante una chiamata, non li vede passare. Il renderer li rimette
+ * dentro una traccia vera - vedi `renderer/src/lib/audioProcesso.ts` - e da li'
+ * in poi la condivisione non sa di essere diversa da prima.
  *
  * Quando non si puo' - Windows troppo vecchio, l'eseguibile che manca perche'
  * nessuno l'ha compilato, il servizio audio che rifiuta - non si finge: si
@@ -42,6 +44,8 @@ interface Cattura {
   processo: ChildProcess
   /** Il PID di cui stiamo prendendo (o evitando) l'audio. */
   bersaglio: number
+  /** Il nostro capo della porta: l'altro sta nel worklet della pagina. */
+  porta: MessagePortMain
 }
 
 const catture = new Map<string, Cattura>()
@@ -96,7 +100,7 @@ export function avviaAudioProcesso(
   sorgenteId: string
 ): Promise<{ id: string } | { errore: string }> {
   const eseguibile = percorsoEseguibile()
-  if (!eseguibile) return Promise.resolve({ errore: 'La cattura per applicazione non c\'e\'.' })
+  if (!eseguibile) return Promise.resolve({ errore: 'Per-application capture is not available.' })
 
   const handle = finestraDi(sorgenteId)
   // Una finestra: si prende l'albero di processi che la possiede, e nient'altro.
@@ -123,7 +127,7 @@ export function avviaAudioProcesso(
       if (deciso) return
       deciso = true
       processo.kill()
-      risolvi({ errore: "La cattura dell'audio non e' partita." })
+      risolvi({ errore: 'The audio capture did not start.' })
     }, 6000)
 
     processo.stderr?.on('data', (pezzo: Buffer) => {
@@ -152,13 +156,23 @@ export function avviaAudioProcesso(
             deciso = true
             clearTimeout(scadenza)
             processo.kill()
-            risolvi({ errore: 'Non si puo\' condividere l\'audio di PulseTalk stesso.' })
+            risolvi({ errore: 'PulseTalk’s own audio cannot be shared.' })
             return
           }
 
           deciso = true
           clearTimeout(scadenza)
-          catture.set(id, { processo, bersaglio })
+          // La porta parte prima della risposta, cosi' quando la pagina sa
+          // l'id la porta e' gia' in viaggio. Se la finestra non c'e' piu' non
+          // c'e' nessuno a cui consegnarla: si spegne tutto.
+          if (finestra.isDestroyed()) {
+            processo.kill()
+            risolvi({ errore: 'No window to send the audio to.' })
+            return
+          }
+          const { port1, port2 } = new MessageChannelMain()
+          catture.set(id, { processo, bersaglio, porta: port1 })
+          finestra.webContents.postMessage(IPC.audioProcessoPorta, id, [port2])
           risolvi({ id })
           continue
         }
@@ -175,20 +189,31 @@ export function avviaAudioProcesso(
 
     // I campioni, cosi' come escono. Non si accumula niente qui in mezzo: chi
     // li riceve ha una coda sua, ed e' li' che si decide cosa fare quando
-    // arrivano piu' in fretta di quanto si consumino.
+    // arrivano piu' in fretta di quanto si consumino. Quelli scritti prima di
+    // PRONTO - stdout e stderr sono due tubi, e non si aspettano - non hanno
+    // ancora una porta e si perdono: sono i primi millesimi, e il cuscino dall'altra
+    // parte si riempie comunque.
     processo.stdout?.on('data', (pezzo: Buffer) => {
-      if (finestra.isDestroyed()) return
-      finestra.webContents.send(IPC.audioProcessoDati, id, pezzo)
+      const porta = catture.get(id)?.porta
+      if (!porta) return
+      // Una vista su un buffer piu' grande viaggerebbe con tutto il buffer
+      // dietro: la serializzazione copia l'ArrayBuffer intero, non la vista.
+      porta.postMessage(
+        pezzo.byteOffset === 0 && pezzo.buffer.byteLength === pezzo.length
+          ? pezzo
+          : new Uint8Array(pezzo)
+      )
     })
 
     processo.on('error', () => {
       if (deciso) return
       deciso = true
       clearTimeout(scadenza)
-      risolvi({ errore: "Non sono riuscito ad avviare la cattura dell'audio." })
+      risolvi({ errore: 'I could not start the audio capture.' })
     })
 
     processo.on('exit', () => {
+      catture.get(id)?.porta.close()
       catture.delete(id)
       if (!finestra.isDestroyed()) {
         finestra.webContents.send(IPC.audioProcessoFinito, id)
@@ -196,7 +221,7 @@ export function avviaAudioProcesso(
       if (deciso) return
       deciso = true
       clearTimeout(scadenza)
-      risolvi({ errore: "La cattura dell'audio si e' chiusa subito." })
+      risolvi({ errore: 'The audio capture closed straight away.' })
     })
   })
 }
@@ -212,6 +237,7 @@ export function fermaAudioProcesso(id: string): void {
   const cattura = catture.get(id)
   if (!cattura) return
   catture.delete(id)
+  cattura.porta.close()
   try {
     cattura.processo.stdin?.end()
   } catch {

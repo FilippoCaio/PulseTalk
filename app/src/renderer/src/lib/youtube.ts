@@ -15,6 +15,7 @@
  * usare l'API ufficiale, ed e' il motivo per cui la CSP lo consente da due
  * host precisi e da nessun altro (vedi main/index.ts).
  */
+import { frase, traduciOra } from './usaLingua'
 
 /** Cosa serve del player. Sono cinque metodi su una trentina che ne ha. */
 export interface Player {
@@ -105,7 +106,7 @@ export function caricaApi(): Promise<ApiYouTube> {
         // completare la propria inizializzazione.
       }
       if (!window.YT?.Player) {
-        fallisci(new Error('Il player di YouTube non si e\' inizializzato correttamente.'))
+        fallisci(new Error(traduciOra('The YouTube player did not initialise properly.')))
         return
       }
       conclusa = true
@@ -118,7 +119,7 @@ export function caricaApi(): Promise<ApiYouTube> {
     const scadenza = window.setTimeout(() => {
       fallisci(
         new Error(
-          'YouTube non ha risposto. Controlla la connessione o eventuali filtri DNS e prova di nuovo.'
+          frase('YouTube did not answer. Check the connection or any DNS filters and try again.')
         )
       )
     }, ATTESA_API_MS)
@@ -129,8 +130,9 @@ export function caricaApi(): Promise<ApiYouTube> {
     tag.onerror = () => {
       fallisci(
         new Error(
-          'Non riesco a caricare il player di YouTube. Serve una connessione a internet: il video ' +
-            'lo scarica il tuo computer, non il server.'
+          traduciOra(
+            'I cannot load the YouTube player. It needs an internet connection: the video is downloaded by your computer, not by the server.'
+          )
         )
       )
     }
@@ -190,7 +192,7 @@ export async function creaPlayer(
       const scadenza = window.setTimeout(() => {
         fallisci(
           new Error(
-            'Il player di YouTube non si e\' avviato. Controlla la connessione o eventuali filtri e riprova.'
+            traduciOra('The YouTube player did not start. Check the connection or any filters and try again.')
           )
         )
       }, ATTESA_PLAYER_MS)
@@ -226,7 +228,7 @@ export async function creaPlayer(
               const codice = Number(evento.data)
               quandoErrore?.(codice)
               if (!conclusa) {
-                fallisci(new Error(`YouTube ha rifiutato il player (errore ${codice}).`))
+                fallisci(new Error(traduciOra('YouTube refused the player (error {codice}).', { codice })))
               }
             }
           }
@@ -235,7 +237,7 @@ export async function creaPlayer(
         fallisci(
           errore instanceof Error
             ? errore
-            : new Error('Non riesco a costruire il player di YouTube.')
+            : new Error(frase('I cannot build the YouTube player.'))
         )
       }
     }

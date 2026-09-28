@@ -66,9 +66,63 @@ function traduci(frase: string, valori?: Record<string, string | number>): strin
   )
 }
 
+/**
+ * Segna una frase da tradurre nel punto in cui viene **scritta**, non in
+ * quello in cui si mostra.
+ *
+ * Non fa niente: restituisce la stessa stringa. Serve allo script che raccoglie
+ * l'elenco delle frasi, che legge i sorgenti e riconosce solo le chiavi
+ * scritte per esteso. Una tabella come
+ *
+ *     const DURATE = [{ giorni: 1, nome: 'Un giorno' }, ...]
+ *
+ * mostrata poi con `t(d.nome)` traduce benissimo a schermo acceso e resta
+ * invisibile allo script: la chiave non compare mai dentro a una `t()`, quindi
+ * nessuno si accorge che manca dai pacchetti. Scrivendo `frase('One day')`
+ * la chiave torna dove si puo' vedere.
+ *
+ * Tradurre li' per li' non sarebbe la stessa cosa: una tabella costruita una
+ * volta sola, fuori dai componenti, resterebbe nella lingua che c'era al primo
+ * caricamento. La traduzione deve avvenire a ogni disegno; qui si segna e
+ * basta.
+ */
+export function frase(testo: string): string {
+  return testo
+}
+
+/**
+ * Traduce adesso, fuori da un componente, una frase con dentro dei valori.
+ *
+ * Serve ai messaggi costruiti lontano da dove si mostrano — un errore scritto
+ * in `lib/`, un rifiuto che arriva dalla rete — quando portano un pezzo che
+ * cambia: `{chi} does not want to be recorded.` Con `frase()` la chiave
+ * arriverebbe al componente gia' riempita, cioe' come una stringa che nessun
+ * pacchetto contiene.
+ *
+ * La lingua e' quella accesa in questo momento, ed e' voluto: un messaggio
+ * d'errore vive qualche secondo, e cambiare lingua mentre lo si legge e' il
+ * solo caso in cui resterebbe nella vecchia. Per tutto cio' che resta a
+ * schermo la strada resta `usaT`.
+ */
+export function traduciOra(frase: string, valori?: Record<string, string | number>): string {
+  return traduci(frase, valori)
+}
+
 /** Che lingua e' accesa, senza iscriversi. Per chi deve deciderne un'altra. */
 export function linguaAccesa(): string {
   return corrente
+}
+
+/**
+ * Il dizionario acceso adesso, cosi' com'e'.
+ *
+ * Serve a una cosa sola: riempire il foglio di traduzione con cio' che c'e'
+ * gia', invece di consegnarlo vuoto. Non e' un modo di tradurre fuori da
+ * `usaT` — chi lo chiama non si iscrive a niente, e infatti quello che ne fa e'
+ * un file, non un'interfaccia.
+ */
+export function dizionarioAcceso(): Dizionario {
+  return dizionario
 }
 
 /**

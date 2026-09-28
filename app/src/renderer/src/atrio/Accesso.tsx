@@ -5,7 +5,7 @@ import { Api, ErroreApi } from '../lib/api'
 import { ponte } from '../ponte'
 import { Avviso, Bottone, Campo, classiInput } from '../ui'
 import { Globo } from '../icone'
-import { usaT } from '../lib/usaLingua'
+import { frase, usaT } from '../lib/usaLingua'
 
 /**
  * Entrare.
@@ -135,14 +135,14 @@ export function ModuloAccesso({
     // strade non ce ne sono. Il controllo resta perche' costa una riga, e
     // l'alternativa e' un pulsante che premuto non fa niente.
     const base = normalizzaIndirizzo(server)
-    if (!base) return setErrore(t('Serve l’indirizzo del server: torna indietro e scegline uno.'))
+    if (!base) return setErrore(t('The server address is missing: go back and pick one.'))
 
     if (modo === 'accedi') {
-      if (!utente.trim() || !password) return setErrore(t('Servono nome utente e password.'))
+      if (!utente.trim() || !password) return setErrore(t('Username and password are both required.'))
     } else {
-      if (!codice.trim()) return setErrore(t('Serve il codice di invito.'))
-      if (!utente.trim()) return setErrore(t('Scegli un nome utente.'))
-      if (password !== conferma) return setErrore(t('Le due password non coincidono.'))
+      if (!codice.trim()) return setErrore(t('The invite code is required.'))
+      if (!utente.trim()) return setErrore(t('Choose a username.'))
+      if (password !== conferma) return setErrore(t('The two passwords do not match.'))
     }
 
     setInCorso(true)
@@ -172,8 +172,7 @@ export function ModuloAccesso({
       } else {
         setErrore(
           problema.stato === 403 && modo === 'registra'
-            ? t(
-                'Il codice non e’ valido, o e’ gia’ stato usato. I codici valgono una volta sola: fattene dare un altro.'
+            ? t('The code is not valid, or it has already been used. Codes work once: ask for another one.'
               )
             : problema.message
         )
@@ -188,7 +187,7 @@ export function ModuloAccesso({
   }
 
   const azione =
-    etichettaAzione ?? { accedi: t('Entra'), registra: t('Crea l’account') }
+    etichettaAzione ?? { accedi: t('Sign in'), registra: t('Create the account') }
   const nomePreso = preso?.nome === utente.trim().toLowerCase() ? preso : null
 
   if (recupero) {
@@ -212,15 +211,15 @@ export function ModuloAccesso({
 
         {modo === 'registra' && (
           <Campo
-            etichetta={t('Codice di invito')}
-            aiuto={t('Te lo da’ chi amministra il server. Vale una volta sola.')}
+            etichetta={t('Invite code')}
+            aiuto={t('Whoever administers the server gives it to you. It works once.')}
           >
             <input
               className={classiInput}
               value={codice}
               onChange={(e) => setCodice(e.target.value)}
               onKeyDown={alInvio}
-              placeholder="incolla qui"
+              placeholder={t('paste it here')}
               autoFocus
               spellCheck={false}
             />
@@ -228,10 +227,10 @@ export function ModuloAccesso({
         )}
 
         <Campo
-          etichetta={t('Nome utente')}
+          etichetta={t('Username')}
           aiuto={
             modo === 'registra'
-              ? 'Minuscolo, senza spazi. E\' quello con cui entrerai qui d\'ora in poi.'
+              ? t('Lowercase, no spaces. It is the one you will sign in with from now on.')
               : undefined
           }
         >
@@ -250,9 +249,8 @@ export function ModuloAccesso({
         {nomePreso && (
           <div className="riga-comparsa space-y-2 rounded-lg border border-attenzione/40 bg-attenzione/10 p-3">
             <p className="text-sm leading-relaxed text-attenzione">
-              Su questo server <strong>{nomePreso.nome}</strong> e' gia' di qualcun altro. Non e'
-              un problema del tuo account: ogni server ha il suo elenco di nomi, e qui questo e'
-              occupato. Scegline un altro — resta il tuo solo per questo server.
+              {t('On this server')} <strong>{nomePreso.nome}</strong>{' '}
+              {t('already belongs to someone else. It is not a problem with your account: every server has its own list of names, and here this one is taken. Pick another — it stays yours on this server only.')}
             </p>
             {nomePreso.proposte.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -276,22 +274,22 @@ export function ModuloAccesso({
 
         {modo === 'registra' && (
           <Campo
-            etichetta={t('Nome visibile')}
-            aiuto="Come ti vedono gli altri. Facoltativo: senza, usa il nome utente."
+            etichetta={t('Display name')}
+            aiuto={t('How other people see you. Optional: without it, your username is used.')}
           >
             <input
               className={classiInput}
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               onKeyDown={alInvio}
-              placeholder="Marco Rossi"
+              placeholder={t('Jane Smith')}
             />
           </Campo>
         )}
 
         <Campo
           etichetta={t('Password')}
-          aiuto={modo === 'registra' ? t('Almeno 10 caratteri.') : undefined}
+          aiuto={modo === 'registra' ? t('At least 10 characters.') : undefined}
         >
           <input
             className={classiInput}
@@ -304,7 +302,7 @@ export function ModuloAccesso({
         </Campo>
 
         {modo === 'registra' && (
-          <Campo etichetta={t('Ripeti la password')}>
+          <Campo etichetta={t('Repeat the password')}>
             <input
               className={classiInput}
               type="password"
@@ -316,7 +314,7 @@ export function ModuloAccesso({
           </Campo>
         )}
 
-        {errore && <Avviso>{errore}</Avviso>}
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         <Bottone
           tono="vivo"
@@ -324,7 +322,7 @@ export function ModuloAccesso({
           disabled={inCorso || !!nomePreso}
           onClick={() => void prova()}
         >
-          {inCorso ? t('un momento…') : modo === 'accedi' ? azione.accedi : azione.registra}
+          {inCorso ? t('one moment…') : modo === 'accedi' ? azione.accedi : azione.registra}
         </Bottone>
 
         {/* Solo entrando: in registrazione una password da dimenticare non
@@ -338,7 +336,7 @@ export function ModuloAccesso({
             }}
             className="w-full text-center text-xs text-testo-3 underline underline-offset-2 hover:text-testo-2"
           >
-            {t('Ho dimenticato la password')}
+            {t('I forgot my password')}
           </button>
         )}
 
@@ -350,13 +348,13 @@ export function ModuloAccesso({
             }}
             className="w-full text-center text-xs text-testo-3 underline underline-offset-2 hover:text-testo-2"
           >
-            {t('Ho un codice da un altro dispositivo')}
+            {t('I have a code from another device')}
           </button>
         )}
       </div>
 
       <p className="mt-4 text-center text-sm text-testo-3">
-        {modo === 'accedi' ? t('Hai un codice di invito?') : t('Hai gia’ un account qui?')}{' '}
+        {modo === 'accedi' ? t('Got an invite code?') : t('Already have an account here?')}{' '}
         <button
           onClick={() => {
             const prossimo = modo === 'accedi' ? 'registra' : 'accedi'
@@ -369,7 +367,7 @@ export function ModuloAccesso({
           }}
           className="text-vivo underline underline-offset-2 hover:text-vivo-2"
         >
-          {modo === 'accedi' ? t('Crea un account') : t('Entra')}
+          {modo === 'accedi' ? t('Create an account') : t('Sign in')}
         </button>
       </p>
     </>
@@ -448,14 +446,14 @@ export default function Accesso({
           <h1 className="text-2xl font-semibold tracking-tight">PulseTalk</h1>
           <p className="mt-1.5 text-sm leading-relaxed text-testo-2">
             {modo === 'accedi'
-              ? t('Bentornato.')
-              : t('Un codice di invito, e poi le credenziali sono tue.')}
+              ? t('Welcome back.')
+              : t('An invite code, and the credentials are yours.')}
           </p>
           {dove && (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-testo-3">
               <Globo className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 truncate" title={indirizzo}>
-                {t('su')} <span className="text-testo-2">{dove}</span>
+                {t('on')} <span className="text-testo-2">{dove}</span>
               </span>
             </p>
           )}
@@ -499,27 +497,26 @@ export default function Accesso({
             passo — e sta dopo il pulsante che porta avanti, non prima. */}
         {tornaAllaScelta && (
           <p className="mt-6 text-center text-xs text-testo-3">
-            {t('Non e’ questo il server?')}{' '}
+            {t('Not the right server?')}{' '}
             <button
               onClick={tornaAllaScelta}
               className="text-vivo underline underline-offset-2 hover:text-vivo-2"
             >
-              {t('Cambialo')}
+              {t('Change it')}
             </button>
           </p>
         )}
 
         {!ponte.elettrone && !ponte.android && (
           <p className="mt-6 text-center text-xs leading-relaxed text-testo-3">
-            Stai usando la versione web. Funziona, ma l'app installata sa mandare anche l'audio di
-            sistema insieme allo schermo, e tiene il token cifrato invece che nella memoria del
-            browser.
+            {t('You are using the web version. It works, but the installed app can also send system audio along with your screen, and it keeps the token encrypted instead of in browser storage.'
+            )}
           </p>
         )}
         {ponte.android && (
           <p className="mt-6 text-center text-xs leading-relaxed text-testo-3">
-            App Android. Microfono, camera, messaggi e chiamate usano direttamente il tuo server
-            PulseTalk.
+            {t('Android app. Microphone, camera, messages and calls talk straight to your PulseTalk server.'
+            )}
           </p>
         )}
       </div>
@@ -542,6 +539,7 @@ export function Completa({
   api: Api
   quandoFatto: (utente: Utente) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [utente, setUtente] = useState('')
   const [password, setPassword] = useState('')
   const [conferma, setConferma] = useState('')
@@ -550,7 +548,7 @@ export function Completa({
 
   const prova = async (): Promise<void> => {
     setErrore(null)
-    if (password !== conferma) return setErrore('Le due password non coincidono.')
+    if (password !== conferma) return setErrore(frase('The two passwords do not match.'))
 
     setInCorso(true)
     try {
@@ -567,15 +565,17 @@ export function Completa({
     <div className="flex h-full items-center justify-center p-8">
       <div className="pannello w-full max-w-md">
         <div className="mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight">Scegli le tue credenziali</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {t('Choose your credentials')}
+          </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-testo-2">
-            Il tuo account e' nato prima che esistessero le password. Sceglile adesso: da qui in
-            poi entrerai da qualunque dispositivo senza doverti far rifare un invito.
+            {t('Your account was born before passwords existed. Pick one now: from here on you will get in from any device without having to be invited again.'
+            )}
           </p>
         </div>
 
         <div className="space-y-4 rounded-xl border border-bordo bg-fondo-2 p-5">
-          <Campo etichetta="Nome utente" aiuto="Minuscolo, senza spazi.">
+          <Campo etichetta={t('Username')} aiuto={t('Lowercase, no spaces.')}>
             <input
               className={classiInput}
               value={utente}
@@ -585,7 +585,7 @@ export function Completa({
               spellCheck={false}
             />
           </Campo>
-          <Campo etichetta="Password" aiuto="Almeno 10 caratteri.">
+          <Campo etichetta={t('Password')} aiuto={t('At least 10 characters.')}>
             <input
               className={classiInput}
               type="password"
@@ -594,7 +594,7 @@ export function Completa({
               autoComplete="new-password"
             />
           </Campo>
-          <Campo etichetta="Ripeti la password">
+          <Campo etichetta={t('Repeat the password')}>
             <input
               className={classiInput}
               type="password"
@@ -605,10 +605,10 @@ export function Completa({
             />
           </Campo>
 
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           <Bottone tono="vivo" className="w-full" disabled={inCorso} onClick={() => void prova()}>
-            {inCorso ? 'un momento…' : 'Salva'}
+            {inCorso ? t('one moment…') : t('Save')}
           </Bottone>
         </div>
       </div>
@@ -642,6 +642,7 @@ function Recupero({
   server: string
   indietro: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [passo, setPasso] = useState<'chiedo' | 'riscatto' | 'fatto'>('chiedo')
   const [indirizzo, setIndirizzo] = useState('')
   const [codice, setCodice] = useState('')
@@ -654,7 +655,7 @@ function Recupero({
 
   const chiedi = async (): Promise<void> => {
     setErrore(null)
-    if (!indirizzo.trim()) return setErrore('Serve l\'indirizzo di posta.')
+    if (!indirizzo.trim()) return setErrore(frase('The email address is needed.'))
     setInCorso(true)
     try {
       await api().chiediRecupero(indirizzo.trim())
@@ -668,7 +669,7 @@ function Recupero({
 
   const riscatta = async (): Promise<void> => {
     setErrore(null)
-    if (password !== conferma) return setErrore('Le due password non coincidono.')
+    if (password !== conferma) return setErrore(frase('The two passwords do not match.'))
     setInCorso(true)
     try {
       await api().riscattaRecupero(indirizzo.trim(), codice.trim(), password)
@@ -686,10 +687,10 @@ function Recupero({
         {passo === 'chiedo' && (
           <>
             <p className="text-sm text-testo-2">
-              Scrivi l&apos;indirizzo di posta collegato al tuo account: ti arriva un codice per
-              sceglierne una nuova.
+              {t('Enter the email address linked to your account: a code arrives so you can pick a new one.'
+              )}
             </p>
-            <Campo etichetta="Indirizzo di posta">
+            <Campo etichetta={t('Email address')}>
               <input
                 className={classiInput}
                 type="email"
@@ -700,9 +701,9 @@ function Recupero({
                 autoFocus
               />
             </Campo>
-            {errore && <Avviso>{errore}</Avviso>}
+            {errore && <Avviso>{t(errore)}</Avviso>}
             <Bottone tono="vivo" className="w-full" disabled={inCorso} onClick={() => void chiedi()}>
-              {inCorso ? 'un momento…' : 'Mandami il codice'}
+              {inCorso ? t('one moment…') : t('Send me the code')}
             </Bottone>
           </>
         )}
@@ -713,10 +714,9 @@ function Recupero({
                 server dice a chiunque, ed e' cio' che impedisce di usare
                 questo modulo per scoprire chi ha un account qui. */}
             <Avviso tono="neutro">
-              Se {indirizzo.trim()} e&apos; collegato a un account, il codice e&apos; partito. Vale
-              un quarto d&apos;ora.
+              {t('If {indirizzo} is linked to an account, the code is on its way. It is valid for a quarter of an hour.', { indirizzo: indirizzo.trim() })}
             </Avviso>
-            <Campo etichetta="Il codice" aiuto="Sei caratteri, dalla mail.">
+            <Campo etichetta={t('The code')} aiuto={t('Six characters, from the email.')}>
               <input
                 className={`${classiInput} numeri tracking-[0.3em] uppercase`}
                 value={codice}
@@ -725,7 +725,7 @@ function Recupero({
                 autoFocus
               />
             </Campo>
-            <Campo etichetta="Nuova password" aiuto="Almeno 10 caratteri.">
+            <Campo etichetta={t('New password')} aiuto={t('At least 10 characters.')}>
               <input
                 className={classiInput}
                 type="password"
@@ -734,7 +734,7 @@ function Recupero({
                 autoComplete="new-password"
               />
             </Campo>
-            <Campo etichetta="Ripeti la nuova password">
+            <Campo etichetta={t('Repeat the new password')}>
               <input
                 className={classiInput}
                 type="password"
@@ -744,14 +744,14 @@ function Recupero({
                 autoComplete="new-password"
               />
             </Campo>
-            {errore && <Avviso>{errore}</Avviso>}
+            {errore && <Avviso>{t(errore)}</Avviso>}
             <Bottone
               tono="vivo"
               className="w-full"
               disabled={inCorso}
               onClick={() => void riscatta()}
             >
-              {inCorso ? 'un momento…' : 'Rimetti la password'}
+              {inCorso ? t('one moment…') : t('Set the password again')}
             </Bottone>
           </>
         )}
@@ -759,11 +759,11 @@ function Recupero({
         {passo === 'fatto' && (
           <>
             <Avviso tono="neutro">
-              Fatto. Sono state chiuse tutte le sessioni aperte con questo account, anche sugli
-              altri dispositivi.
+              {t('Done. Every session open with this account has been closed, on other devices too.'
+              )}
             </Avviso>
             <Bottone tono="vivo" className="w-full" onClick={indietro}>
-              Entra con la password nuova
+              {t('Sign in with the new password')}
             </Bottone>
           </>
         )}
@@ -774,7 +774,7 @@ function Recupero({
           onClick={indietro}
           className="text-vivo underline underline-offset-2 hover:text-vivo-2"
         >
-          Torna indietro
+          {t('Go back')}
         </button>
       </p>
     </>
@@ -802,6 +802,7 @@ function ConCodice({
   indietro: () => void
   quandoEntra: (entrata: Entrata) => Promise<void> | void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [codice, setCodice] = useState('')
   const [inCorso, setInCorso] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
@@ -809,7 +810,7 @@ function ConCodice({
   const entra = async (): Promise<void> => {
     setErrore(null)
     const base = normalizzaIndirizzo(server)
-    if (!base) return setErrore('Serve l\'indirizzo del server.')
+    if (!base) return setErrore(frase('The server address is needed.'))
 
     setInCorso(true)
     try {
@@ -826,12 +827,14 @@ function ConCodice({
     <>
       <div className="space-y-4">
         <p className="text-sm text-testo-2">
-          Su un dispositivo dove sei gia&apos; dentro apri{' '}
-          <span className="text-testo">Impostazioni → Account → Collega un dispositivo</span> e
-          scrivi qui il codice che compare.
+          {t('On a device where you are already signed in, open')}{' '}
+          <span className="text-testo">
+            {t('Settings → Account → Connect a device')}
+          </span>{' '}
+          {t('and type in the code that appears.')}
         </p>
 
-        <Campo etichetta="Il codice" aiuto="Otto caratteri. Vale due minuti.">
+        <Campo etichetta={t('The code')} aiuto={t('Eight characters. Good for two minutes.')}>
           <input
             className={`${classiInput} numeri text-center text-lg tracking-[0.3em] uppercase`}
             value={codice}
@@ -843,10 +846,10 @@ function ConCodice({
           />
         </Campo>
 
-        {errore && <Avviso>{errore}</Avviso>}
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         <Bottone tono="vivo" className="w-full" disabled={inCorso} onClick={() => void entra()}>
-          {inCorso ? 'un momento…' : 'Entra'}
+          {inCorso ? t('one moment…') : t('Sign in')}
         </Bottone>
       </div>
 
@@ -855,7 +858,7 @@ function ConCodice({
           onClick={indietro}
           className="text-vivo underline underline-offset-2 hover:text-vivo-2"
         >
-          Torna indietro
+          {t('Go back')}
         </button>
       </p>
     </>

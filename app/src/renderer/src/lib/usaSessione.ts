@@ -17,7 +17,7 @@ import {
   type TrackPublication,
   type VideoTrack
 } from 'livekit-client'
-import type { Impostazioni, Ingresso, ModoAudioSistema, Sorgente } from '@shared/tipi'
+import type { Impostazioni, Ingresso, ModoAudioSistema, Sorgente, Stereo } from '@shared/tipi'
 import type { ModoAudio } from '@shared/qualita'
 import { PRESET_CAMERA, PRESET_SCHERMO, type Limiti, type PresetSchermo } from '@shared/qualita'
 import {
@@ -30,6 +30,10 @@ import {
   nomeAudioDi,
   nomeDelVideoDi,
   impostaGuadagnoMicrofono,
+  boccaMicrofono,
+
+
+
   livelloMicrofono,
   microfonoPassa,
   impostaSogliaMicrofono,
@@ -37,14 +41,17 @@ import {
   pubblicaSoloAudio,
   type SchermoPubblicato
 } from './pubblica'
+import { usaAvvisoEffimero } from './usaAvvisoEffimero'
 import { configuraSuoni, suona } from './suoni'
 import { coloreDi } from './avatar'
 import { ponte } from '../ponte'
 import { idDaAprire } from './usaDispositivi'
-import { creaRilevatoreVoci, type RilevatoreVoci } from './vociAttive'
+import { creaRilevatoreVoci, impostaSuoni, type RilevatoreVoci } from './vociAttive'
+import { BOCCA_ZITTA, type Bocca } from './bocche'
 import { creaRiascolto, type Riascolto } from './riascolto'
 import { osservaDiagnosticaAudio } from './diagnosticaAudio'
 import { segnalaChiamata } from './banda'
+import { traduciOra } from './usaLingua'
 
 /**
  * La chiamata, vista da React.
@@ -89,6 +96,23 @@ export interface Riquadro {
   microfonoAcceso: boolean
   /** Ha spento tutto: non sente e non parla. Vedi `Persona.sordina`. */
   sordina: boolean
+  /**
+   * Cosa disegnare al posto della camera spenta, come l'ha scelto chi si vede.
+   *
+   * Di chi non lo dice vale `immagine`: e' cio' che facevano tutti prima che
+   * questa scelta esistesse, e un client piu' vecchio non deve diventare un
+   * personaggio a sua insaputa.
+   */
+  aspetto: 'immagine' | 'personaggio'
+  /**
+   * Se questa condivisione porta due occhi dentro allo stesso fotogramma.
+   *
+   * Lo dichiara chi condivide (vedi `ATTRIBUTO_STEREO`), perche' guardando il
+   * video non si puo' sapere: due finestre affiancate e un fotogramma
+   * side-by-side hanno la stessa forma. Vale solo per i riquadri `schermo`; su
+   * una persona e' sempre `no`.
+   */
+  stereo: Stereo
 }
 
 /**
@@ -115,6 +139,160 @@ export const MAX_CONDIVISIONI_GUARDATE = 2
  * divergono.
  */
 const ATTRIBUTO_SORDINA = 'sordina'
+
+/**
+ * L'attributo con cui si dice quali condivisioni sono stereoscopiche.
+ *
+ * Dentro c'e' un oggetto JSON, non un valore solo: `{"Schermo 1":"sbs"}`. Una
+ * persona puo' avere aperte piu' condivisioni insieme, e solo una di quelle
+ * puo' essere in 3D — quella del visore accanto a quella del desktop.
+ *
+ * La chiave e' il **nome della traccia**, che e' l'unica cosa che chi guarda e
+ * chi condivide chiamano allo stesso modo: il `trackSid` lo assegna la SFU e
+ * chi pubblica lo scopre dopo, quindi scriverlo qui vorrebbe dire un attributo
+ * che arriva sempre un istante in ritardo sulla traccia che descrive.
+ *
+ * Chi non lo scrive non e' in 3D, ed e' la risposta giusta per ogni client piu'
+ * vecchio di questa funzione.
+ */
+const ATTRIBUTO_STEREO = 'stereo'
+
+/** Come legge quell'attributo chi guarda: nome della traccia -> disposizione. */
+function stereoDi(partecipante: Participant, nomeTraccia: string): Stereo {
+  const grezzo = partecipante.attributes?.[ATTRIBUTO_STEREO]
+  if (!grezzo) return 'no'
+  try {
+    const mappa = JSON.parse(grezzo) as Record<string, string>
+    const valore = mappa?.[nomeTraccia]
+    return valore === 'sbs' || valore === 'ou' ? valore : 'no'
+  } catch {
+    return 'no'
+  }
+}
+
+/**
+ * L'attributo con cui si dice che dal proprio microfono non sta uscendo nulla.
+ *
+ * Lo legge il registro delle ore sul server, che senza di questo saprebbe solo
+ * se una traccia c'e' o e' zittita — e una traccia viva e silenziosa e' il caso
+ * che conta: il microfono staccato, la cuffia sbagliata, il cancello
+ * dell'automute chiuso troppo. Dall'altra parte, in tutti e tre i casi, non
+ * arriva niente, e chi parla non se ne accorge.
+ *
+ * Si manda sempre, anche dove il registro delle ore e' spento. Costa un
+ * attributo ogni quarto d'ora e solo quando cambia, e dice agli altri una cosa
+ * che gli altri hanno gia' nelle orecchie: che da li' non esce voce. E' la
+ * stessa famiglia della sordina, che si annuncia per la stessa ragione.
+ */
+const ATTRIBUTO_VOCE = 'voce'
+
+/**
+ * Come ci si fa vedere a camera spenta: la foto ferma, o il personaggio.
+ *
+ * Viaggia di qua e non nel profilo sul server perche' e' una scelta su come
+ * stare *in questa stanza*, non un dato dell'account - e perche' un attributo
+ * arriva da solo anche a chi entra dopo, senza che nessuno debba chiedere
+ * niente a nessuno.
+ */
+const ATTRIBUTO_ASPETTO = 'aspetto'
+
+/**
+ * L'attributo con cui si dice agli altri «sto applaudendo adesso».
+ *
+ * Dentro c'e' un **contatore**, non un orologio, e la differenza conta. Un
+ * istante scritto da chi manda va confrontato con l'orologio di chi riceve, e
+ * i due orologi non sono lo stesso: bastano tre secondi di sfasamento fra due
+ * computer perche' le mani non compaiano mai o non se ne vadano piu'. Un
+ * numero che cambia e basta non ha questo problema — chi lo vede cambiare fa
+ * partire il **suo** cronometro, che e' l'unico di cui puo' fidarsi.
+ */
+const ATTRIBUTO_APPLAUSO = 'applauso'
+
+/**
+ * Un battimano, dal colpo alla riapertura.
+ *
+ * Il numero che esce di qui non e' «le mani sono su», e' **quanto sono
+ * chiuse**: sale di scatto in cinquanta millisecondi e si riapre nei trecento
+ * e cinquanta dopo. Un colpo per premuta, secco.
+ *
+ * Prima era un interruttore da nove decimi di secondo e le mani sbattevano da
+ * sole a ritmo fisso finche' durava. Ma un applauso non e' uno stato, e' una
+ * **serie di colpi**: chi lo fa decide il ritmo pestando il tasto, e un ritmo
+ * finto sotto a premute vere si sfasa dopo mezzo secondo.
+ *
+ * Quattrocento in tutto, cioe' esattamente `APPLAUSO_MINIMO_MS`: tenendo
+ * premuto i colpi si attaccano l'uno all'altro senza buchi e senza
+ * accavallarsi.
+ */
+const APPLAUSO_COLPO_MS = 50
+const APPLAUSO_RIAPRE_MS = 350
+
+/**
+ * Ogni quanto si puo' applaudire a mano: dieci volte al secondo.
+ *
+ * Non e' un freno alla foga: e' il passo minimo fra due scritture di un
+ * attributo, che viaggia verso tutti quelli in stanza. Serve a tenere il
+ * traffico a una cosa ogni tanto invece che a sessanta al secondo, e a un
+ * decimo di secondo quel conto sta ancora largo.
+ *
+ * Erano quattro decimi, ed erano **esattamente** la durata di un battimano:
+ * tenendo premuto i colpi si attaccavano l'uno all'altro senza buchi e senza
+ * accavallarsi. Adesso si accavallano, e va detto: una battuta nuova taglia
+ * quella prima che si sia riaperta, quindi le mani non tornano mai del tutto
+ * su. Che poi e' cio' che fa un applauso vero quando diventa fitto — le mani
+ * non si riaprono, vibrano — e sotto il decimo di secondo nessuno preme
+ * comunque.
+ */
+const APPLAUSO_MINIMO_MS = 100
+
+/**
+ * E ogni quanto se ne **sente** uno, contando tutti insieme.
+ *
+ * Un applauso adesso si sente anche a chi non l'ha dato, ed e' giusto: un
+ * pubblico che batte le mani in silenzio non e' un pubblico. Ma dieci battute
+ * al secondo per dieci persone fanno cento suoni al secondo, e cento
+ * oscillatori sovrapposti non sono un applauso — sono un fruscio bianco che
+ * copre le voci.
+ *
+ * Quindi la briglia sta qui e non alla partenza: si continua a **vedere** ogni
+ * singola battuta di ognuno, e a sentirne una ogni novanta millisecondi. Con
+ * uno che applaude si sentono tutte le sue; con dieci si sente una folla che
+ * batte le mani, che e' esattamente cio' che dovrebbe sembrare.
+ */
+const APPLAUSO_SENTITO_MS = 90
+
+/**
+ * A che punto e' il battimano: 0 mani aperte, 1 mani unite.
+ *
+ * Il tempo e' sempre quello di chi guarda: `visto` e' l'istante in cui **questo
+ * computer** si e' accorto della battuta, non quello in cui e' partita.
+ */
+function maniSu(visto: number, adesso: number): number {
+  const passato = adesso - visto
+  if (passato < 0) return 0
+  if (passato < APPLAUSO_COLPO_MS) return passato / APPLAUSO_COLPO_MS
+  const dopo = passato - APPLAUSO_COLPO_MS
+  if (dopo >= APPLAUSO_RIAPRE_MS) return 0
+  return 1 - dopo / APPLAUSO_RIAPRE_MS
+}
+
+/**
+ * Sotto a quanto si considera che non stia entrando niente.
+ *
+ * Il valore e' quello efficace del microfono dopo il guadagno, la stessa scala
+ * su cui si regola la soglia dell'automute guardando il misuratore. Una voce
+ * normale ci passa sopra di parecchio; il fruscio di una stanza vuota no.
+ *
+ * Non distingue fra «il microfono non funziona» e «non ho parlato», ed e'
+ * voluto: per un registro delle ore sono la stessa cosa — tempo passato in
+ * stanza senza esserci — e l'unica persona che sa quale dei due sia e' quella
+ * che legge il proprio cartellino.
+ */
+const VOCE_BASSA = 0.02
+
+/** Ogni quanto si guarda il livello, e ogni quanto si dice com'e' andata. */
+const PASSO_VOCE_MS = 500
+const DILLO_VOCE_MS = 15_000
 
 export interface Persona {
   identita: string
@@ -312,13 +490,27 @@ function riquadriDi(
    * chi ha appena premuto le cuffie non si vedrebbe cambiare niente addosso.
    * Per se stessi lo stato vero e' gia' qui.
    */
-  sordinaPropria = false
+  sordinaPropria = false,
+  /** Il proprio aspetto, per la stessa ragione della sordina: e' gia' qui. */
+  aspettoProprio: 'immagine' | 'personaggio' = 'immagine',
+  /**
+   * Quali delle **proprie** condivisioni sono stereoscopiche, per nome della
+   * traccia. Per gli altri la stessa cosa si legge dal loro attributo: qui
+   * l'attributo ci metterebbe un giro di rete a tornare indietro, e chi ha
+   * appena aperto una condivisione 3D si vedrebbe il doppione per un istante.
+   */
+  stereoPropri: Map<string, Stereo> = new Map()
 ): Riquadro[] {
   const moderatore = moderatoreDi(partecipante)
   const nome = partecipante.name || partecipante.identity
   const parla = cheParla.has(partecipante.identity)
   const microfonoAcceso = partecipante.isMicrophoneEnabled
   const sordina = locale ? sordinaPropria : partecipante.attributes?.[ATTRIBUTO_SORDINA] === '1'
+  const aspetto: 'immagine' | 'personaggio' = locale
+    ? aspettoProprio
+    : partecipante.attributes?.[ATTRIBUTO_ASPETTO] === 'personaggio'
+      ? 'personaggio'
+      : 'immagine'
 
   const fuori: Riquadro[] = []
   let camera: TrackPublication | null = null
@@ -343,7 +535,7 @@ function riquadriDi(
       identita: partecipante.identity,
       nome,
       tipo: 'schermo',
-      etichetta: pubblicazione.trackName || `Schermo ${contatoreSchermi}`,
+      etichetta: pubblicazione.trackName || traduciOra('Screen {numero}', { numero: contatoreSchermi }),
       traccia: (pubblicazione.track as VideoTrack | undefined) ?? null,
       locale,
       moderatore,
@@ -360,7 +552,16 @@ function riquadriDi(
       // portava, cioe' dove guardare, si perdeva.
       parla: false,
       microfonoAcceso,
-      sordina
+      sordina,
+      // Uno schermo non ha una faccia: il campo c'e' perche' la forma e' una
+      // sola, ma qui non lo guarda nessuno.
+      aspetto,
+      // Sul proprio si legge la mappa locale, su quello altrui l'attributo:
+      // sono la stessa cosa scritta dalle due parti del filo. La chiave e' il
+      // nome della traccia, che e' l'unico nome che i due lati condividono.
+      stereo: locale
+        ? (stereoPropri.get(pubblicazione.trackName || '') ?? 'no')
+        : stereoDi(partecipante, pubblicazione.trackName || '')
     })
   })
 
@@ -381,7 +582,9 @@ function riquadriDi(
     inArrivo: !!camera && !(camera as TrackPublication).track,
     parla,
     microfonoAcceso,
-    sordina
+    sordina,
+    stereo: 'no',
+    aspetto
   })
 
   return fuori
@@ -433,6 +636,42 @@ export interface Sessione {
    * dice cosa sta succedendo mentre si sta leggendo una chat.
    */
   parlanti: Set<string>
+  /**
+   * Quanto forte sta parlando qualcuno adesso, da 0 a 1.
+   *
+   * Una funzione da chiamare dentro a un `requestAnimationFrame`, non un
+   * valore che passa da React: la muove il personaggio a camera spenta, e
+   * sessanta ridisegni al secondo per ogni persona in stanza sarebbero
+   * sessanta ridisegni della sala intera. Vedi `lib/vociAttive.ts`.
+   *
+   * Stabile: si puo' passare giu' per i riquadri senza rifarli a ogni giro.
+   */
+  livelloVoce: (identita: string) => number
+
+  /**
+   * Che bocca sta facendo qualcuno adesso: larghezza, altezza e verso.
+   *
+   * Non piu' tre assi da cui ricavare una forma, ma la forma stessa — fusa fra
+   * le bocche dei suoni tarati piu' vicini a cio' che si sente. Vedi
+   * `lib/bocche.ts` per il perche' le formule sono state buttate.
+   */
+  boccaVoce: (identita: string) => Bocca
+
+
+  /**
+   * Quanto qualcuno sembra stare applaudendo, da 0 a 1.
+   *
+   * Riconosciuto dal suono e non dichiarato da nessuno: vedi `vociAttive.ts`.
+   * Come `livelloVoce`, e' una funzione da leggere a ogni fotogramma.
+   */
+  applausoVoce: (identita: string) => number
+  /**
+   * Fai applaudire il proprio personaggio, e falle vedere anche agli altri.
+   *
+   * Premuta piu' spesso di `APPLAUSO_MINIMO_MS` non fa niente, e non e' un
+   * errore da segnalare: e' il passo con cui si applaude.
+   */
+  applaudi: () => void
 
   microfonoAcceso: boolean
   cameraAccesa: boolean
@@ -505,15 +744,55 @@ export interface Sessione {
   esci(): Promise<void>
 
   alternaMicrofono(): Promise<void>
+  /**
+   * Apri o chiudi il microfono, detto e non chiesto.
+   *
+   * Esiste per il push-to-talk, che non alterna: sa gia' cosa vuole — aperto
+   * mentre il tasto e' giu', chiuso quando risale — e con `alternaMicrofono`
+   * un evento perso (la finestra che passa dietro mentre il tasto e' premuto,
+   * e il `keyup` che non arriva mai) invertirebbe tutto da li' in avanti.
+   *
+   * Muta e senza suono di conferma: il click del microfono a ogni frase
+   * sarebbe insopportabile.
+   */
+  impostaMicrofono(acceso: boolean): Promise<void>
   alternaCamera(): Promise<void>
   alternaSordina(): void
+  /**
+   * Il microfono della stanza grande, mentre si sussurra da un'altra parte.
+   *
+   * Passando `true` si spegne, passando `false` torna com'era. Vive qui e non
+   * dentro a `usaSussurro` perche' la stanza grande e' roba di questo hook: due
+   * posti che accendono e spengono lo stesso microfono sono due posti che prima
+   * o poi non sono d'accordo, e a perdere e' sempre l'utente che si ritrova
+   * muto senza sapere perche'.
+   *
+   * Spento e non «finto spento»: la traccia smette davvero di salire. Per gli
+   * altri e' uno che ha chiuso il microfono, che e' la verita' — non li sta
+   * ingannando nessuno, sta solo parlando altrove.
+   */
+  sussurroInCorso(attivo: boolean): void
+  /**
+   * Da' in pasto al rilevatore una traccia che non viene dalla stanza grande.
+   *
+   * Serve al sussurro, e serve perche' altrimenti i due si vedrebbero **la
+   * faccia ferma proprio mentre si stanno parlando**: la bocca dei personaggi
+   * si muove sull'audio che questo client sta ricevendo, e l'audio del
+   * sussurro arriva da un'altra stanza che il rilevatore non conosce.
+   *
+   * `null` la toglie. L'identita' e' quella vera della persona — `u12` — cosi'
+   * il suo riquadro si accende come si accenderebbe se stesse parlando di la'.
+   */
+  ascoltaAnche(identita: string, traccia: MediaStreamTrack | null): void
   condividi(
     sorgente: Sorgente | null,
     preset: PresetSchermo,
     audioSistema?: ModoAudioSistema,
     soloAudio?: boolean,
     bitrateAudio?: number,
-    permettiInterazione?: boolean
+    permettiInterazione?: boolean,
+    /** Due occhi in un fotogramma: lo dichiara chi condivide, non chi guarda. */
+    stereo?: Stereo
   ): Promise<void>
   smettiDiCondividere(id?: string): Promise<void>
   impostaVolumeAudioCondiviso(id: string, volume: number): void
@@ -595,7 +874,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
 
 
   const [stato, setStato] = useState<ConnectionState>(ConnectionState.Disconnected)
-  const [errore, setErrore] = useState<string | null>(null)
+  // Cinque secondi e poi via da solo: qui dentro finiscono i rifiuti a un
+  // gesto — il tetto delle condivisioni, una cattura che non parte — e non gli
+  // stati in cui l'applicazione resta. Vedi `usaAvvisoEffimero`.
+  const [errore, setErrore] = usaAvvisoEffimero()
   const [motivoUscita, setMotivoUscita] = useState<string | null>(null)
   const [messaggi, setMessaggi] = useState<Messaggio[]>([])
   const [cheParla, setCheParla] = useState<Set<string>>(new Set())
@@ -612,6 +894,96 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
    * motivo, qui non si riesce a misurare.
    */
   const rilevatore = useRef<RilevatoreVoci | null>(null)
+
+  /**
+   * Il livello di chi parla, letto a richiesta.
+   *
+   * `useCallback` senza dipendenze: l'identita' della funzione non cambia mai,
+   * quindi i riquadri che se la passano non si rifanno per colpa sua. Il
+   * rilevatore lo legge dal ref proprio per questo — mettendolo fra le
+   * dipendenze si sarebbe portato dietro tutta la sala a ogni ingresso.
+   */
+  const livelloVoce = useCallback(
+    (identita: string) => rilevatore.current?.livelloDi(identita) ?? 0,
+    []
+  )
+
+  /** Che bocca sta facendo qualcuno: larghezza, altezza e verso, gia' fuse. */
+  const boccaVoce = useCallback(
+    (identita: string) => rilevatore.current?.boccaDi(identita) ?? BOCCA_ZITTA,
+    []
+  )
+
+  /**
+   * Quando questo computer ha visto l'ultima battuta di mani di ciascuno.
+   *
+   * Il segno e' il valore dell'attributo: quando cambia, la battuta e' nuova.
+   * L'istante invece e' locale — `performance.now()` di qui — perche' e'
+   * l'unico orologio con cui ha senso misurare quanto tenere su le mani.
+   */
+  const battute = useRef(new Map<string, { segno: string; visto: number }>())
+  const ultimaMia = useRef(-Infinity)
+  /** L'ultimo colpo **sentito**, di chiunque: vedi `APPLAUSO_SENTITO_MS`. */
+  const ultimoSentito = useRef(-Infinity)
+
+  /**
+   * A che punto e' il battimano di qualcuno: 0 mani aperte, 1 mani unite.
+   *
+   * Solo quello che ha premuto, e non piu' quello che si sente: il
+   * riconoscimento dall'audio e' stato tolto. Nel profilo «voce» il microfono
+   * si apre con la soppressione del rumore, che e' fatta apposta per togliere i
+   * suoni che non sono voce — e un applauso e' il caso da manuale. Cercavo un
+   * segnale che il browser cancella un passo prima di me, e tenere in piedi un
+   * rilevatore che quasi sempre non scatta e' peggio che non averlo.
+   *
+   * Legge gli attributi dal vivo invece di ascoltare l'evento che dice che
+   * sono cambiati. Sono una lettura di una mappa e di una proprieta', a
+   * sessanta fotogrammi al secondo: meno di quanto costerebbe tenere allineato
+   * uno stato di React che cambia due volte al secondo per venti persone.
+   */
+  const applausoVoce = useCallback((identita: string) => {
+    const stanza = stanzaRef.current
+    if (!stanza) return 0
+
+    const chi =
+      stanza.localParticipant.identity === identita
+        ? stanza.localParticipant
+        : stanza.remoteParticipants.get(identita)
+    const segno = chi?.attributes?.[ATTRIBUTO_APPLAUSO] ?? ''
+    const adesso = performance.now()
+
+    const prima = battute.current.get(identita)
+    if (segno && segno !== prima?.segno) battute.current.set(identita, { segno, visto: adesso })
+
+    const visto = battute.current.get(identita)?.visto
+    return visto === undefined ? 0 : maniSu(visto, adesso)
+  }, [])
+
+  /**
+   * Batti le mani.
+   *
+   * Le proprie si alzano subito, senza aspettare che l'attributo faccia il
+   * giro: e' la stessa ragione per cui la sordina di se stessi non passa dal
+   * server — chi ha appena premuto deve vedere qualcosa adesso, non fra due
+   * decimi di secondo.
+   */
+  const applaudi = useCallback(() => {
+    const stanza = stanzaRef.current
+    if (!stanza) return
+    const adesso = performance.now()
+    if (adesso - ultimaMia.current < APPLAUSO_MINIMO_MS) return
+    ultimaMia.current = adesso
+
+    const segno = String(Math.round(adesso))
+    battute.current.set(stanza.localParticipant.identity, { segno, visto: adesso })
+    suona('applauso')
+    void stanza.localParticipant
+      .setAttributes({ [ATTRIBUTO_APPLAUSO]: segno })
+      .catch(() => {
+        // Senza il permesso di scrivere i propri attributi le mani le vedi
+        // solo tu. Meglio di niente, e non c'e' niente da dire a nessuno.
+      })
+  }, [])
   const [vociLocali, setVociLocali] = useState<Set<string>>(new Set())
   const [vociSfu, setVociSfu] = useState<Set<string>>(new Set())
   const [sordina, setSordina] = useState(false)
@@ -1013,10 +1385,20 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // proprio bordo si accenderebbe parlando da mutati. Con il cancello
       // chiuso il suono c'e' ma non esce, e accendere il bordo direbbe agli
       // altri una cosa che loro non stanno sentendo.
-      if (!locale.isMicrophoneEnabled) return 0
+      //
+      // Sussurrando pero' il microfono qui e' spento **apposta**, e la voce
+      // sta uscendo davvero — da un'altra parte. Il proprio personaggio deve
+      // muovere la bocca, altrimenti l'unico che vede una faccia morta mentre
+      // parla e' proprio chi sta parlando. Agli altri non arriva niente lo
+      // stesso: loro il livello se lo misurano sull'audio che ricevono, e da
+      // qui non ne ricevono piu'.
+      if (!locale.isMicrophoneEnabled && !sussurroAttivo.current) return 0
       if (!microfonoPassa()) return 0
       return livelloMicrofono()
-    })
+    },
+    // La bocca non passa dal cancello: e' com'e' fatto il suono, non se sta
+    // uscendo.
+    () => boccaMicrofono())
   }, [stato])
 
   useEffect(() => {
@@ -1091,6 +1473,30 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         RoomEvent.ConnectionQualityChanged
       ]
       for (const evento of eventi) stanza.on(evento, ridisegna)
+
+      /*
+       * Il colpo di un altro si sente, e prima non si sentiva.
+       *
+       * Era una decisione, e adesso e' un'altra: si diceva che mandare il
+       * suono a tutti volesse dire che chiunque tenga premuto lo spazio riempie
+       * le cuffie degli altri. Vero, ma il rimedio costava troppo — un applauso
+       * che non si sente e' un applauso a cui nessuno risponde, e in una stanza
+       * dove qualcuno ha appena finito di dire una cosa e' proprio il momento
+       * in cui deve arrivare qualcosa alle orecchie. La foga la tiene
+       * `APPLAUSO_SENTITO_MS`, che e' il posto giusto: non impedisce di
+       * applaudire, impedisce di assordare.
+       *
+       * Solo dai remoti: il proprio suona gia' dentro ad `applaudi`, subito,
+       * senza aspettare che l'attributo faccia il giro del server.
+       */
+      stanza.on(RoomEvent.ParticipantAttributesChanged, (cambiati, chi) => {
+        if (chi.identity === stanza.localParticipant.identity) return
+        if (!cambiati[ATTRIBUTO_APPLAUSO]) return
+        const adesso = performance.now()
+        if (adesso - ultimoSentito.current < APPLAUSO_SENTITO_MS) return
+        ultimoSentito.current = adesso
+        suona('applauso')
+      })
 
       // Chi entra adesso non sa niente di come lo avevamo regolato prima.
       stanza.on(RoomEvent.ParticipantConnected, () => {
@@ -1255,11 +1661,11 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           // far smettere di leggere gli avvisi.
           setMotivoUscita(null)
         } else if (motivo === DisconnectReason.PARTICIPANT_REMOVED) {
-          setMotivoUscita('Un moderatore ti ha tolto dalla stanza.')
+          setMotivoUscita(traduciOra('A moderator removed you from the room.'))
         } else if (motivo === DisconnectReason.ROOM_DELETED) {
-          setMotivoUscita('La stanza e\' stata chiusa.')
+          setMotivoUscita(traduciOra('The room was closed.'))
         } else if (motivo === DisconnectReason.DUPLICATE_IDENTITY) {
-          setMotivoUscita('Sei entrato nella stessa stanza da un\'altra finestra.')
+          setMotivoUscita(traduciOra('You joined the same room from another window.'))
         } else if (Date.now() - entratoRef.current < 20_000) {
           // Entrare e uscire subito, senza un motivo dichiarato, e' quasi
           // sempre una cosa sola: la segnalazione e' passata — quella va per
@@ -1269,11 +1675,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           // Senza questo ramo l'app tornava nell'atrio in silenzio, e non
           // c'era modo di distinguerlo da un'uscita voluta.
           setMotivoUscita(
-            'La chiamata si e\' collegata, ma i pacchetti audio e video non sono passati. ' +
-            'Se stai provando dalla rete di casa, e\' quasi sempre `use_external_ip` in ' +
-            'livekit.yaml: con `true` la SFU annuncia l\'indirizzo pubblico, e il router ' +
-            'non sa rimandare indietro un pacchetto che esce e rientra da se\'. ' +
-            'Da fuori invece manca la porta 7882/UDP inoltrata.'
+            traduciOra(
+              'The call connected, but the audio and video packets did not get through. If you are trying from your home network, it is almost always `use_external_ip` in livekit.yaml: with `true` the SFU announces the public address, and the router cannot send back a packet that leaves and comes in on itself. From outside, port 7882/UDP is not forwarded.'
+            )
           )
         } else {
           setMotivoUscita(null)
@@ -1293,8 +1697,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       stanza.on(RoomEvent.MediaDevicesError, (e: Error) => {
         setErrore(
           e.name === 'NotAllowedError'
-            ? 'Windows non ha dato il permesso di usare microfono o camera. Si sistema in Impostazioni > Privacy.'
-            : `Problema con un dispositivo: ${e.message}`
+            ? traduciOra('Windows did not give permission to use the microphone or camera. It is fixed in Settings > Privacy.')
+            : traduciOra('Problem with a device: {errore}', { errore: e.message })
         )
       })
 
@@ -1481,12 +1885,13 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
             config.modoAudio,
             ingresso.limiti,
             config.microfonoId,
-            config.microfonoAllIngresso === false,
+            config.microfonoAllIngresso === false || config.premiPerParlare === true,
             config.volumeMicrofono ?? 1,
-            config.microfonoNome
+            config.microfonoNome,
+            config.cancellazioneEco ?? 'auto'
           )
         } catch (e) {
-          setErrore(`Il microfono non parte: ${(e as Error).message}`)
+          setErrore(traduciOra('The microphone does not start: {errore}', { errore: (e as Error).message }))
         }
       }
 
@@ -1576,14 +1981,22 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   // Il primo giro non fa niente: la traccia e' appena stata creata con questi
   // stessi valori, e ripubblicarla subito sarebbe un secondo di silenzio
   // regalato a ogni ingresso.
-  const audioApplicato = useRef<{ microfono: string | null; modo: ModoAudio } | null>(null)
+  const audioApplicato = useRef<{
+    microfono: string | null
+    modo: ModoAudio
+    eco: Impostazioni['cancellazioneEco']
+  } | null>(null)
 
   useEffect(() => {
     const stanza = stanzaRef.current
     if (!stanza || stato !== ConnectionState.Connected) return
 
     const prima = audioApplicato.current
-    const adesso = { microfono: impostazioni.microfonoId ?? null, modo: impostazioni.modoAudio }
+    const adesso = {
+      microfono: impostazioni.microfonoId ?? null,
+      modo: impostazioni.modoAudio,
+      eco: impostazioni.cancellazioneEco ?? ('auto' as const)
+    }
     audioApplicato.current = adesso
     if (!prima) return
 
@@ -1621,14 +2034,21 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           adesso.microfono,
           eraMuto,
           impostazioni.volumeMicrofono ?? 1,
-          impostazioni.microfonoNome
+          impostazioni.microfonoNome,
+          adesso.eco
         )
         ridisegna()
       } catch (e) {
-        setErrore(`Non sono riuscito a cambiare microfono: ${(e as Error).message}`)
+        setErrore(traduciOra('I could not switch microphone: {errore}', { errore: (e as Error).message }))
       }
     })()
-  }, [impostazioni.microfonoId, impostazioni.modoAudio, stato, ridisegna])
+  }, [
+    impostazioni.cancellazioneEco,
+    impostazioni.microfonoId,
+    impostazioni.modoAudio,
+    stato,
+    ridisegna
+  ])
 
   // L'altoparlante invece e' innocuo: cambia solo dove esce il suono gia'
   // ricevuto, quindi si applica sempre, anche al primo giro.
@@ -1670,7 +2090,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         impostazioni.microfonoId,
         false,
         impostazioni.volumeMicrofono ?? 1,
-        impostazioni.microfonoNome
+        impostazioni.microfonoNome,
+        impostazioni.cancellazioneEco ?? 'auto'
       )
     } else {
       await locale.setMicrophoneEnabled(!locale.isMicrophoneEnabled)
@@ -1683,6 +2104,46 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     impostazioni.volumeMicrofono,
     ridisegna
   ])
+
+  /**
+   * Il microfono a comando, per il push-to-talk. Vedi l'interfaccia.
+   *
+   * La prima apertura dentro alla chiamata passa dal profilo giusto come fa
+   * `alternaMicrofono`, altrimenti la prima frase detta col tasto premuto
+   * uscirebbe con i valori di serie di livekit-client.
+   */
+  const impostaMicrofono = useCallback(
+    async (acceso: boolean) => {
+      const stanza = stanzaRef.current
+      if (!stanza) return
+      const locale: LocalParticipant = stanza.localParticipant
+      if (locale.isMicrophoneEnabled === acceso) return
+
+      if (acceso && !locale.getTrackPublication(Track.Source.Microphone)) {
+        await accendiMicrofono(
+          stanza,
+          impostazioni.modoAudio,
+          limitiRef.current!,
+          impostazioni.microfonoId,
+          false,
+          impostazioni.volumeMicrofono ?? 1,
+          impostazioni.microfonoNome,
+          impostazioni.cancellazioneEco ?? 'auto'
+        )
+      } else {
+        await locale.setMicrophoneEnabled(acceso)
+      }
+      ridisegna()
+    },
+    [
+      impostazioni.cancellazioneEco,
+      impostazioni.modoAudio,
+      impostazioni.microfonoId,
+      impostazioni.microfonoNome,
+      impostazioni.volumeMicrofono,
+      ridisegna
+    ]
+  )
 
   const alternaCamera = useCallback(async () => {
     const stanza = stanzaRef.current
@@ -1703,6 +2164,41 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   // secondi di silenzio in piu'.
   // Il microfono com'era prima della sordina, per rimetterlo com'era dopo.
   const microfonoPrimaDellaSordina = useRef(false)
+  /** E com'era prima di mettersi a sussurrare: due memorie, due cause diverse. */
+  const microfonoPrimaDelSussurro = useRef(false)
+
+  /**
+   * Spegne il microfono qui dentro finche' si sussurra, e poi lo rimette.
+   *
+   * Si riaccende **solo se era acceso**, la stessa regola della sordina: chi
+   * stava zitto prima resta zitto dopo, altrimenti chiudere un sussurro
+   * rimetterebbe in onda qualcuno che non l'aveva chiesto. E non si riaccende
+   * mai sotto sordina, che vuol dire proprio «fuori dalla conversazione in
+   * tutti e due i versi».
+   */
+  /** Se si sta sussurrando: lo legge il misuratore del proprio livello. */
+  const sussurroAttivo = useRef(false)
+
+  const ascoltaAnche = useCallback((identita: string, traccia: MediaStreamTrack | null) => {
+    if (traccia) rilevatore.current?.aggiungi(identita, traccia)
+    else rilevatore.current?.togli(identita)
+  }, [])
+
+  const sussurroInCorso = useCallback(
+    (attivo: boolean) => {
+      sussurroAttivo.current = attivo
+      const stanza = stanzaRef.current
+      if (!stanza) return
+      const locale = stanza.localParticipant
+      if (attivo) {
+        microfonoPrimaDelSussurro.current = locale.isMicrophoneEnabled
+        if (locale.isMicrophoneEnabled) void locale.setMicrophoneEnabled(false).then(ridisegna)
+      } else if (microfonoPrimaDelSussurro.current && !sordinaRef.current) {
+        void locale.setMicrophoneEnabled(true).then(ridisegna)
+      }
+    },
+    [ridisegna]
+  )
 
   const alternaSordina = useCallback(() => {
     sordinaRef.current = !sordinaRef.current
@@ -1747,6 +2243,72 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   }, [applicaAudio, ridisegna])
 
   /**
+   * Come ci si fa vedere a camera spenta, detto agli altri.
+   *
+   * Deve saperlo la stanza, non solo questo computer: il personaggio lo
+   * disegnano i client degli altri, sul loro schermo, con la voce che stanno
+   * gia' ricevendo. Se la scelta restasse qui, l'unico a vederla sarebbe chi
+   * l'ha fatta — cioe' l'unico a cui non serve.
+   *
+   * Si riscrive anche a ogni riconnessione: gli attributi vivono quanto la
+   * sessione sulla SFU, e chi rientra dopo una caduta ripartirebbe con la
+   * scelta di serie.
+   */
+  useEffect(() => {
+    if (stato !== ConnectionState.Connected) return
+    void stanzaRef.current?.localParticipant
+      .setAttributes({ [ATTRIBUTO_ASPETTO]: impostazioni.aspettoSenzaCamera ?? 'immagine' })
+      .catch(() => {
+        // Senza il permesso di scrivere i propri attributi si resta la foto
+        // ferma per gli altri. Si vede male, non si rompe niente.
+      })
+  }, [stato, impostazioni.aspettoSenzaCamera])
+
+  /**
+   * Il microfono sta raccogliendo qualcosa, o e' solo acceso?
+   *
+   * Due battiti e non uno. Quello veloce tiene il **picco** del quarto d'ora:
+   * guardare il livello una volta ogni quindici secondi vorrebbe dire decidere
+   * su un istante, e l'istante giusto per trovare zero e' fra una parola e
+   * l'altra. Quello lento dice il risultato agli altri, e solo quando cambia:
+   * un attributo riscritto ogni quindici secondi con lo stesso valore e'
+   * traffico verso tutti quelli in stanza per non dire niente.
+   *
+   * `livelloMicrofono` torna zero anche senza catena aperta — microfono spento,
+   * o non ancora acceso — e li' l'attributo direbbe «bassa» a chi e'
+   * semplicemente muto. Non e' un guaio: chi legge dall'altra parte guarda
+   * prima se la traccia c'e', e un microfono spento resta «muto» qualunque cosa
+   * dica questo.
+   */
+  useEffect(() => {
+    if (stato !== ConnectionState.Connected) return
+    let picco = 0
+    let detto: string | null = null
+
+    const guarda = window.setInterval(() => {
+      picco = Math.max(picco, livelloMicrofono())
+    }, PASSO_VOCE_MS)
+
+    const dillo = window.setInterval(() => {
+      const adesso = picco < VOCE_BASSA ? 'bassa' : ''
+      picco = 0
+      if (adesso === detto) return
+      detto = adesso
+      void stanzaRef.current?.localParticipant
+        .setAttributes({ [ATTRIBUTO_VOCE]: adesso })
+        .catch(() => {
+          // Un server che non concede di scrivere i propri attributi non deve
+          // rompere niente: si perde una sfumatura del cartellino, e basta.
+        })
+    }, DILLO_VOCE_MS)
+
+    return () => {
+      window.clearInterval(guarda)
+      window.clearInterval(dillo)
+    }
+  }, [stato])
+
+  /**
    * La qualita' di cio' che si RICEVE, decisa da cosa si sta guardando.
    *
    * Chi guarda uno schermo in primo piano lo vuole intero; gli altri schermi,
@@ -1764,6 +2326,32 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
    */
   /** Con quale preset e' partita ogni condivisione, per id di traccia. */
   const presetSchermiRef = useRef(new Map<string, string>())
+
+  /**
+   * Quali delle proprie condivisioni sono stereoscopiche, per **nome** della
+   * traccia — non per id, perche' e' il nome che finisce nell'attributo che
+   * leggono gli altri.
+   */
+  const stereoSchermiRef = useRef(new Map<string, Stereo>())
+
+  /**
+   * Riscrive l'attributo con tutte le proprie condivisioni in 3D.
+   *
+   * Tutto insieme e non una voce per volta: gli attributi di LiveKit si
+   * scrivono per chiave, e la chiave qui e' una sola con dentro l'oggetto. Con
+   * la mappa vuota si scrive la stringa vuota invece di `{}`, cosi' chi legge
+   * non deve distinguere fra «niente 3D» e «non l'ha mai detto».
+   */
+  const pubblicaStereo = useCallback(() => {
+    const stanza = stanzaRef.current
+    if (!stanza) return
+    const mappa = Object.fromEntries(stereoSchermiRef.current)
+    void stanza.localParticipant
+      .setAttributes({
+        [ATTRIBUTO_STEREO]: Object.keys(mappa).length > 0 ? JSON.stringify(mappa) : ''
+      })
+      .catch(() => {})
+  }, [])
 
   /**
    * Le proprie condivisioni su cui gli altri non possono indicare.
@@ -1793,7 +2381,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         presetSchermiRef.current.set(idTraccia, presetId)
         ridisegna()
       } catch (e) {
-        setErrore(`Non sono riuscito a cambiare la qualita': ${(e as Error).message}`)
+        setErrore(traduciOra('I could not change the quality: {errore}', { errore: (e as Error).message }))
       }
     },
     [ridisegna]
@@ -1851,10 +2439,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       } catch (e) {
         const errore = e as Error
         if (errore.name === 'NotAllowedError') return
-        setErrore(`Non sono riuscito a cambiare sorgente: ${errore.message}`)
+        setErrore(traduciOra('I could not switch source: {errore}', { errore: errore.message }))
       }
     },
-    [impostazioni.audioSistema, impostazioni.presetSchermo, ridisegna]
+    [impostazioni.audioSistema, impostazioni.presetSchermo, pubblicaStereo, ridisegna]
   )
 
   /** Il riquadro in primo piano, per l'audio: lo aggiorna `applicaQualita`. */
@@ -2058,7 +2646,14 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       /** Il bitrate dell'audio condiviso. Serve solo con soloAudio. */
       bitrateAudio = 510_000,
       /** Se falso, gli altri non possono indicare punti su questa condivisione. */
-      permettiInterazione = true
+      permettiInterazione = true,
+      /**
+       * La disposizione dei due occhi, per chi condivide da un visore.
+       *
+       * Non si indovina guardando il video, quindi la si dichiara qui e viaggia
+       * in un attributo. Vedi `ATTRIBUTO_STEREO`.
+       */
+      stereo: Stereo = 'no'
     ) => {
       const stanza = stanzaRef.current
       const limiti = limitiRef.current
@@ -2066,7 +2661,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
 
       if (schermiRef.current.size >= limiti.streamPerPersona) {
         setErrore(
-          `Il server ne consente ${limiti.streamPerPersona} per persona. Chiudine uno per aprirne un altro.`
+          traduciOra('The server allows {quanti} per person. Close one to open another.', { quanti: limiti.streamPerPersona })
         )
         return
       }
@@ -2084,7 +2679,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           preset,
           soloAudio ? 'condiviso' : (audioSistema ?? impostazioni.audioSistema)
         )
-        const etichetta = sorgente?.nome ?? `Schermo ${schermiRef.current.size + 1}`
+        const etichetta = sorgente?.nome ?? traduciOra('Screen {numero}', { numero: schermiRef.current.size + 1 })
 
         const finita = (idTraccia: string): void => {
           // Chiusa dalla barra di Windows o perche' la finestra non c'e'
@@ -2095,6 +2690,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           schermiSuMonitorRef.current.delete(idTraccia)
           presetSchermiRef.current.delete(idTraccia)
           senzaInterazioneRef.current.delete(idTraccia)
+          if (stereoSchermiRef.current.delete(etichetta)) pubblicaStereo()
           suona('condivisioneFinita')
           ridisegna()
         }
@@ -2119,6 +2715,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // Serve a sapere quale voce e' spuntata nel menu, e a non riapplicare
         // una qualita' che c'e' gia'.
         presetSchermiRef.current.set(pubblicato.id, preset.id)
+        // La chiave e' il nome della traccia — quello che vedono gli altri —
+        // e non l'id, che loro non hanno modo di collegare a niente.
+        if (stereo !== 'no' && !soloAudio) {
+          stereoSchermiRef.current.set(etichetta, stereo)
+          pubblicaStereo()
+        }
         if (!permettiInterazione) senzaInterazioneRef.current.add(pubblicato.id)
         // Serve al puntatore: quando qualcuno indica questo riquadro, e' su
         // questo monitor che va disegnato l'alone. Le finestre singole non
@@ -2135,7 +2737,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // Chiudere il selettore di Chrome senza scegliere e' una risposta
         // legittima, non un guasto da mostrare in rosso.
         if (errore.name === 'NotAllowedError') return
-        setErrore(`La condivisione non e' partita: ${errore.message}`)
+        setErrore(traduciOra('The share did not start: {errore}', { errore: errore.message }))
       }
     },
     [impostazioni.audioSistema, ridisegna]
@@ -2146,6 +2748,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       const daChiudere = id
         ? [schermiRef.current.get(id)].filter(Boolean)
         : [...schermiRef.current.values()]
+
+      // I nomi si leggono prima di chiudere: dopo, le pubblicazioni non ci
+      // sono piu' e la mappa dello stereo resterebbe con dentro condivisioni
+      // finite — cioe' un attributo che dice «questa e' in 3D» di una traccia
+      // che non esiste.
+      const nomiChiusi = daChiudere.map((schermo) => schermo!.etichetta)
 
       for (const schermo of daChiudere) {
         await schermo!.chiudi().catch(() => {})
@@ -2159,10 +2767,17 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         schermiRef.current.clear()
         schermiSuMonitorRef.current.clear()
       }
+
+      let toccata = false
+      for (const nome of nomiChiusi) {
+        if (stereoSchermiRef.current.delete(nome)) toccata = true
+      }
+      if (toccata) pubblicaStereo()
+
       if (daChiudere.length > 0) suona('condivisioneFinita')
       ridisegna()
     },
-    [ridisegna]
+    [pubblicaStereo, ridisegna]
   )
 
   const manda = useCallback((testo: string) => {
@@ -2342,6 +2957,18 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     })
   }, [impostazioni.suoni, impostazioni.volumeSuoni])
 
+  /*
+   * La taratura della voce, messa dove la legge chi disegna le bocche.
+   *
+   * Sta qui e non nel banco di prova perche' questo hook e' montato sempre —
+   * anche fuori da una chiamata — mentre quella pagina si apre una volta ogni
+   * tanto. Chi tara e poi chiude le impostazioni deve trovarsela addosso
+   * comunque.
+   */
+  useEffect(() => {
+    impostaSuoni(impostazioni.vociTarate ?? null)
+  }, [impostazioni.vociTarate])
+
   // -- La vista ---------------------------------------------------------------
 
   const { riquadri, persone, schermiAttivi, audioCondivisi, audioRemoti } = useMemo(() => {
@@ -2359,7 +2986,16 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     const riquadri: Riquadro[] = []
     const persone: Persona[] = []
 
-    riquadri.push(...riquadriDi(stanza.localParticipant, true, cheParla, sordina))
+    riquadri.push(
+      ...riquadriDi(
+        stanza.localParticipant,
+        true,
+        cheParla,
+        sordina,
+        impostazioni.aspettoSenzaCamera ?? 'immagine',
+        stereoSchermiRef.current
+      )
+    )
     persone.push(personaDa(stanza.localParticipant, true, cheParla, sordina))
 
     stanza.remoteParticipants.forEach((p) => {
@@ -2408,7 +3044,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           id: pubblicazione.trackSid,
           identita: partecipante.identity,
           nome: partecipante.name || partecipante.identity,
-          etichetta: etichetta || `Audio di ${partecipante.name || partecipante.identity}`,
+          etichetta: etichetta || traduciOra('Audio from {nome}', { nome: partecipante.name || partecipante.identity }),
           volume: esplicito?.volume ?? suoi.schermo,
           muto: esplicito?.muto ?? suoi.mutoSchermo
         })
@@ -2463,6 +3099,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     persone,
     messaggi,
     parlanti: cheParla,
+    livelloVoce,
+    boccaVoce,
+    applausoVoce,
+    applaudi,
     microfonoAcceso: !!stanza?.localParticipant.isMicrophoneEnabled,
     cameraAccesa: !!stanza?.localParticipant.isCameraEnabled,
     sordina,
@@ -2500,6 +3140,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     entra,
     esci,
     alternaMicrofono,
+    impostaMicrofono,
+    sussurroInCorso,
+    ascoltaAnche,
     alternaCamera,
     alternaSordina,
     condividi,

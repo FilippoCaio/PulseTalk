@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Api, OreDiUno, SettimanaMia, SettimanaTutti } from './lib/api'
-import { Avviso, Bottone, Sezione } from './ui'
+import type { Api, CanaleDiOre, OreDiUno, SettimanaMia, SettimanaTutti } from './lib/api'
+import { Avviso, Bottone, Didascalia, Etichetta, Numero, Sezione } from './ui'
+import { frase, usaT } from './lib/usaLingua'
 
 /**
  * Il cartellino, dalle due parti.
@@ -74,22 +75,23 @@ function Navigatore({
   settimana: string
   cambia: (lunedi: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const corrente = questoLunedi()
   return (
     <div className="flex items-center gap-2">
       <Bottone tono="fantasma" onClick={() => cambia(spostaSettimana(settimana, -1))}>
-        &lsaquo; Settimana prima
+        ‹ {t('Previous week')}
       </Bottone>
       <Bottone
         tono="fantasma"
         disabled={settimana === corrente}
         onClick={() => cambia(spostaSettimana(settimana, 1))}
       >
-        Settimana dopo &rsaquo;
+        {t('Next week')} ›
       </Bottone>
       {settimana !== corrente && (
         <Bottone tono="fantasma" onClick={() => cambia(corrente)}>
-          Torna a questa
+          {t('Back to this one')}
         </Bottone>
       )}
     </div>
@@ -120,9 +122,9 @@ function Barre({
         const secondi = valori[giorno] ?? 0
         return (
           <div key={giorno} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
-            <span className="numeri text-[10px] text-testo-3">
+            <Numero misura={10}>
               {secondi > 0 ? scriviOre(secondi) : ''}
-            </span>
+            </Numero>
             <div className="flex h-24 w-full items-end rounded-md bg-fondo">
               <div
                 className={`w-full rounded-md transition-[height] ${
@@ -131,10 +133,108 @@ function Barre({
                 style={{ height: `${Math.round((secondi / massimo) * 100)}%` }}
               />
             </div>
-            <span className="truncate text-[10px] text-testo-3">{scriviGiorno(giorno)}</span>
+            <Didascalia misura={10} className="truncate">{scriviGiorno(giorno)}</Didascalia>
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * I tre stati del microfono, nell'ordine in cui si vogliono leggere.
+ *
+ * I colori dicono gia' quasi tutto e non sono decorativi: verde e' il tempo in
+ * cui si e' parlato, grigio quello a microfono spento — che e' una scelta, non
+ * un guasto — e giallo il tempo in cui il microfono era acceso e non usciva
+ * niente. Il giallo e' l'unico che chiede di essere guardato, ed e' anche
+ * l'unico che nessuno sa di avere.
+ */
+const STATI = [
+  { id: 'attivo', nome: frase('with your voice'), classe: 'bg-ok' },
+  { id: 'muto', nome: frase('with the microphone off'), classe: 'bg-testo-3' },
+  { id: 'basso', nome: frase('without anything coming out'), classe: 'bg-attenzione' }
+] as const
+
+/**
+ * Dove sono andate le ore, canale per canale.
+ *
+ * Questa parte la vede **solo** chi le ha fatte: il pannello di chi amministra
+ * si ferma ai totali della settimana. In quali stanze si sia passato il tempo
+ * e' un'altra domanda rispetto a quante ore si sia lavorato, e la risposta non
+ * spetta alla stessa persona.
+ *
+ * Una barra sola per canale, divisa in tre, invece di tre numeri in fila: la
+ * domanda vera e' una proporzione — «quanto di quel tempo e' servito a
+ * qualcosa» — e una proporzione si legge in una lunghezza, non in tre cifre da
+ * confrontare a mente.
+ */
+function Dove({
+  canali,
+  totali
+}: {
+  canali: CanaleDiOre[]
+  totali: { attivo: number; muto: number; basso: number }
+}): React.JSX.Element | null {
+  const { t } = usaT()
+  if (canali.length === 0) return null
+
+  return (
+    <div className="space-y-3">
+      <Etichetta come="p">
+        {t('Where they went')}
+      </Etichetta>
+
+      <div className="space-y-2.5">
+        {canali.map((canale) => (
+          <div key={canale.canale} className="space-y-1">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm text-testo">
+                {/* Un canale cancellato non fa sparire le ore che ci sono
+                    state passate dentro: si dice che non c'e' piu' e il tempo
+                    resta contato. */}
+                {canale.nome ?? (
+                  <span className="text-testo-3 italic">{t('a channel that is no longer there')}</span>
+                )}
+                {canale.spazio && <span className="text-testo-3"> · {canale.spazio}</span>}
+              </span>
+              <span className="numeri shrink-0 text-xs text-testo-2">{scriviOre(canale.secondi)}</span>
+            </div>
+
+            <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-fondo">
+              {STATI.map((stato) =>
+                canale[stato.id] > 0 ? (
+                  <span
+                    key={stato.id}
+                    title={`${scriviOre(canale[stato.id])} ${t(stato.nome)}`}
+                    className={stato.classe}
+                    style={{ width: `${(canale[stato.id] / canale.secondi) * 100}%` }}
+                  />
+                ) : null
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* La legenda porta i totali con se': senza i numeri sarebbe un elenco
+          di colori, e con i numeri da soli servirebbe comunque tornare su a
+          capire cosa vuol dire il giallo. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {STATI.map((stato) => (
+          <Didascalia key={stato.id} className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${stato.classe}`} />
+            {t(stato.nome)}
+            <span className="numeri text-testo-2">{scriviOre(totali[stato.id])}</span>
+          </Didascalia>
+        ))}
+      </div>
+
+      {totali.basso > 0 && (
+        <p className="text-xs leading-relaxed text-attenzione">
+          {t('For {quanto} the microphone was on but nothing came out of it. It can mean you did not speak, or that the right microphone was not the one selected, or that the auto-mute threshold is too high — and that is the difference only you know.', { quanto: scriviOre(totali.basso) })}
+        </p>
+      )}
     </div>
   )
 }
@@ -147,20 +247,23 @@ function Totale({
   secondi: number
   oreSettimana: number
 }): React.JSX.Element {
+  const { t } = usaT()
   const attesi = oreSettimana * 3600
   const differenza = secondi - attesi
 
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="numeri text-2xl font-semibold text-testo">{scriviOre(secondi)}</span>
-      <span className="text-xs text-testo-3">su {oreSettimana}h attese</span>
+      <span className="text-xs text-testo-3">{t('of {ore}h expected', { ore: oreSettimana })}</span>
       {differenza < 0 ? (
         <span className="text-xs text-attenzione">
-          ne mancano <span className="numeri">{scriviOre(-differenza)}</span>
+          {t('missing')} <span className="numeri">{scriviOre(-differenza)}</span>
         </span>
       ) : (
         <span className="text-xs text-ok">
-          {differenza === 0 ? 'in pari' : <>ne hai fatte <span className="numeri">{scriviOre(differenza)}</span> in piu&rsquo;</>}
+          {differenza === 0
+            ? t('level')
+            : t('you have done {quante} more', { quante: scriviOre(differenza) })}
         </span>
       )}
     </div>
@@ -170,12 +273,20 @@ function Totale({
 /**
  * Le mie ore: la pagina che vede chi lavora.
  *
- * Esiste anche quando il registro e' spento, e in quel caso lo dice invece di
- * non comparire: una voce che appare e sparisce dal menu delle impostazioni a
- * seconda di come e' configurato il server e' una voce che, il giorno in cui
- * serve, non si trova.
+ * Per un po' e' esistita anche a registro spento, e diceva «qui non si conta
+ * niente» invece di non comparire: l'idea era che una voce che appare e
+ * sparisce dal menu, il giorno in cui serve, non si trova. Adesso la voce non
+ * c'e' proprio, e la ragione ha vinto sull'altra: su un server dove il lavoro
+ * non si conta — che sono quasi tutti — quella pagina non e' una funzione che
+ * si potrebbe usare, e' una funzione di qualcun altro. Chi la cerca senza
+ * trovarla ha una domanda sola da fare, e la risposta e' «accendila dal
+ * pannello del server».
+ *
+ * L'avviso qui sotto resta lo stesso: la pagina puo' ancora essere aperta
+ * mentre il registro viene spento, e in quel caso deve dire cos'e' successo.
  */
 export function MieOre({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [settimana, setSettimana] = useState(questoLunedi())
   const [dati, setDati] = useState<SettimanaMia | null>(null)
   const [spento, setSpento] = useState(false)
@@ -199,11 +310,10 @@ export function MieOre({ api }: { api: Api }): React.JSX.Element {
 
   if (spento) {
     return (
-      <Sezione titolo="Le mie ore">
+      <Sezione titolo={t('My hours')}>
         <Avviso tono="neutro">
-          Su questo server il registro delle ore non e&rsquo; acceso: nessuno sta contando quanto
-          tempo passi nei canali vocali, e qui non c&rsquo;e&rsquo; niente da vedere. Lo accende
-          chi amministra, dalle impostazioni del server.
+          {t('On this server the hours log is not switched on: nobody is counting how long you spend in voice channels, and there is nothing to see here. An admin switches it on, from the server settings.'
+          )}
         </Avviso>
       </Sezione>
     )
@@ -211,10 +321,10 @@ export function MieOre({ api }: { api: Api }): React.JSX.Element {
 
   return (
     <Sezione
-      titolo="Le mie ore"
-      sotto="Il tempo passato nei canali vocali, contato dal server un minuto per volta. Da lunedi' a sabato."
+      titolo={t('My hours')}
+      sotto={t('Time spent in voice channels, counted by the server one minute at a time. Monday to Saturday.')}
     >
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       <Navigatore settimana={settimana} cambia={setSettimana} />
 
@@ -223,10 +333,11 @@ export function MieOre({ api }: { api: Api }): React.JSX.Element {
           <Totale secondi={dati.mie.secondi} oreSettimana={dati.oreSettimana} />
           <Barre giorni={dati.giorni} valori={dati.mie.giorni} />
 
+          <Dove canali={dati.canali} totali={dati.totali} />
+
           <p className="text-xs leading-relaxed text-testo-3">
-            Conta il tempo in cui sei dentro a un canale vocale o in una chiamata, anche a
-            microfono spento: e&rsquo; presenza, non parlato. Il conto sta sul server, e questi
-            stessi numeri li vede chi amministra.
+            {t('It counts the time you are inside a voice channel or a call, microphone off included: it is presence, not speech. Admins see the weekly total too; which channels you spent it in and how your microphone was set, they do not — that part is yours alone, written on the server in an encrypted file.'
+            )}
           </p>
         </>
       )}
@@ -242,6 +353,7 @@ export function MieOre({ api }: { api: Api }): React.JSX.Element {
  * chi la cerca l'ha appena accesa.
  */
 export function OreDiTutti({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [settimana, setSettimana] = useState(questoLunedi())
   const [dati, setDati] = useState<SettimanaTutti | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
@@ -279,29 +391,29 @@ export function OreDiTutti({ api }: { api: Api }): React.JSX.Element {
 
   return (
     <Sezione
-      titolo="Chi ha fatto quante ore"
-      sotto="La settimana lavorativa, da lunedi' a sabato. Chi non compare non e' entrato in nessun canale vocale."
+      titolo={t('Who put in how many hours')}
+      sotto={t('The working week, Monday to Saturday. Anyone missing did not join a single voice channel.')}
     >
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       <Navigatore settimana={settimana} cambia={setSettimana} />
 
       {dati && ordinate.length === 0 ? (
-        <p className="text-sm text-testo-3">In questa settimana non e&rsquo; entrato nessuno.</p>
+        <p className="text-sm text-testo-3">{t('Nobody came in this week.')}</p>
       ) : (
         dati && (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] border-collapse text-sm">
               <thead>
-                <tr className="text-left text-[11px] tracking-wide text-testo-3 uppercase">
-                  <th className="py-2 pr-3 font-medium">Chi</th>
+                <Etichetta come="tr" className="text-left">
+                  <th className="py-2 pr-3 font-medium">{t('Who')}</th>
                   {dati.giorni.map((g) => (
                     <th key={g} className="px-2 py-2 text-right font-medium">
                       {scriviGiorno(g)}
                     </th>
                   ))}
-                  <th className="py-2 pl-3 text-right font-medium">Totale</th>
-                </tr>
+                  <th className="py-2 pl-3 text-right font-medium">{t('Total')}</th>
+                </Etichetta>
               </thead>
               <tbody>
                 {ordinate.map((persona) => {
@@ -320,8 +432,8 @@ export function OreDiTutti({ api }: { api: Api }): React.JSX.Element {
                         }`}
                         title={
                           mancano > 0
-                            ? `Ne mancano ${scriviOre(mancano)} sulle ${dati.oreSettimana}h attese`
-                            : `${dati.oreSettimana}h attese, raggiunte`
+                            ? t('{quanto} missing of the {ore}h expected', { quanto: scriviOre(mancano), ore: dati.oreSettimana })
+                            : t('{ore}h expected, reached', { ore: dati.oreSettimana })
                         }
                       >
                         {scriviOre(persona.secondi)}
@@ -337,18 +449,17 @@ export function OreDiTutti({ api }: { api: Api }): React.JSX.Element {
 
       <div className="flex flex-wrap items-center gap-2">
         <Bottone tono="fantasma" onClick={() => void chiudi()}>
-          Scrivi il file di questa settimana
+          {t("Write this week's file")}
         </Bottone>
-        {scritto && <span className="text-xs text-ok">scritto: settimana-{scritto}.json</span>}
+        {scritto && <span className="text-xs text-ok">{t('written:')} settimana-{scritto}.json</span>}
       </div>
 
       <p className="text-xs leading-relaxed text-testo-3">
-        Ogni lunedi&rsquo; la settimana appena finita viene scritta da sola in un file dentro alla
-        cartella <span className="numeri">ore/</span> del server, accanto al database: si apre
-        senza PulseTalk e resta leggibile anche quando queste righe non ci saranno piu&rsquo;. Il
-        pulsante qui sopra lo scrive adesso, se serve prima.
+        {t('Every Monday the week just ended is written by itself into a file inside the server’s')}{' '}
+        <span className="numeri">ore/</span>{' '}
+        {t('folder, next to the database: it opens without PulseTalk and stays readable even when these rows are gone. The button above writes it now, if you need it sooner.')}
         {dati && dati.archivio.length > 0 && (
-          <> Ce ne sono gia&rsquo; {dati.archivio.length} sul disco.</>
+          <> {t('There are already {quanti} on disk.', { quanti: dati.archivio.length })}</>
         )}
       </p>
     </Sezione>

@@ -329,7 +329,7 @@ describe('rientrare con un codice', () => {
 
     const dopo = await riscatta(base, { indirizzo: 'tizio@esempio.it', codice: buono, password: NUOVA });
     assert.equal(dopo.status, 400, 'nemmeno quello giusto, dopo cinque errori');
-    assert.match((await dopo.json()).errore, /tentativi/);
+    assert.match((await dopo.json()).errore, /attempts/);
   });
 
   it('una password troppo corta non brucia il codice', async (t) => {

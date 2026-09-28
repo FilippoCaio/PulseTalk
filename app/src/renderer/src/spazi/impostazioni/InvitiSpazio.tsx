@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { Api } from '../../lib/api'
 import type { InvitoSpazio, Ruolo, Spazio } from '@shared/tipi'
 import { puo } from '@shared/permessi'
-import { Avviso, Bottone, Campo, classiInput, Sezione } from '../../ui'
+import { Avviso, Bottone, Campo, classiInput, Sezione, Tendina } from '../../ui'
 import { Catena, Cestino, Spunta } from '../../icone'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * I codici per far entrare qualcuno in questo server.
@@ -26,6 +27,7 @@ export default function InvitiSpazio({
   spazio: Spazio
   ruoli: Ruolo[] | null
 }): React.JSX.Element {
+  const { t, codice } = usaT()
   const [inviti, setInviti] = useState<InvitoSpazio[] | null>(null)
   const [appena, setAppena] = useState<string | null>(null)
   const [copiato, setCopiato] = useState(false)
@@ -71,51 +73,51 @@ export default function InvitiSpazio({
 
   return (
     <>
-      <Sezione titolo="Nuovo invito" sotto="Un codice da passare a chi vuoi far entrare qui.">
-        {errore && <Avviso>{errore}</Avviso>}
+      <Sezione titolo={t('New invite')} sotto={t('A code to pass to whoever you want to let in here.')}>
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         {amministra && (
           <div className="flex flex-wrap gap-2">
-            <Campo etichetta="Durata">
-              <select
+            <Campo etichetta={t('Duration')}>
+              <Tendina
                 className={classiInput}
-                value={giorni}
-                onChange={(e) => setGiorni(Number(e.target.value))}
+                valore={giorni}
+                cambia={(v) => setGiorni(Number(v))}
               >
                 {[1, 3, 7, 14, 30].map((g) => (
                   <option key={g} value={g}>
-                    {g === 1 ? 'Un giorno' : `${g} giorni`}
+                    {g === 1 ? t('One day') : t('{quanti} days', { quanti: g })}
                   </option>
                 ))}
-              </select>
+              </Tendina>
             </Campo>
 
-            <Campo etichetta="Quante persone">
-              <select
+            <Campo etichetta={t('How many people')}>
+              <Tendina
                 className={classiInput}
-                value={usi}
-                onChange={(e) => setUsi(Number(e.target.value))}
+                valore={usi}
+                cambia={(v) => setUsi(Number(v))}
               >
-                <option value={0}>Senza limite</option>
+                <option value={0}>{t('No limit')}</option>
                 {[1, 2, 5, 10, 25, 50].map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
                 ))}
-              </select>
+              </Tendina>
             </Campo>
 
             {gestisceRuoli && (
               <Campo
-                etichetta="Con un ruolo"
-                aiuto="Chi entra con questo codice lo riceve subito."
+                etichetta={t('With a role')}
+                aiuto={t('Whoever comes in with this code gets it straight away.')}
               >
-                <select
+                <Tendina
                   className={classiInput}
-                  value={ruolo ?? ''}
-                  onChange={(e) => setRuolo(e.target.value ? Number(e.target.value) : null)}
+                  valore={ruolo ?? ''}
+                  cambia={(v) => setRuolo(v ? Number(v) : null)}
                 >
-                  <option value="">Nessuno</option>
+                  <option value="">{t('None')}</option>
                   {(ruoli ?? [])
                     .filter((r) => r.tipo === 'custom' || r.tipo === 'master')
                     .map((r) => (
@@ -123,7 +125,7 @@ export default function InvitiSpazio({
                         {r.nome}
                       </option>
                     ))}
-                </select>
+                </Tendina>
               </Campo>
             )}
           </div>
@@ -131,23 +133,23 @@ export default function InvitiSpazio({
 
         {!amministra && (
           <p className="text-xs text-testo-3">
-            Durata e numero di usi li decide chi amministra il server:{' '}
+            {t('Duration and number of uses are decided by whoever administers the server:')}{' '}
             {spazio.impostazioni.invitiGiorni === 1
-              ? 'un giorno'
-              : `${spazio.impostazioni.invitiGiorni} giorni`}
-            , {spazio.impostazioni.invitiUsoSingolo ? 'per una persona sola' : 'senza limite di persone'}.
+              ? t('one day')
+              : t('{quanti} days', { quanti: spazio.impostazioni.invitiGiorni })}
+            , {spazio.impostazioni.invitiUsoSingolo ? t('for one person only') : t('with no limit on people')}.
           </p>
         )}
 
         <Bottone tono="vivo" onClick={() => void crea()}>
           <Catena className="h-4 w-4" />
-          Genera un invito
+          {t('Create an invite')}
         </Bottone>
 
         {appena && (
           <div className="rounded-xl border border-vivo/40 bg-vivo/10 p-3">
             <p className="mb-2 text-xs text-testo-2">
-              Copialo adesso: il server ne conserva solo l'impronta, e non c'e' modo di rileggerlo.
+              {t('Copy it now: the server only keeps its fingerprint, and there is no way to read it again.')}
             </p>
             <div className="flex gap-2">
               <input
@@ -158,18 +160,18 @@ export default function InvitiSpazio({
               />
               <Bottone tono={copiato ? 'acceso' : 'normale'} onClick={() => void copia()}>
                 {copiato ? <Spunta className="h-4 w-4" /> : null}
-                {copiato ? 'Copiato' : 'Copia'}
+                {copiato ? t('Copied') : t('Copy')}
               </Bottone>
             </div>
           </div>
         )}
       </Sezione>
 
-      <Sezione titolo="Inviti aperti" sotto="Quelli ancora validi. Annullarli chiude la porta subito.">
+      <Sezione titolo={t('Open invites')} sotto={t('The ones still valid. Cancelling them shuts the door immediately.')}>
         {inviti === null ? (
-          <p className="respiro text-sm text-testo-3">carico…</p>
+          <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
         ) : inviti.length === 0 ? (
-          <p className="text-sm text-testo-3">Nessun invito aperto.</p>
+          <p className="text-sm text-testo-3">{t('No open invites.')}</p>
         ) : (
           <div className="space-y-1">
             {inviti.map((invito) => (
@@ -180,18 +182,18 @@ export default function InvitiSpazio({
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">
                     {invito.usiMax === 0
-                      ? `${invito.usi} usati, senza limite`
-                      : `${invito.usi} di ${invito.usiMax} usati`}
-                    {invito.nomeRuolo ? ` · da' il ruolo ${invito.nomeRuolo}` : ''}
+                      ? t('{usati} used, no limit', { usati: invito.usi })
+                      : t('{usati} of {massimo} used', { usati: invito.usi, massimo: invito.usiMax })}
+                    {invito.nomeRuolo ? ` · ${t('gives the role {ruolo}', { ruolo: invito.nomeRuolo })}` : ''}
                   </span>
                   <span className="block text-xs text-testo-3">
-                    {invito.nomeCreatore ? `da ${invito.nomeCreatore} · ` : ''}
-                    scade il {new Date(invito.scade * 1000).toLocaleDateString('it-IT')}
+                    {invito.nomeCreatore ? `${t('from {nome}', { nome: invito.nomeCreatore })} · ` : ''}
+                    {t('expires on {data}', { data: new Date(invito.scade * 1000).toLocaleDateString(codice) })}
                   </span>
                 </span>
                 <button
-                  title="Annulla questo invito"
-                  aria-label="Annulla questo invito"
+                  title={t('Cancel this invite')}
+                  aria-label={t('Cancel this invite')}
                   className="shrink-0 text-testo-3 hover:text-male"
                   onClick={() =>
                     void api

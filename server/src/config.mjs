@@ -129,6 +129,23 @@ function formatoAi(env) {
   return grezzo;
 }
 
+/**
+ * Quali servizi di musica si possono aprire su questo server.
+ *
+ * Il valore di serie e' 'tutti', e non e' pigrizia: chi non configura niente
+ * non vede niente lo stesso, perche' un provider senza credenziali si presenta
+ * come non configurato. Mettere 'spotify' o 'biblioteca' serve a chi ha
+ * configurato **entrambi** e vuole comunque offrirne uno solo — che e' una
+ * decisione di politica, non di configurazione, e per questo ha una voce sua.
+ */
+function modoMusica(env) {
+  const grezzo = (env.TALK_MUSICA_MODO ?? 'tutti').trim().toLowerCase();
+  if (!['tutti', 'spotify', 'biblioteca'].includes(grezzo)) {
+    throw new Error(`TALK_MUSICA_MODO deve essere tutti, spotify o biblioteca, non "${grezzo}"`);
+  }
+  return grezzo;
+}
+
 export function leggiConfig(env = process.env) {
   const root = env.TALK_ROOT;
   if (!root) throw new Error('TALK_ROOT non impostata: e\' la cartella sul NAS dove vive talk.db');
@@ -223,6 +240,21 @@ export function leggiConfig(env = process.env) {
       ? resolve(env.TALK_AGGIORNAMENTI)
       : resolve(root, 'aggiornamenti'),
 
+    /*
+     * Le lingue aggiunte da chi amministra questo server.
+     *
+     * Una cartella con dentro dei file `<codice>.json` o `<codice>.csv`, e
+     * niente altro da fare: nessuna ricompilazione, nessuna versione nuova
+     * dell'app da aspettare. E' la ragione per cui questa e' una cartella e
+     * non una tabella nel database — un file lo si scrive con un foglio di
+     * calcolo, lo si manda per posta a chi traduce, lo si tiene in un
+     * repository. Una riga in SQLite no.
+     *
+     * Il client scarica il modello vuoto da solo (Impostazioni, Aspetto), lo
+     * fa riempire, e il file finito si lascia qui.
+     */
+    lingueDir: env.TALK_LINGUE ? resolve(env.TALK_LINGUE) : resolve(root, 'lingue'),
+
     client: {
       minima: clientMinima,
       target: clientTarget,
@@ -282,6 +314,19 @@ export function leggiConfig(env = process.env) {
       // 0 = nessun limite. E' il default, e la SFU e' d'accordo.
       personePerStanza: intero(env, 'TALK_MAX_PERSONE', 0, { min: 0, max: 10_000 }),
 
+      // Cosa lasciar cadere quando la banda non basta.
+      //
+      // Non e' un tetto ma sta fra i tetti, perche' e' la stessa decisione:
+      // abbassare il bitrate senza dire cosa sacrificare vuol dire lasciare
+      // che il codificatore difenda i pixel e mandi il movimento a tre
+      // fotogrammi al secondo. `fotogrammi` — il default — tiene il movimento
+      // e lascia scendere la risoluzione su tutti i preset dello schermo
+      // tranne «Codice e testo», che esiste per essere letto e resta nitido a
+      // scatti. `nitidezza` lascia a ogni preset il carattere che dichiara.
+      preferisciFps:
+        fraQueste(env, 'TALK_DEGRADAZIONE_SCHERMO', ['fotogrammi', 'nitidezza'], 'fotogrammi') ===
+        'fotogrammi',
+
       // Quanto puo' pesare un allegato, in tutto.
       //
       // Erano 100 MB, e il motivo non era il disco — su un NAS ce n'e' — ma la
@@ -305,6 +350,35 @@ export function leggiConfig(env = process.env) {
         min: 256 * 1024,
         max: 64 * 1024 * 1024,
       }),
+
+      // La pulsantiera dei suoni ------------------------------------------
+      //
+      // Un suono da premere in chiamata e' una cosa corta e leggera per
+      // natura: un megabyte tiene comodamente sei secondi di mp3 decente, e
+      // oltre i sei secondi non e' piu' un effetto ma un brano — per quello
+      // c'e' la sessione musicale.
+      //
+      // I due tetti sul numero rispondono a due domande diverse. Quello per
+      // spazio difende il disco e la pagina; quello per persona difende
+      // l'elenco, perche' senza, uno solo lo riempie tutto e la pulsantiera
+      // diventa la sua invece che del posto.
+      suonoMax: intero(env, 'TALK_MAX_SUONO', 1024 * 1024, { min: 16 * 1024 }),
+      secondiSuono: intero(env, 'TALK_SECONDI_SUONO', 6, { min: 1, max: 60 }),
+      suoniPerSpazio: intero(env, 'TALK_MAX_SUONI_SPAZIO', 48, { min: 1, max: 500 }),
+      suoniPerPersona: intero(env, 'TALK_MAX_SUONI_PERSONA', 12, { min: 1, max: 500 }),
+      //
+      // Chi puo' mettere mano alla pulsantiera.
+      //
+      // «tutti» e' la regola con cui e' nata: carica chiunque sia dentro allo
+      // spazio, e i due tetti qui sopra sono l'unico freno. «admin» la
+      // consegna a chi amministra **l'istanza** — non lo spazio: la
+      // pulsantiera diventa una cosa che il server offre, come i canali di
+      // sistema, e gli altri la premono e basta.
+      //
+      // Serve dove le persone non si conoscono tutte, o dove il gruppo e'
+      // grande: li' «carica chiunque» finisce in quaranta rumori che nessuno
+      // ha chiesto, e l'unica difesa sarebbe cancellarli uno per uno dopo.
+      suoniChiCarica: fraQueste(env, 'TALK_SUONI_CHI_CARICA', ['tutti', 'admin'], 'tutti'),
     },
 
     /**
@@ -362,6 +436,31 @@ export function leggiConfig(env = process.env) {
 
     unsplash: {
       accessKey: env.TALK_UNSPLASH_ACCESS_KEY ?? '',
+    },
+
+    /**
+     * La musica di casa: una cartella, e come si chiama davanti alle persone.
+     *
+     * `cartella` e' un percorso **dentro al container**, non sul NAS. E' la
+     * distinzione che fa sbagliare tutti la prima volta: il docker-compose
+     * monta `/mnt/qualcosa/Musica` del NAS su `/musica` qui dentro, e questo
+     * campo va scritto `/musica`. Per questo il compose lo mette gia' cosi' —
+     * chi lo segue non deve scrivere niente.
+     *
+     * `modo` decide cosa viene offerto a chi apre una sessione musicale:
+     * 'spotify', 'biblioteca', oppure 'tutti'. Serve perche' le due cose non
+     * sono alternative tecniche ma scelte diverse: un'azienda che mette
+     * PulseTalk sulla propria rete puo' non volere che i dipendenti colleghino
+     * account personali di terzi, e un NAS di famiglia puo' non avere nessuna
+     * cartella da condividere.
+     */
+    musica: {
+      modo: modoMusica(env),
+    },
+
+    biblioteca: {
+      cartella: (env.TALK_MUSICA_DIR ?? '').trim(),
+      nome: (env.TALK_MUSICA_NOME ?? '').trim(),
     },
 
     /**

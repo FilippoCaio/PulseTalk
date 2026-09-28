@@ -3,10 +3,13 @@ import {
   mostraSchermataAggiornamento,
   segnaAggiornamentoInCorso
 } from './schermataAggiornamento'
+import { avviaTargaEsterna } from './targaEsterna'
 import electronUpdater from 'electron-updater'
 import { IPC } from '@shared/tipi'
 import type { PreparazioneAggiornamento, StatoAggiornamento } from '@shared/tipi'
 import { confrontaVersioni, versioneValida } from '@shared/versione'
+import { frase } from '@shared/lingue'
+import { testo } from './lingua'
 
 // electron-updater e' CommonJS: l'export nominato non esiste, si passa dal
 // default. Scritto `import { autoUpdater }` compila e poi esplode a runtime.
@@ -49,16 +52,21 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
 
   const disponibile = (versione: string, note?: unknown): void => {
     if (!versioneValida(versione)) {
-      avvisa({ fase: 'errore', errore: `Il feed dichiara una versione non valida: ${versione}.` })
+      avvisa({
+        fase: 'errore',
+        errore: frase('The feed declares an invalid version: {versione}.'),
+        erroreValori: { versione }
+      })
       return
     }
     if (vincolo && confrontaVersioni(versione, vincolo.versioneTarget) < 0) {
       avvisa({
         fase: 'errore',
         disponibile: versione,
-        errore:
-          `Il server richiede la ${vincolo.versioneTarget}, ma il feed offre soltanto la ${versione}. ` +
-          'Chi amministra il server deve completare la pubblicazione.'
+        errore: frase(
+          'The server requires {richiesta}, but the feed only offers {versione}. Whoever administers the server has to finish publishing it.'
+        ),
+        erroreValori: { richiesta: vincolo.versioneTarget, versione }
       })
       return
     }
@@ -69,9 +77,10 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
       avvisa({
         fase: 'errore',
         disponibile: versione,
-        errore:
-          `Il feed offre la ${versione}, ma questo server accetta al massimo la ` +
-          `${vincolo.versioneMassima}. latest.yml e i vincoli del server non sono allineati.`
+        errore: frase(
+          'The feed offers {versione}, but this server accepts at most {massima}. latest.yml and the server’s constraints are out of step.'
+        ),
+        erroreValori: { versione, massima: vincolo.versioneMassima }
       })
       return
     }
@@ -83,9 +92,10 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
     if (vincolo?.obbligatorio) {
       avvisa({
         fase: 'errore',
-        errore:
-          `Il server richiede la ${vincolo.versioneTarget}, ma nel feed non c'e' un aggiornamento ` +
-          'installabile. Chi amministra il server deve pubblicare i file della release.'
+        errore: frase(
+          'The server requires {richiesta}, but there is no installable update in the feed. Whoever administers the server has to publish the release files.'
+        ),
+        erroreValori: { richiesta: vincolo.versioneTarget }
       })
       return
     }
@@ -126,8 +136,9 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
       avvisa({
         fase: 'nonSupportato',
         errore: vincolo?.obbligatorio
-          ? `Il server richiede la ${vincolo.versioneTarget}, ma questa copia e' portabile o di sviluppo e non puo aggiornarsi da sola.`
-          : undefined
+          ? frase('The server requires {richiesta}, but this copy is portable or a development build and cannot update itself.')
+          : undefined,
+        erroreValori: vincolo?.obbligatorio ? { richiesta: vincolo.versioneTarget } : undefined
       })
       return stato
     }
@@ -196,7 +207,7 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
     return stato
   })
 
-  ipcMain.handle(IPC.aggiornamentoInstalla, () => {
+  ipcMain.handle(IPC.aggiornamentoInstalla, async () => {
     if (stato.fase !== 'pronto') return
     // Silenzioso, e rilancia.
     //
@@ -224,8 +235,52 @@ export function preparaAggiornamenti(): { allAvvio: () => void } {
     // aggiornamento invece che da un doppio clic, e mostrera' la schermata
     // anche in entrata.
     segnaAggiornamentoInCorso()
-    void mostraSchermataAggiornamento('esce').finally(() => {
-      setImmediate(() => autoUpdater.quitAndInstall(true, true))
+
+    const versione = stato.disponibile ?? app.getVersion()
+    const titolo = testo('Installing the update')
+    const sotto = testo('PulseTalk reopens by itself.')
+
+    /*
+     * Prima si prova il guardiano di fuori, che e' l'unico che copre tutto.
+     *
+     * La targa qui dentro muore con questo processo, cioe' prima che
+     * l'installer cominci: copre il momento in cui si preme e basta. Quella di
+     * fuori resta a schermo per tutta l'installazione e se ne va soltanto
+     * quando l'applicazione e' tornata su intera.
+     *
+     * Le due non si vedono mai insieme, ed e' voluto: due riquadri identici
+     * sovrapposti sarebbero peggio di uno. Se il guardiano non parte -
+     * PowerShell chiuso da un criterio, un antivirus di traverso - si ricade
+     * su quella di dentro, che e' quello che c'era prima.
+     */
+    if (await avviaTargaEsterna(versione, titolo, sotto)) {
+      // Le finestre si nascondono qui invece che dentro alla targa interna,
+      // che stavolta non si apre: la sequenza da vedere e' la stessa - l'app
+      // sparisce, resta la targa - solo che a reggerla e' un altro processo.
+      for (const finestra of BrowserWindow.getAllWindows()) {
+        if (!finestra.isDestroyed()) finestra.hide()
+      }
+      setTimeout(() => autoUpdater.quitAndInstall(true, true), 400)
+      return
+    }
+
+    void mostraSchermataAggiornamento('esce', stato.disponibile ?? undefined).finally(() => {
+      /*
+       * Un respiro fra la targa e la fine del processo.
+       *
+       * Con `setImmediate` la targa compariva e moriva nello stesso battito:
+       * `quitAndInstall` parte al giro dopo dell'anello degli eventi, cioe'
+       * prima che il compositore abbia mandato a schermo il fotogramma in cui
+       * la finestra si vede. Il risultato era una schermata che tecnicamente
+       * c'era stata e che nessuno aveva visto.
+       *
+       * Ottocento millisecondi non sono un'animazione da guardare: sono il
+       * tempo perche' la targa venga dipinta, che l'occhio la trovi e che la
+       * frase si legga. L'aggiornamento non e' piu' lento di prima — questo
+       * tempo se lo prende mentre l'installer sarebbe comunque ancora al suo
+       * primo passo.
+       */
+      setTimeout(() => autoUpdater.quitAndInstall(true, true), 800)
     })
   })
 
@@ -290,7 +345,7 @@ function aggiornabile(): boolean {
 
 /** Il renderer e' isolato, ma ogni valore IPC resta comunque non fidato. */
 function validaPreparazione(dati: unknown): PreparazioneAggiornamento {
-  if (!dati || typeof dati !== 'object') throw new Error('Vincolo di aggiornamento non valido.')
+  if (!dati || typeof dati !== 'object') throw new Error(frase('Invalid update constraint.'))
   const valore = dati as Partial<PreparazioneAggiornamento>
   if (
     !versioneValida(valore.versioneTarget) ||
@@ -298,23 +353,23 @@ function validaPreparazione(dati: unknown): PreparazioneAggiornamento {
     typeof valore.obbligatorio !== 'boolean' ||
     typeof valore.feedUrl !== 'string'
   ) {
-    throw new Error('Vincolo di aggiornamento incompleto o non valido.')
+    throw new Error(frase('Incomplete or invalid update constraint.'))
   }
   if (
     valore.versioneMassima !== null &&
     confrontaVersioni(valore.versioneMassima, valore.versioneTarget) < 0
   ) {
-    throw new Error('La versione massima del server precede la release richiesta.')
+    throw new Error(frase('The server’s maximum version comes before the required release.'))
   }
 
   let feed: URL
   try {
     feed = new URL(valore.feedUrl)
   } catch {
-    throw new Error('Il server ha indicato un feed di aggiornamento non valido.')
+    throw new Error(frase('The server gave an invalid update feed.'))
   }
   if (!['http:', 'https:'].includes(feed.protocol) || feed.username || feed.password) {
-    throw new Error('Il feed di aggiornamento deve essere http/https e non puo contenere credenziali.')
+    throw new Error(frase('The update feed must be http/https and cannot contain credentials.'))
   }
   feed.hash = ''
   return { ...valore, feedUrl: feed.toString() } as PreparazioneAggiornamento

@@ -6,6 +6,7 @@ import { Avviso, Bottone, Campo, BottoneIcona, Conferma, classiInput } from '../
 import { Chiudi, Macchina, Matita, Piu, Spunta } from '../icone'
 import { ModuloAccesso } from './Accesso'
 import { provaServer } from '../lib/api'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * I server veri, e il passaggio dall'uno all'altro.
@@ -33,6 +34,7 @@ export function BottoneServer({
   apri: () => void
   className?: string
 }): React.JSX.Element {
+  const { t } = usaT()
   const attivo = trovaServer(impostazioni.serverCollegati, impostazioni.serverAttivo)
   const nome = attivo?.nome ?? nomeDaIndirizzo(impostazioni.server)
   const quanti = impostazioni.serverCollegati.length
@@ -40,8 +42,8 @@ export function BottoneServer({
   return (
     <button
       onClick={apri}
-      title={`${nome} — cambia server`}
-      aria-label={`Server: ${nome}. Cambia server.`}
+      title={t('{nome} — switch server', { nome })}
+      aria-label={t('Server: {nome}. Switch server.', { nome })}
       className={`group relative flex h-9 w-12 shrink-0 items-center justify-center rounded-xl border border-bordo bg-fondo-2 text-testo-2 transition-all hover:border-vivo hover:text-vivo ${className}`}
     >
       {/* Lo stack di server, e non piu' due lettere ricavate dal nome.
@@ -54,7 +56,7 @@ export function BottoneServer({
       {/* Il pallino compare solo quando i server sono piu' d'uno: con uno solo
           direbbe "ce n'e' uno", che non e' una notizia. */}
       {quanti > 1 && (
-        <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-fondo-3 px-1 text-[9px] text-testo-3 group-hover:text-vivo">
+        <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-fondo-3 px-1 text-[calc(9px*var(--pt-testo-scala))] text-testo-3 group-hover:text-vivo">
           {quanti}
         </span>
       )}
@@ -79,6 +81,7 @@ export default function PannelloServer({
   const [nuovoNome, setNuovoNome] = useState('')
   const [daScollegare, setDaScollegare] = useState<ServerCollegato | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
+  const { t } = usaT()
 
   const elenco = [...impostazioni.serverCollegati].sort((a, b) => b.ultimoAccesso - a.ultimoAccesso)
 
@@ -118,13 +121,13 @@ export default function PannelloServer({
             <Macchina />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Server</h2>
+            <h2 className="font-semibold">{t('Servers')}</h2>
             <p className="mt-1 text-sm leading-relaxed text-testo-2">
-              Le macchine a cui sei collegato. Ognuna ha i suoi account, i suoi spazi e le sue
-              chiamate: qui si sceglie in quale stare adesso.
+              {t('The machines you are connected to. Each has its own accounts, its own spaces and its own calls: this is where you pick the one to be in right now.'
+              )}
             </p>
           </div>
-          <BottoneIcona tono="fantasma" title="Chiudi" onClick={chiudi}>
+          <BottoneIcona tono="fantasma" title={t('Close')} onClick={chiudi}>
             <Chiudi />
           </BottoneIcona>
         </header>
@@ -132,7 +135,7 @@ export default function PannelloServer({
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {errore && (
             <div className="mb-3">
-              <Avviso>{errore}</Avviso>
+              <Avviso>{t(errore)}</Avviso>
             </div>
           )}
 
@@ -178,7 +181,7 @@ export default function PannelloServer({
                   <span className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                     <BottoneIcona
                       tono="fantasma"
-                      title="Rinomina"
+                      title={t('Rename')}
                       className="h-8 w-8"
                       onClick={() => {
                         setRinominando(server)
@@ -189,7 +192,7 @@ export default function PannelloServer({
                     </BottoneIcona>
                     <BottoneIcona
                       tono="fantasma"
-                      title="Scollega"
+                      title={t('Disconnect')}
                       className="h-8 w-8 text-male"
                       onClick={() => setDaScollegare(server)}
                     >
@@ -205,13 +208,12 @@ export default function PannelloServer({
             <div className="riga-comparsa mt-3 rounded-xl border border-bordo bg-fondo p-3">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <p className="text-sm leading-relaxed text-testo-2">
-                  L'indirizzo dell'altro server, e le credenziali di la'. Se non ne hai ancora,
-                  serve un codice di invito di quel server: e' cosi' che si esiste su una macchina
-                  nuova.
+                  {t('The other server’s address, and your credentials over there. If you do not have any yet, you need an invite code for that server: that is how you come to exist on a new machine.'
+                  )}
                 </p>
                 <BottoneIcona
                   tono="fantasma"
-                  title="Annulla"
+                  title={t('Cancel')}
                   className="h-8 w-8"
                   onClick={() => setAggiungendo(false)}
                 >
@@ -232,10 +234,10 @@ export default function PannelloServer({
           ) : (
             <button
               onClick={() => setAggiungendo(true)}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-bordo p-3 text-sm text-testo-3 transition-colors hover:border-vivo hover:text-vivo"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-bordo p-3 text-sm text-testo-3 transition-colors hover:border-vivo hover:text-vivo"
             >
               <Piu className="h-4 w-4" />
-              Collega un altro server
+              {t('Connect another server')}
             </button>
           )}
         </div>
@@ -250,10 +252,10 @@ export default function PannelloServer({
             className="pannello w-full max-w-sm space-y-4 rounded-2xl border border-bordo bg-fondo-2 p-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-semibold">Come si chiama</h3>
+            <h3 className="font-semibold">{t('What it is called')}</h3>
             <Campo
-              etichetta="Nome"
-              aiuto="Solo per te: e' l'etichetta che compare qui e nella barra."
+              etichetta={t('Name')}
+              aiuto={t('Just for you: it is the label shown here and in the bar.')}
             >
               <input
                 className={classiInput}
@@ -265,10 +267,10 @@ export default function PannelloServer({
             </Campo>
             <div className="flex gap-2">
               <Bottone tono="vivo" disabled={!nuovoNome.trim()} onClick={() => void rinomina()}>
-                Salva
+                {t('Save')}
               </Bottone>
               <Bottone tono="fantasma" onClick={() => setRinominando(null)}>
-                Annulla
+                {t('Cancel')}
               </Bottone>
             </div>
           </div>
@@ -277,15 +279,10 @@ export default function PannelloServer({
 
       {daScollegare && (
         <Conferma
-          titolo={`Scolleghi ${daScollegare.nome}?`}
-          testo={
-            <>
-              Sparisce dall'elenco e il suo accesso viene dimenticato su questo apparecchio. Il tuo
-              account di la' resta: per tornarci basta rimettere l'indirizzo e la password, senza
-              nessun invito nuovo.
-            </>
-          }
-          azione="Scollega"
+          titolo={t('Disconnect {nome}?', { nome: daScollegare.nome })}
+          testo={t('It disappears from the list and its sign-in is forgotten on this device. Your account over there stays: to come back, just enter the address and password again, no new invite needed.'
+          )}
+          azione={t('Disconnect')}
           tono="male"
           conferma={() => {
             const quale = daScollegare
@@ -328,6 +325,7 @@ function AggiungiServer({
   const [verificato, setVerificato] = useState<string | null>(null)
   const [inCorso, setInCorso] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
+  const { t } = usaT()
 
   const verifica = async (): Promise<void> => {
     setErrore(null)
@@ -345,8 +343,8 @@ function AggiungiServer({
     return (
       <div className="space-y-3">
         <Campo
-          etichetta="Indirizzo del server"
-          aiuto="Per esempio talk.casa.it, oppure http://192.168.1.10:8080 in rete locale."
+          etichetta={t('Server address')}
+          aiuto={t('For example talk.home.net, or http://192.168.1.10:8080 on a local network.')}
         >
           <input
             className={classiInput}
@@ -355,7 +353,7 @@ function AggiungiServer({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !inCorso && indirizzo.trim()) void verifica()
             }}
-            placeholder="talk.casa.it"
+            placeholder={t('talk.home.net')}
             spellCheck={false}
             autoFocus
             autoCapitalize="off"
@@ -363,7 +361,7 @@ function AggiungiServer({
           />
         </Campo>
 
-        {errore && <Avviso>{errore}</Avviso>}
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         <Bottone
           tono="vivo"
@@ -371,7 +369,7 @@ function AggiungiServer({
           disabled={inCorso || !indirizzo.trim()}
           onClick={() => void verifica()}
         >
-          {inCorso ? 'Guardo se c’e’…' : 'Continua'}
+          {inCorso ? t('Checking…') : t('Continue')}
         </Bottone>
       </div>
     )
@@ -395,7 +393,7 @@ function AggiungiServer({
           }}
           className="shrink-0 text-xs text-testo-3 underline underline-offset-2 hover:text-testo-2"
         >
-          cambia
+          {t('change')}
         </button>
       </div>
 
@@ -405,7 +403,7 @@ function AggiungiServer({
         // succede niente e si resta la stessa persona ovunque; se e' preso,
         // il modulo lo dice prima della password e ne propone uno vicino.
         utenteIniziale={impostazioni.utenteRicordato}
-        etichettaAzione={{ accedi: 'Collega', registra: 'Crea l\'account e collega' }}
+        etichettaAzione={{ accedi: t('Connect'), registra: t('Create the account and connect') }}
         quandoEntra={async ({ indirizzo: dove, token, utente }) => {
           const { errore: avviso } = await ponte.collegaServer({
             indirizzo: dove,

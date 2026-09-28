@@ -6,16 +6,18 @@ import type {
   ProviderMusica,
   SessioneMedia
 } from '@shared/tipi'
+import { LettoreBiblioteca } from './LettoreBiblioteca'
 import type { Api } from '../lib/api'
 import type { SessioniMedia } from '../lib/usaSessioniMedia'
 import { ponte } from '../ponte'
-import { Avviso, Bottone, classiInput } from '../ui'
+import { Avviso, Bottone, Didascalia, Tendina, Titoletto, classiInput } from '../ui'
 import { Avanti, Cestino, Chiudi, Nota, Pausa, Play } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Ascoltare insieme.
  *
- * Cosa fa PulseTalk e cosa fa il servizio, perche' la differenza spiega tutto
+ * Cosa fa PulseTalk e cosa fa il provider, perche' la differenza spiega tutto
  * il resto:
  *
  *   **PulseTalk** tiene la sessione: la coda condivisa, chi ha aggiunto cosa,
@@ -23,8 +25,21 @@ import { Avanti, Cestino, Chiudi, Nota, Pausa, Play } from '../icone'
  *   funziona anche per chi non ha collegato nessun account — vede la coda, vede
  *   cosa sta suonando, ci puo' aggiungere brani.
  *
- *   **Il provider** (oggi Spotify) suona. Su ogni computer, con l'applicazione
- *   che quella persona ha gia' aperta, attraverso l'API ufficiale.
+ *   **Il provider** suona, e qui ce ne sono due fatti in modo opposto.
+ *
+ * **Spotify** suona altrove: si comanda l'applicazione che quella persona ha
+ * gia' aperta, attraverso l'API ufficiale, e da qui non passa un byte di
+ * musica. Serve un account collegato, serve Premium, e la sincronizzazione ha
+ * internet in mezzo.
+ *
+ * **La biblioteca del server** suona qui: un `<audio>` in questa finestra, che
+ * scarica i byte dal NAS e si tiene a tempo da solo — lo stesso meccanismo di
+ * GuardaInsieme, con l'orologio del server e una soglia sotto la quale non si
+ * corregge. Niente account, niente Premium: chi entra in chiamata sente.
+ *
+ * Cosa distingue i due non e' il nome ma `riproduzioneLocale`, che arriva dal
+ * server. Scriverlo qui come elenco di nomi noti vorrebbe dire che il terzo
+ * provider diventa una caccia al tesoro dentro a questo file.
  *
  * Perche' non una "Jam" vera: Spotify non ha nessuna API pubblica per le
  * sessioni condivise. Non esiste modo di farla creare da un programma, e
@@ -55,6 +70,7 @@ export default function SessioneMusica({
   salva: (modifiche: Partial<Impostazioni>) => void
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const provider = sessione.provider ?? 'spotify'
 
   const [stato, setStato] = useState<{
@@ -89,6 +105,9 @@ export default function SessioneMusica({
   // -- Tenere il proprio player al passo --------------------------------------
 
   useEffect(() => {
+    // Chi suona in casa propria non ha niente da allineare dall'altra parte
+    // del mondo: ci pensa LettoreBiblioteca, che il player ce l'ha in mano.
+    if (suoProvider?.riproduzioneLocale) return
     if (!collegato || nonPremium) return
 
     const s = sessione.stato
@@ -109,7 +128,16 @@ export default function SessioneMusica({
         dispositivo: impostazioni.dispositivoMusica
       })
       .catch((e) => setErrore((e as Error).message))
-  }, [api, provider, sessione, collegato, nonPremium, media, impostazioni.dispositivoMusica])
+  }, [
+    api,
+    provider,
+    sessione,
+    collegato,
+    nonPremium,
+    media,
+    impostazioni.dispositivoMusica,
+    suoProvider?.riproduzioneLocale
+  ])
 
   // -- Cercare ----------------------------------------------------------------
 
@@ -142,25 +170,28 @@ export default function SessioneMusica({
   const s = sessione.stato
 
   if (!suoProvider) {
-    return <p className="respiro text-sm text-testo-3">carico…</p>
+    return <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
   }
 
   if (!suoProvider.configurato) {
     return (
       <div className="space-y-3">
         <Avviso tono="attenzione">
-          Questo server non ha le credenziali di {suoProvider.etichetta}. Chi lo amministra deve
-          metterle nel <code>.env</code> (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
-          SPOTIFY_REDIRECT_URI) e riavviarlo.
+          {suoProvider.riproduzioneLocale
+            ? t('This server has no music folder set up. Whoever administers it does that in Settings, under Server, Music.'
+              )
+            : t('This server has no credentials for {servizio}. Whoever administers it adds them in Settings, under Server.',
+                { servizio: suoProvider.etichetta }
+              )}
         </Avviso>
         <p className="text-xs text-testo-3">
-          La coda condivisa funziona lo stesso: si puo' compilare insieme, e chi vuole ascoltare
-          apre i brani a mano.
+          {t('The shared queue works anyway: you can fill it together, and whoever wants to listen opens the tracks by hand.'
+          )}
         </p>
         <Coda sessione={sessione} media={media} puoComandare={puoComandare} />
         <Bottone tono="fantasma" onClick={chiudi}>
           <Chiudi className="h-4 w-4" />
-          Chiudi la sessione
+          {t('Close the session')}
         </Bottone>
       </div>
     )
@@ -169,21 +200,34 @@ export default function SessioneMusica({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {/* -- Il collegamento ------------------------------------------- */}
-      {!collegato ? (
+      {/*
+        La biblioteca del server non ha account da collegare: e' del server, e
+        chi e' in chiamata la sente. Mostrare qui un riquadro «Collega» con un
+        pulsante che non fa niente sarebbe peggio che non mostrarlo.
+      */}
+      {!suoProvider.richiedeCollegamento ? (
+        <LettoreBiblioteca
+          api={api}
+          provider={provider}
+          sessione={sessione}
+          media={media}
+          puoComandare={puoComandare}
+        />
+      ) : !collegato ? (
         <div className="rounded-xl border border-bordo bg-fondo-2 p-4">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Nota className="h-4 w-4" />
-            Collega {suoProvider.etichetta}
+            {t('Connect {servizio}', { servizio: suoProvider.etichetta })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-testo-3">
-            Serve a far suonare la musica sul tuo computer. Senza, resti nella sessione e vedi la
-            coda: semplicemente non parte niente da qui.
+            {t('It is what makes the music play on your computer. Without it you stay in the session and see the queue: nothing simply starts from here.'
+            )}
           </p>
           <Bottone tono="vivo" className="mt-3" onClick={() => void collega()}>
-            Collega
+            {t('Connect')}
           </Bottone>
           <button className="mt-2 block text-xs text-testo-3 underline" onClick={leggiStato}>
-            Ho gia' autorizzato: ricontrolla
+            {t('I already authorised it: check again')}
           </button>
         </div>
       ) : (
@@ -192,7 +236,7 @@ export default function SessioneMusica({
           <span className="min-w-0 flex-1 truncate text-sm">
             {collegato.nome ?? suoProvider.etichetta}
             {nonPremium && (
-              <span className="ml-2 text-xs text-attenzione">account non Premium</span>
+              <span className="ml-2 text-xs text-attenzione">{t('non-Premium account')}</span>
             )}
           </span>
           <button
@@ -201,7 +245,7 @@ export default function SessioneMusica({
               void api.scollegaMusica(provider).then(leggiStato)
             }}
           >
-            Scollega
+            {t('Disconnect')}
           </button>
         </div>
       )}
@@ -209,12 +253,12 @@ export default function SessioneMusica({
       {collegato && nonPremium && (
         <Avviso tono="attenzione">
           {suoProvider.limiti?.premium ??
-            'I comandi di riproduzione richiedono un account Premium.'}{' '}
-          La coda condivisa funziona lo stesso: vedi cosa suona e puoi aggiungere brani.
+            t('The playback controls need a Premium account.')}{' '}
+          {t('The shared queue works anyway: you see what is playing and you can add tracks.')}
         </Avviso>
       )}
 
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
       {media.errore && <Avviso>{media.errore}</Avviso>}
 
       {/* -- Cosa sta suonando ----------------------------------------- */}
@@ -225,11 +269,11 @@ export default function SessioneMusica({
             <p className="numeri mt-0.5 text-xs text-testo-3">
               {formatta(media.posizioneAttesa(sessione))}
               {s.durataMs ? ` / ${formatta(s.durataMs)}` : ''}
-              {s.inRiproduzione ? '' : ' · in pausa'}
+              {s.inRiproduzione ? '' : ` · ${t('paused')}`}
             </p>
           </>
         ) : (
-          <p className="text-sm text-testo-3">Niente in riproduzione.</p>
+          <p className="text-sm text-testo-3">{t('Nothing playing.')}</p>
         )}
 
         <div className="mt-3 flex flex-wrap gap-2">
@@ -243,7 +287,7 @@ export default function SessioneMusica({
                 }
               >
                 {s.inRiproduzione ? <Pausa className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                {s.inRiproduzione ? 'Pausa' : 'Riprendi'}
+                {s.inRiproduzione ? t('Pause') : t('Resume')}
               </Bottone>
               <Bottone
                 tono="fantasma"
@@ -251,12 +295,12 @@ export default function SessioneMusica({
                 onClick={() => void media.comanda(sessione.id, { azione: 'prossimo' })}
               >
                 <Avanti className="h-4 w-4" />
-                Prossimo
+                {t('Next')}
               </Bottone>
             </>
           ) : (
             <span className="text-xs text-testo-3">
-              I comandi sono di chi ha il permesso di condividere. Puoi aggiungere brani alla coda.
+              {t('The controls belong to whoever may share. You can add tracks to the queue.')}
             </span>
           )}
 
@@ -264,42 +308,47 @@ export default function SessioneMusica({
 
           <Bottone tono="fantasma" className="py-1 text-xs" onClick={chiudi}>
             <Chiudi className="h-3.5 w-3.5" />
-            Chiudi
+            {t('Close')}
           </Bottone>
         </div>
       </div>
 
       {/* -- Dove suona ------------------------------------------------ */}
-      {collegato && !nonPremium && (
+      {/*
+        Solo per i provider che suonano altrove. Con la biblioteca il
+        dispositivo e' questo, e una tendina per sceglierlo sarebbe una tendina
+        con dentro una voce sola.
+      */}
+      {collegato && !nonPremium && !suoProvider.riproduzioneLocale && (
         <div className="flex items-center gap-2">
-          <select
+          <Tendina
             className={`${classiInput} text-xs`}
-            value={impostazioni.dispositivoMusica ?? ''}
-            onChange={(e) => salva({ dispositivoMusica: e.target.value || null })}
-            onFocus={() => {
+            valore={impostazioni.dispositivoMusica ?? ''}
+            cambia={(v) => salva({ dispositivoMusica: v || null })}
+            apre={() => {
               void api
                 .dispositiviMusica(provider)
                 .then((r) => setDispositivi(r.dispositivi))
                 .catch(() => setDispositivi([]))
             }}
-            aria-label="Dove suona la musica"
+            aria-label={t('Where the music plays')}
           >
-            <option value="">Dispositivo attivo</option>
+            <option value="">{t('Active device')}</option>
             {dispositivi.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.nome}
-                {d.attivo ? ' (attivo)' : ''}
+                {d.attivo ? ` (${t('active')})` : ''}
               </option>
             ))}
-          </select>
-          <span className="text-[11px] text-testo-3">
+          </Tendina>
+          <Didascalia>
             {suoProvider.limiti?.dispositivo ?? ''}
-          </span>
+          </Didascalia>
         </div>
       )}
 
       {/* -- Cercare e accodare ---------------------------------------- */}
-      {collegato && (
+      {(collegato || !suoProvider.richiedeCollegamento) && (
         <div className="space-y-2">
           <div className="flex gap-2">
             <input
@@ -307,24 +356,24 @@ export default function SessioneMusica({
               value={cerca}
               onChange={(e) => setCerca(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void cercaBrani()}
-              placeholder="Cerca un brano"
+              placeholder={t('Search for a track')}
             />
             <Bottone tono="normale" disabled={!cerca.trim() || cercando} onClick={() => void cercaBrani()}>
-              {cercando ? 'Cerco…' : 'Cerca'}
+              {cercando ? t('Searching…') : t('Search')}
             </Bottone>
           </div>
 
           {risultati !== null && (
             <div className="max-h-52 space-y-0.5 overflow-y-auto rounded-xl border border-bordo bg-fondo-2 p-2">
               {risultati.length === 0 ? (
-                <p className="px-1 py-2 text-xs text-testo-3">Niente.</p>
+                <p className="px-1 py-2 text-xs text-testo-3">{t('Nothing.')}</p>
               ) : (
                 risultati.map((brano) => (
                   <div
                     key={brano.riferimento}
                     className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-fondo-3/60"
                   >
-                    {brano.copertina && (
+                    {brano.copertina?.startsWith('http') && (
                       <img src={brano.copertina} alt="" className="h-8 w-8 shrink-0 rounded" />
                     )}
                     <span className="min-w-0 flex-1">
@@ -342,7 +391,7 @@ export default function SessioneMusica({
                         })
                       }
                     >
-                      In coda
+                      {t('Queued')}
                     </Bottone>
                     {puoComandare && (
                       <Bottone
@@ -357,16 +406,16 @@ export default function SessioneMusica({
                           })
                         }
                       >
-                        Suona
+                        {t('Play the sound')}
                       </Bottone>
                     )}
                   </div>
                 ))
               )}
               {risultati.length >= 10 && (
-                <p className="px-1 pt-1 text-[11px] text-testo-3">
-                  {suoProvider.limiti?.ricerca ?? 'Al massimo dieci risultati per ricerca.'}
-                </p>
+                <Didascalia come="p" className="px-1 pt-1">
+                  {suoProvider.limiti?.ricerca ?? t('At most ten results per search.')}
+                </Didascalia>
               )}
             </div>
           )}
@@ -376,7 +425,7 @@ export default function SessioneMusica({
       <Coda sessione={sessione} media={media} puoComandare={puoComandare} />
 
       {suoProvider.limiti?.jam && (
-        <p className="text-[11px] leading-relaxed text-testo-3">{suoProvider.limiti.jam}</p>
+        <Didascalia come="p" className="leading-relaxed">{suoProvider.limiti.jam}</Didascalia>
       )}
     </div>
   )
@@ -392,14 +441,15 @@ function Coda({
   media: SessioniMedia
   puoComandare: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-bordo bg-fondo-2 p-2">
-      <p className="mb-1 px-1 text-[11px] font-semibold tracking-wider text-testo-3 uppercase">
-        Coda condivisa ({sessione.coda.filter((v) => !v.suonato).length})
-      </p>
+      <Titoletto come="p" className="mb-1 px-1">
+        {t('Shared queue')} ({sessione.coda.filter((v) => !v.suonato).length})
+      </Titoletto>
       {sessione.coda.length === 0 ? (
         <p className="px-1 py-2 text-xs text-testo-3">
-          Vuota. Chi e' in chiamata puo' aggiungere brani, anche senza poter comandare.
+          {t('Empty. Anyone in the call can add tracks, even without the controls.')}
         </p>
       ) : (
         sessione.coda.map((voce) => (
@@ -411,13 +461,15 @@ function Coda({
           >
             <span className="min-w-0 flex-1 truncate">{voce.titolo || voce.riferimento}</span>
             {voce.nomeAggiunto && (
-              <span className="shrink-0 text-[11px] text-testo-3">da {voce.nomeAggiunto}</span>
+              <Didascalia className="shrink-0">
+                {t('by {chi}', { chi: voce.nomeAggiunto })}
+              </Didascalia>
             )}
             {puoComandare && (
               <button
                 onClick={() => void media.togliDallaCoda(sessione.id, voce.id)}
-                title="Togli dalla coda"
-                aria-label="Togli dalla coda"
+                title={t('Remove from the queue')}
+                aria-label={t('Remove from the queue')}
                 className="shrink-0 text-testo-3 opacity-0 group-hover:opacity-100 hover:text-male"
               >
                 <Cestino className="h-3.5 w-3.5" />

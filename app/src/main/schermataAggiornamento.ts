@@ -1,4 +1,6 @@
 import { app, BrowserWindow } from 'electron'
+import { BORDO, CHIARO, FONDO, PROFILO, TESTO, VIVO, VOCE } from './marchio'
+import { testo } from './lingua'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -34,7 +36,24 @@ import { join } from 'node:path'
  * 99% e restano li'. Questa scorre e basta: dice «sta succedendo», che e'
  * l'unica cosa vera che si possa dire.
  *
- * ## Il disegno
+ * ## Il disegno: una targa, non un dialogo
+ *
+ * E' fatta come le schermate d'avvio dei programmi che ci mettono un po' ad
+ * aprirsi — larga, orizzontale, con il marchio grande a sinistra, il nome e la
+ * versione a destra, e in fondo una riga sola che dice a che punto e'. Non ha
+ * pulsanti e non chiede niente: non e' un dialogo, e non deve sembrarlo. Un
+ * riquadro piccolo e centrato con dentro una frase somigliava troppo a un
+ * messaggio d'errore, che e' l'ultima cosa da mostrare a chi sta aggiornando.
+ *
+ * ## Si sposta
+ *
+ * Sta sopra a tutto e al centro dello schermo, cioe' esattamente dove uno
+ * potrebbe avere qualcosa da guardare mentre aspetta. Tutta la superficie e'
+ * una presa (`-webkit-app-region: drag`): la si prende da qualunque punto e la
+ * si porta in un angolo. Il posto in cui viene lasciata non si ricorda —
+ * l'aggiornamento dura meno del tempo che ci vorrebbe a fargliela imparare.
+ *
+ * ## Il marchio
  *
  * Il logo e' lo stesso di `scripts/make-icon.mjs`, in SVG invece che in pixel:
  * gli stessi vertici del profilo e le stesse tre lineette. Ripetuti qui e non
@@ -49,30 +68,7 @@ import { join } from 'node:path'
  * una cosa sola che si muove invece di una voce che esce.
  */
 
-/** Il profilo, dagli stessi vertici dell'icona, portati da 0..1 a 0..100. */
-const PROFILO = [
-  [0.23, 0.2], [0.298, 0.21], [0.352, 0.238], [0.392, 0.278],
-  [0.416, 0.325], [0.426, 0.372],
-  [0.406, 0.404], [0.4, 0.418],
-  [0.418, 0.446], [0.44, 0.478], [0.462, 0.506], [0.482, 0.532],
-  [0.488, 0.546], [0.476, 0.558], [0.452, 0.566], [0.424, 0.574],
-  [0.448, 0.61], [0.466, 0.646], [0.45, 0.682], [0.43, 0.718],
-  [0.45, 0.746], [0.464, 0.774],
-  [0.436, 0.798], [0.386, 0.812], [0.33, 0.818]
-]
-
-/** Le tre lineette: y, inizio e fine. La piu' lunga e' quella di mezzo. */
-const VOCE = [
-  { y: 0.468, da: 0.578, a: 0.692, durata: 1.15 },
-  { y: 0.6, da: 0.578, a: 0.776, durata: 1.75 },
-  { y: 0.732, da: 0.578, a: 0.692, durata: 1.42 }
-]
-
-const FONDO = '#0b0e14'
-const VIVO = '#4f9cf9'
-const TESTO = '#98a2b8'
-
-function pagina(titolo: string, sotto: string): string {
+function pagina(titolo: string, sotto: string, versione: string): string {
   const punti = PROFILO.map(([x, y]) => `${(x * 100).toFixed(1)},${(y * 100).toFixed(1)}`).join(' ')
 
   const lineette = VOCE.map((v, i) => {
@@ -92,12 +88,31 @@ function pagina(titolo: string, sotto: string): string {
   html,body{margin:0;height:100%;background:${FONDO};overflow:hidden;
     font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
     -webkit-user-select:none;user-select:none}
+  /* Tutta la superficie e' una presa: la finestra non ha cornice, quindi non
+     c'e' una barra da cui tirarla. Niente qui dentro si preme, percio' non
+     serve nessuna zona esclusa. */
+  html,body{-webkit-app-region:drag;cursor:default}
   /* La finestra e' senza cornice: il bordo lo disegna la pagina, altrimenti
-     su uno sfondo scuro si perderebbe il confine con cio' che ha dietro. */
+     su uno sfondo scuro si perderebbe il confine con cio' che ha dietro.
+     Il chiarore in alto a sinistra e' la sola profondita' concessa: da' un
+     verso alla luce, e senza di quello un rettangolo nero su uno sfondo
+     qualunque sembra un buco invece che una targa appoggiata sopra. */
   .telaio{box-sizing:border-box;height:100%;display:flex;flex-direction:column;
-    align-items:center;justify-content:center;gap:18px;padding:26px;
-    border:1px solid #232b3d;border-radius:14px}
-  svg{width:92px;height:92px;overflow:visible}
+    padding:30px 32px 24px;gap:0;
+    border:1px solid ${BORDO};border-radius:16px;
+    background:
+      radial-gradient(120% 140% at 8% 0%, #16203a 0%, rgba(22,32,58,0) 62%),
+      ${FONDO}}
+  .corpo{flex:1;display:flex;align-items:center;gap:26px}
+  .testi{min-width:0}
+  .nome{margin:0;color:${CHIARO};font-size:30px;font-weight:600;
+    letter-spacing:.14em;text-transform:uppercase;line-height:1}
+  /* La versione sotto al nome, in cifre e in piccolo: e' la risposta alla sola
+     domanda che uno si fa guardando una schermata d'aggiornamento — «quale mi
+     sta arrivando». */
+  .versione{margin:9px 0 0;color:${VIVO};font-size:12px;letter-spacing:.08em;
+    font-variant-numeric:tabular-nums}
+  svg{width:104px;height:104px;overflow:visible;flex:none}
   .profilo{fill:none;stroke:${VIVO};stroke-width:5.2;
     stroke-linecap:round;stroke-linejoin:round}
   .onda{stroke:${VIVO};stroke-width:5.2;stroke-linecap:round;
@@ -114,16 +129,20 @@ function pagina(titolo: string, sotto: string): string {
     62%{opacity:1}
     100%{transform:translateX(26px);opacity:0}
   }
-  p{margin:0;color:${TESTO};font-size:13px;text-align:center;line-height:1.5}
-  p b{color:#e6e9f0;font-weight:600;display:block;margin-bottom:2px}
+  /* Il fondo e' una riga sola: cosa sta succedendo, e la barra. In quest'ordine
+     perche' si legge da sopra a sotto, e la barra non ha niente da dire. */
+  .fondo{display:flex;flex-direction:column;gap:10px}
+  p{margin:0;color:${TESTO};font-size:12.5px;line-height:1.45}
+  p b{color:${CHIARO};font-weight:600;display:block;margin-bottom:2px;
+    font-size:13px}
   /* La barra scorre invece di riempirsi: vedi il commento nel modulo. */
-  .binario{width:190px;height:4px;border-radius:999px;background:#1a2030;
+  .binario{width:100%;height:3px;border-radius:999px;background:#1a2030;
     overflow:hidden}
-  .corsa{height:100%;width:38%;border-radius:999px;background:${VIVO};
+  .corsa{height:100%;width:26%;border-radius:999px;background:${VIVO};
     animation:scorre 1.5s cubic-bezier(.5,0,.5,1) infinite}
   @keyframes scorre{
     0%{transform:translateX(-100%)}
-    100%{transform:translateX(363%)}
+    100%{transform:translateX(485%)}
   }
   @media (prefers-reduced-motion:reduce){
     .onda,.corsa{animation:none}
@@ -132,12 +151,20 @@ function pagina(titolo: string, sotto: string): string {
   }
 </style>
 <div class="telaio">
-  <svg viewBox="0 0 100 100" aria-hidden="true">
-    <polyline class="profilo" points="${punti}" />
-    ${lineette}
-  </svg>
-  <p><b>${titolo}</b>${sotto}</p>
-  <div class="binario"><div class="corsa"></div></div>
+  <div class="corpo">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <polyline class="profilo" points="${punti}" />
+      ${lineette}
+    </svg>
+    <div class="testi">
+      <p class="nome">PulseTalk</p>
+      <p class="versione">${versione}</p>
+    </div>
+  </div>
+  <div class="fondo">
+    <p><b>${titolo}</b>${sotto}</p>
+    <div class="binario"><div class="corsa"></div></div>
+  </div>
 </div>`
 }
 
@@ -192,16 +219,28 @@ let aperta: BrowserWindow | null = null
  * si e' riusciti a mostrare un'animazione.
  */
 export async function mostraSchermataAggiornamento(
-  fase: 'esce' | 'rientra' = 'esce'
+  fase: 'esce' | 'rientra' = 'esce',
+  /**
+   * La versione da scrivere sulla targa.
+   *
+   * In uscita e' quella che **sta arrivando**, e va passata: qui `getVersion()`
+   * risponde ancora la vecchia, cioe' proprio quella che si sta smettendo di
+   * usare. In entrata non serve: la nuova e' gia' installata ed e' questa.
+   */
+  versione: string = app.getVersion()
 ): Promise<void> {
   if (aperta) return
 
   aperta = new BrowserWindow({
-    width: 340,
-    height: 240,
+    width: 520,
+    height: 268,
     frame: false,
     resizable: false,
-    movable: false,
+    // Si sposta. Sta sopra a tutto e in mezzo allo schermo, cioe' proprio dove
+    // uno puo' avere qualcosa da leggere mentre aspetta: `movable` e la presa
+    // in CSS sono le due meta' della stessa cosa — senza il permesso qui,
+    // `-webkit-app-region: drag` non muove niente.
+    movable: true,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
@@ -219,10 +258,10 @@ export async function mostraSchermataAggiornamento(
   const finestra = aperta
   const [titolo, sotto] =
     fase === 'esce'
-      ? ['Sto installando l&rsquo;aggiornamento', 'PulseTalk si riapre da sola.']
-      : ['Aggiornamento installato', 'Sto riaprendo PulseTalk.']
+      ? [testo('Installing the update'), testo('PulseTalk reopens by itself.')]
+      : [testo('Update installed'), testo('Reopening PulseTalk.')]
   await finestra.loadURL(
-    `data:text/html;charset=utf-8,${encodeURIComponent(pagina(titolo, sotto))}`
+    `data:text/html;charset=utf-8,${encodeURIComponent(pagina(titolo, sotto, versione))}`
   )
 
   await new Promise<void>((risolvi) => {
@@ -252,6 +291,29 @@ export async function mostraSchermataAggiornamento(
       if (ritardo) clearTimeout(ritardo)
       finestra.removeListener('ready-to-show', vai)
       if (!finestra.isDestroyed()) finestra.show()
+      /*
+       * L'applicazione se ne va nello stesso istante in cui compare la targa.
+       *
+       * Prima non se ne andava: restava li' intera, con la targa appoggiata
+       * sopra, e spariva solo qualche decimo dopo insieme a tutto il resto.
+       * Il racconto che ne usciva era «e' comparso un riquadro e poi e'
+       * sparito tutto», che e' il contrario di quello che succede davvero.
+       * Nascondendola qui la sequenza si legge come e': l'app si chiude, resta
+       * la targa, e la targa dice cosa sta succedendo.
+       *
+       * Nascoste e non chiuse: chiuderle farebbe partire i loro `close`, e con
+       * essi il salvataggio e le disconnessioni, mentre `quitAndInstall` sta
+       * per fare la stessa cosa in ordine suo. Fra un attimo il processo muore
+       * comunque.
+       *
+       * Solo in uscita: al rientro le altre finestre non ci sono ancora, e
+       * quella vera deve poter comparire quando ha finito di caricare.
+       */
+      if (fase === 'esce') {
+        for (const altra of BrowserWindow.getAllWindows()) {
+          if (altra !== finestra && !altra.isDestroyed()) altra.hide()
+        }
+      }
       risolvi()
     }
 

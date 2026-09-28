@@ -18,6 +18,7 @@ import {
 } from '../permessi/catalogo.mjs';
 import { accessoAlloSpazio, richiedePermesso } from '../permessi.mjs';
 import { sgomberaChiNonPuoPiu } from '../sgombero.mjs';
+import { frase, riempi } from '../frasi.mjs';
 
 /** Un colore vero, o niente. Serve solo a disegnare il pallino accanto al nome. */
 function colorePulito(grezzo) {
@@ -86,17 +87,17 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const { nome, colore = null, permessi = [], priorita = 10 } = richiesta.body ?? {};
       if (typeof nome !== 'string' || !nome.trim()) {
-        return risposta.code(400).send({ errore: 'serve un nome' });
+        return risposta.code(400).send({ errore: frase('a name is needed') });
       }
 
       const tinta = colorePulito(colore);
-      if (tinta === undefined) return risposta.code(400).send({ errore: 'colore non valido' });
+      if (tinta === undefined) return risposta.code(400).send({ errore: frase('invalid colour') });
 
       const chiesti = ripuliscePermessi(permessi);
       const mancanti = daNonRegalare(db, richiesta.utente, esito, chiesti);
       if (mancanti.length) {
         return risposta.code(403).send({
-          errore: `non puoi dare permessi che non hai: ${mancanti.join(', ')}`,
+          errore: riempi('you cannot give permissions you do not have: {permessi}', { permessi: mancanti.join(', ') }),
         });
       }
 
@@ -121,7 +122,7 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const ruolo = db.ruoli.ruolo(Number(richiesta.params.ruolo));
       if (!ruolo || ruolo.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'ruolo inesistente' });
+        return risposta.code(404).send({ errore: frase('role not found') });
       }
 
       const { nome, colore, permessi, priorita } = richiesta.body ?? {};
@@ -131,20 +132,20 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
       // sarebbe peggio che rifiutare.
       if (ruolo.tipo === 'admin' && permessi !== undefined) {
         return risposta.code(400).send({
-          errore: 'il ruolo Admin ha tutti i permessi per definizione: non si modificano',
+          errore: frase('the Admin role has every permission by definition: they cannot be changed'),
         });
       }
 
       const tinta = colore === undefined ? undefined : colorePulito(colore);
       if (tinta === undefined && colore !== undefined) {
-        return risposta.code(400).send({ errore: 'colore non valido' });
+        return risposta.code(400).send({ errore: frase('invalid colour') });
       }
 
       if (permessi !== undefined) {
         const mancanti = daNonRegalare(db, richiesta.utente, esito, ripuliscePermessi(permessi));
         if (mancanti.length) {
           return risposta.code(403).send({
-            errore: `non puoi dare permessi che non hai: ${mancanti.join(', ')}`,
+            errore: riempi('you cannot give permissions you do not have: {permessi}', { permessi: mancanti.join(', ') }),
           });
         }
       }
@@ -174,10 +175,10 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const ruolo = db.ruoli.ruolo(Number(richiesta.params.ruolo));
       if (!ruolo || ruolo.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'ruolo inesistente' });
+        return risposta.code(404).send({ errore: frase('role not found') });
       }
       if (ruolo.tipo !== 'custom') {
-        return risposta.code(400).send({ errore: 'i ruoli predefiniti non si cancellano' });
+        return risposta.code(400).send({ errore: frase('default roles cannot be deleted') });
       }
 
       db.ruoli.elimina(ruolo.id);
@@ -201,22 +202,22 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const ruolo = db.ruoli.ruolo(Number(richiesta.params.ruolo));
       if (!ruolo || ruolo.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'ruolo inesistente' });
+        return risposta.code(404).send({ errore: frase('role not found') });
       }
       if (ruolo.tipo === 'base') {
-        return risposta.code(400).send({ errore: 'il ruolo base ce l\'hanno gia\' tutti' });
+        return risposta.code(400).send({ errore: frase('everyone already has the base role') });
       }
 
       const chi = Number(richiesta.body?.utente);
       if (!db.ruoloNelloSpazio(esito.spazio.id, { id: chi, ruolo: 'membro' })) {
-        return risposta.code(404).send({ errore: 'questa persona non e\' in questo spazio' });
+        return risposta.code(404).send({ errore: frase('this person is not in this space') });
       }
 
       // Dare un ruolo che concede piu' di quanto si abbia sarebbe un modo
       // elegante di promuoversi passando da un'altra persona.
       const mancanti = daNonRegalare(db, richiesta.utente, esito, ruolo.tipo === 'admin' ? PERMESSI : ruolo.permessi);
       if (mancanti.length) {
-        return risposta.code(403).send({ errore: 'questo ruolo da\' piu\' di quanto tu abbia' });
+        return risposta.code(403).send({ errore: frase('this role gives more than you have') });
       }
 
       db.ruoli.assegna(ruolo.id, chi);
@@ -235,14 +236,14 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const ruolo = db.ruoli.ruolo(Number(richiesta.params.ruolo));
       if (!ruolo || ruolo.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'ruolo inesistente' });
+        return risposta.code(404).send({ errore: frase('role not found') });
       }
 
       const chi = Number(richiesta.params.utente);
       // Il proprietario non si spoglia: e' l'unico modo di garantire che
       // rimanga sempre qualcuno capace di rimettere a posto i permessi.
       if (chi === esito.spazio.proprietario && ruolo.tipo === 'admin') {
-        return risposta.code(400).send({ errore: 'il proprietario resta admin' });
+        return risposta.code(400).send({ errore: frase('the owner stays admin') });
       }
 
       db.ruoli.togli(ruolo.id, chi);
@@ -274,17 +275,17 @@ export function rotteRuoli(app, { db, eventi, presenze = null }) {
 
       const { tipo, soggetto, consenti = [], nega = [] } = richiesta.body ?? {};
       if (tipo !== 'ruolo' && tipo !== 'utente') {
-        return risposta.code(400).send({ errore: 'il tipo dev\'essere ruolo o utente' });
+        return risposta.code(400).send({ errore: frase('the type must be role or user') });
       }
 
       const chi = Number(soggetto);
       if (tipo === 'ruolo') {
         const ruolo = db.ruoli.ruolo(chi);
         if (!ruolo || ruolo.spazio !== esito.spazio.id) {
-          return risposta.code(404).send({ errore: 'ruolo inesistente' });
+          return risposta.code(404).send({ errore: frase('role not found') });
         }
       } else if (!db.ruoloNelloSpazio(esito.spazio.id, { id: chi, ruolo: 'membro' })) {
-        return risposta.code(404).send({ errore: 'questa persona non e\' in questo spazio' });
+        return risposta.code(404).send({ errore: frase('this person is not in this space') });
       }
 
       db.ruoli.impostaOverride(esito.ambito, esito.bersaglio, {
@@ -345,7 +346,7 @@ function daNonRegalare(db, utente, esito, chiesti) {
 function controllaAmbito(db, richiesta, permesso) {
   const ambito = richiesta.params.ambito;
   if (ambito !== 'categoria' && ambito !== 'canale') {
-    return { errore: 'ambito sconosciuto', stato: 404 };
+    return { errore: frase('unknown scope'), stato: 404 };
   }
 
   const esito = richiedePermesso(db, richiesta.utente, { spazio: richiesta.params.spazio }, permesso);
@@ -354,7 +355,7 @@ function controllaAmbito(db, richiesta, permesso) {
   const bersaglio = Number(richiesta.params.bersaglio);
   const riga = ambito === 'categoria' ? db.categoria(bersaglio) : db.canale(bersaglio);
   if (!riga || riga.spazio !== esito.spazio.id) {
-    return { errore: `${ambito} inesistente`, stato: 404 };
+    return { errore: riempi('{cosa} not found', { cosa: ambito }), stato: 404 };
   }
 
   return { ...esito, ambito, bersaglio };

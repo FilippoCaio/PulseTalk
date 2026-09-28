@@ -7,10 +7,20 @@ import type {
   Prova,
   StatoIstanza
 } from './lib/api'
-import { Avviso, Bottone, Campo, classiInput, Conferma, Interruttore, Sezione } from './ui'
+import {
+  Avviso,
+  Bottone,
+  Campo,
+  classiInput,
+  Conferma,
+  Interruttore,
+  Sezione,
+  Tendina
+} from './ui'
 import { OreDiTutti } from './Ore'
 import { Scintille, Spunta } from './icone'
 import { ContenutoInviti } from './atrio/Inviti'
+import { frase, usaT } from './lib/usaLingua'
 
 /**
  * Collegare i servizi esterni da dentro l'applicazione.
@@ -48,6 +58,7 @@ export function ImpostazioniServer({
   api: Api
   server: string
 }): React.JSX.Element {
+  const { t } = usaT()
   const [stato, setStato] = useState<StatoIstanza | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   /** Cosa e' stato toccato ma non ancora pubblicato, per chiave. */
@@ -105,8 +116,8 @@ export function ImpostazioniServer({
     }
   }
 
-  if (errore && !stato) return <Avviso>{errore}</Avviso>
-  if (!stato) return <p className="respiro text-sm text-testo-3">carico…</p>
+  if (errore && !stato) return <Avviso>{t(errore)}</Avviso>
+  if (!stato) return <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
 
   const daPubblicare = Object.keys(bozza)
   const quanti = daPubblicare.length
@@ -126,14 +137,14 @@ export function ImpostazioniServer({
       <div className="sticky -top-5 z-10 -mx-5 -mt-5 border-b border-bordo bg-fondo-2 px-5 pt-5 pb-3">
         <div className="flex flex-wrap gap-1">
           <Linguetta
-            nome="Inviti"
+            nome={t('Invites')}
             attiva={scheda === SCHEDA_INVITI}
             premi={() => setScheda(SCHEDA_INVITI)}
           />
           {stato.categorie.map((c) => (
             <Linguetta
               key={c.id}
-              nome={c.nome}
+              nome={t(c.nome)}
               attiva={scheda === c.id}
               inSospeso={daPubblicare.some((k) => schedaDi(k) === c.id)}
               premi={() => setScheda(c.id)}
@@ -142,7 +153,7 @@ export function ImpostazioniServer({
         </div>
       </div>
 
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       {/* -- Gli inviti ---------------------------------------------------- */}
       {scheda === SCHEDA_INVITI && <ContenutoInviti api={api} server={server} />}
@@ -151,8 +162,8 @@ export function ImpostazioniServer({
       {categoria && (
         <>
           <div>
-            <h3 className="font-semibold">{categoria.nome}</h3>
-            <p className="mt-0.5 text-xs leading-relaxed text-testo-3">{categoria.sotto}</p>
+            <h3 className="font-semibold">{t(categoria.nome)}</h3>
+            <p className="mt-0.5 text-xs leading-relaxed text-testo-3">{t(categoria.sotto)}</p>
           </div>
 
           <ChiPortaLaChiave
@@ -165,7 +176,7 @@ export function ImpostazioniServer({
           {stato.gruppi
             .filter((g) => g.categoria === categoria.id)
             .map((gruppo) => (
-              <Sezione key={gruppo.id} titolo={gruppo.nome} sotto={gruppo.sotto}>
+              <Sezione key={gruppo.id} titolo={t(gruppo.nome)} sotto={t(gruppo.sotto)}>
                 {stato.campi
                   .filter((c) => c.gruppo === gruppo.id)
                   .map((campo) => (
@@ -192,8 +203,8 @@ export function ImpostazioniServer({
               chiedendo. */}
           {PROVE[categoria.id] && (
             <Sezione
-              titolo="Prova"
-              sotto="Chiede davvero qualcosa al servizio, con la configurazione gia' pubblicata."
+              titolo={t('Test')}
+              sotto={t('Actually asks the service something, with the configuration as published.')}
             >
               <div className="flex flex-wrap items-center gap-2">
                 {PROVE[categoria.id].map(({ cosa, etichetta }) => (
@@ -202,7 +213,7 @@ export function ImpostazioniServer({
                     tono="fantasma"
                     onClick={() => void chiedi(api.provaImpostazioniIstanza(cosa), setProva)}
                   >
-                    {etichetta}
+                    {t(etichetta)}
                   </Bottone>
                 ))}
               </div>
@@ -221,24 +232,26 @@ export function ImpostazioniServer({
         <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-bordo bg-fondo-2 px-5 pt-3 pb-5">
           <Bottone tono="vivo" disabled={inCorso || quanti === 0} onClick={() => setChiede(true)}>
             {inCorso
-              ? 'pubblico…'
-              : quanti
-                ? `Pubblica ${quanti} ${quanti === 1 ? 'campo' : 'campi'}`
-                : 'Pubblica sul server'}
+              ? t('publishing...')
+              : quanti === 0
+                ? t('Publish to the server')
+                : quanti === 1
+                  ? t('Publish 1 field')
+                  : t('Publish {quanti} fields', { quanti })}
           </Bottone>
           {quanti > 0 && (
             <Bottone tono="fantasma" onClick={() => setBozza({})}>
-              Annulla
+              {t('Cancel')}
             </Bottone>
           )}
           {quanti > 0 ? (
             <span className="text-xs text-testo-3">
-              scritto qui, non ancora sul server
+              {t('written here, not on the server yet')}
             </span>
           ) : pubblicato ? (
             <span className="flex items-center gap-1.5 text-xs text-ok">
               <Spunta className="h-3.5 w-3.5" />
-              pubblicato, e gia&apos; attivo
+              {t('published, and already active')}
             </span>
           ) : null}
         </div>
@@ -251,26 +264,27 @@ export function ImpostazioniServer({
           costa meno di una volta sola fatta per sbaglio. */}
       {chiede && (
         <Conferma
-          titolo={quanti === 1 ? 'Pubblicare questo campo?' : `Pubblicare questi ${quanti} campi?`}
+          titolo={
+            quanti === 1
+              ? t('Publish this field?')
+              : t('Publish these {quanti} fields?', { quanti })
+          }
           testo={
             <>
               <span className="block">
-                Vanno sul server e valgono per tutti da subito, senza riavvii:{' '}
-                {daPubblicare
-                  .map((k) => perChiave.get(k)?.etichetta ?? k)
-                  .join(', ')}
-                .
+                {t('They go to the server and apply to everyone straight away, with no restarts: {quali}.', {
+                  quali: daPubblicare.map((k) => t(perChiave.get(k)?.etichetta ?? k)).join(', ')
+                })}
               </span>
               {daPubblicare.some((k) => perChiave.get(k)?.segreta) && (
                 <span className="mt-2 block">
-                  Fra questi c&apos;e&apos; una chiave segreta: una volta pubblicata non torna piu&apos;
-                  indietro leggibile, nemmeno a te. Da qui in avanti ne vedrai solo le ultime quattro
-                  cifre.
+                  {t('One of these is a secret key: once published it never comes back readable, not even to you. From here on you will only see its last four characters.'
+                  )}
                 </span>
               )}
             </>
           }
-          azione="Pubblica"
+          azione={t('Publish')}
           conferma={() => {
             setChiede(false)
             void pubblica()
@@ -294,6 +308,7 @@ function Linguetta({
   inSospeso?: boolean
   premi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   return (
     <button
       onClick={premi}
@@ -303,7 +318,7 @@ function Linguetta({
     >
       {nome}
       {inSospeso && (
-        <span className="h-1.5 w-1.5 rounded-full bg-vivo" title="ci sono modifiche non pubblicate" />
+        <span className="h-1.5 w-1.5 rounded-full bg-vivo" title={t('there are unpublished changes')} />
       )}
     </button>
   )
@@ -327,14 +342,15 @@ function ChiPortaLaChiave({
   bozza: string | undefined
   scrivi: (valore: string) => void
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const personale = categoria.personale
 
   if (!personale) {
     if (!categoria.senzaPersonale) return null
     return (
       <div className="rounded-lg border border-bordo bg-fondo px-3.5 py-2.5">
-        <p className="text-sm">Una chiave sola, quella del server.</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-testo-3">{categoria.senzaPersonale}</p>
+        <p className="text-sm">{t('A single key, the server’s own.')}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-testo-3">{t(categoria.senzaPersonale)}</p>
       </div>
     )
   }
@@ -348,8 +364,8 @@ function ChiPortaLaChiave({
       <Interruttore
         acceso={acceso}
         cambia={(v) => scrivi(v ? personale.acceso[0].valore : personale.spento)}
-        titolo={personale.titolo}
-        sotto={personale.sotto}
+        titolo={t(personale.titolo)}
+        sotto={t(personale.sotto)}
       />
 
       {acceso && (
@@ -364,26 +380,54 @@ function ChiPortaLaChiave({
                 onChange={() => scrivi(modo.valore)}
               />
               <span className="text-sm">
-                {modo.nome}
+                {t(modo.nome)}
                 <span className="mt-0.5 block text-xs leading-relaxed text-testo-3">
-                  {modo.sotto}
+                  {t(modo.sotto)}
                 </span>
               </span>
             </label>
           ))}
           <p className="text-xs text-testo-3">
-            Chi vuole la sua la collega da «{personale.dove}», nelle proprie impostazioni.
+            {t('Whoever wants their own connects it from «{dove}», in their own settings.', { dove: t(personale.dove) })}
           </p>
         </div>
       )}
 
       {bozza !== undefined && (
         <p className="text-xs text-vivo">
-          da pubblicare — finche&apos; non premi «Pubblica», sul server vale ancora quello di prima.
+          {t('to publish — until you press «Publish», the server still holds the previous one.')}
         </p>
       )}
     </div>
   )
+}
+
+/**
+ * Le due meta' della stessa conversione, per i campi numerici.
+ *
+ * Il valore che viaggia e che finisce in tabella e' sempre quello della
+ * variabile d'ambiente — 50000000 — perche' chi guarda il pannello e chi
+ * guarda il docker-compose devono leggere la stessa cosa. Quello che si
+ * *mostra* e' il numero in cui la gente pensa: 50, con «Mbit/s» scritto
+ * accanto. La divisione avviene qui e in nessun altro posto.
+ *
+ * Un campo vuoto resta vuoto in entrambe le direzioni: vuol dire "ci ripenso",
+ * cancella la riga sul server e fa riemergere il valore del container. Zero e'
+ * un'altra cosa — su «Persone in una stanza» vuol dire "nessun limite" — e
+ * infatti passa.
+ */
+function perLoSchermo(campo: CampoIstanza, valore: string): string {
+  if (valore === '') return ''
+  const n = Number(valore)
+  if (!Number.isFinite(n)) return valore
+  return String(n / (campo.fattore ?? 1))
+}
+
+function perIlServer(campo: CampoIstanza, scritto: string): string {
+  if (scritto.trim() === '') return ''
+  const n = Number(scritto)
+  if (!Number.isFinite(n)) return scritto
+  return String(Math.round(n * (campo.fattore ?? 1)))
 }
 
 /**
@@ -402,37 +446,54 @@ function CampoServizio({
   bozza: string | undefined
   scrivi: (valore: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const valore = bozza ?? campo.valore
   const toccato = bozza !== undefined
 
   const provenienza = toccato
-    ? 'da pubblicare'
+    ? t('to publish')
     : campo.origine === 'pannello'
-      ? 'sul server'
+      ? t('on the server')
       : campo.origine === 'container'
-        ? 'dal container'
+        ? t('from the container')
         : null
 
   return (
-    <Campo etichetta={campo.etichetta} aiuto={campo.aiuto}>
+    <Campo etichetta={t(campo.etichetta)} aiuto={t(campo.aiuto)}>
       <div className="flex items-center gap-2">
         {campo.tipo === 'scelta' ? (
-          <select className={classiInput} value={valore} onChange={(e) => scrivi(e.target.value)}>
+          <Tendina className={classiInput} valore={valore} cambia={scrivi}>
             {(campo.valori ?? []).map((v) => (
               <option key={v} value={v}>
                 {v}
               </option>
             ))}
-          </select>
+          </Tendina>
         ) : campo.tipo === 'interruttore' ? (
-          <select
+          <Tendina
             className={classiInput}
-            value={valore ? 'si' : 'no'}
-            onChange={(e) => scrivi(e.target.value === 'si' ? '1' : '')}
+            valore={valore ? 'si' : 'no'}
+            cambia={(v) => scrivi(v === 'si' ? '1' : '')}
           >
-            <option value="no">Spenta</option>
-            <option value="si">Accesa</option>
-          </select>
+            <option value="no">{t('Off')}</option>
+            <option value="si">{t('On')}</option>
+          </Tendina>
+        ) : campo.tipo === 'numero' ? (
+          <>
+            <input
+              className={classiInput}
+              type="number"
+              value={perLoSchermo(campo, valore)}
+              min={campo.min ?? undefined}
+              max={campo.max ?? undefined}
+              step={campo.passo ?? undefined}
+              onChange={(e) => scrivi(perIlServer(campo, e.target.value))}
+              placeholder={t(campo.esempio ?? '')}
+            />
+            {campo.unita && (
+              <span className="shrink-0 text-xs whitespace-nowrap text-testo-3">{campo.unita}</span>
+            )}
+          </>
         ) : (
           <input
             className={classiInput}
@@ -443,15 +504,15 @@ function CampoServizio({
             onChange={(e) => scrivi(e.target.value)}
             placeholder={
               campo.segreta && campo.impostata
-                ? `impostata, finisce con ${campo.coda ?? '····'} — scrivi per sostituirla`
-                : (campo.esempio ?? '')
+                ? t('set, ends in {coda} — type to replace it', { coda: campo.coda ?? '····' })
+                : t(campo.esempio ?? '')
             }
           />
         )}
 
         {provenienza && (
           <span
-            className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] whitespace-nowrap ${
+            className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[calc(10px*var(--pt-testo-scala))] whitespace-nowrap ${
               toccato ? 'border-vivo/40 bg-vivo/10 text-vivo' : 'border-bordo text-testo-3'
             }`}
           >
@@ -466,6 +527,7 @@ function CampoServizio({
 // -- Il pannello di chiunque --------------------------------------------------
 
 export function MiaAi({ api }: { api: Api }): React.JSX.Element {
+  const { t } = usaT()
   const [stato, setStato] = useState<MiaChiaveAi | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   const [chiave, setChiave] = useState('')
@@ -490,19 +552,18 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
       .catch((e) => setErrore((e as Error).message))
   }, [api])
 
-  if (errore && !stato) return <Avviso>{errore}</Avviso>
-  if (!stato) return <p className="respiro text-sm text-testo-3">carico…</p>
+  if (errore && !stato) return <Avviso>{t(errore)}</Avviso>
+  if (!stato) return <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
 
   // Con la chiave dell'istanza qui non c'e' niente da fare, e dirlo e' meglio
   // che far sparire la sezione: chi ne ha sentito parlare la cerca, e non
   // trovarla non spiega niente.
   if (!stato.serve) {
     return (
-      <Sezione titolo="La mia chiave AI" sotto="Su questo server la mette l'amministratore.">
+      <Sezione titolo={t('My AI key')} sotto={t('On this server the administrator sets it.')}>
         <p className="text-sm text-testo-2">
-          L&apos;AI di questo server usa una chiave sola, per tutti, e non c&apos;e&apos; niente da
-          collegare da qui. Se preferisci usare la tua, chiedi a chi amministra di accendere
-          «ognuno porta la propria» nelle impostazioni del server.
+          {t('This server’s AI uses a single key for everyone, and there is nothing to connect from here. If you would rather use your own, ask an admin to switch on «everyone brings their own» in the server settings.'
+          )}
         </p>
       </Sezione>
     )
@@ -543,27 +604,25 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
 
   return (
     <>
-      {errore && <Avviso>{errore}</Avviso>}
+      {errore && <Avviso>{t(errore)}</Avviso>}
 
       <Sezione
-        titolo="La mia chiave AI"
+        titolo={t('My AI key')}
         sotto={
           stato.modo === 'utente'
-            ? "Su questo server l'AI la porta ognuno per se': senza la tua, per te resta spenta."
-            : 'Su questo server puoi usare la tua. Senza, ricadi su quella di casa.'
+            ? t('On this server everyone brings their own AI: without yours, it stays off for you.')
+            : t('On this server you can use your own. Without one, you fall back on the house key.')
         }
       >
         {/* La differenza con il pannello del server, detta una volta: qui non
             c'e' niente da pubblicare, e quello che si scrive resta scritto. */}
         <p className="text-xs leading-relaxed text-testo-3">
-          Quello che metti qui resta nelle <strong>tue</strong> impostazioni: si salva premendo
-          «Collega» e ci rimane, senza mandarlo a nessun altro. Nessuno degli altri iscritti lo
-          vede, e non cambia niente per loro.
+          {t('What you put here stays in your own settings: it is saved by pressing «Connect» and stays there, without being sent to anyone else. None of the other members see it, and nothing changes for them.')}
         </p>
 
         <Campo
-          etichetta="Chiave"
-          aiuto="Resta sul server, che e' chi chiama il modello. Nessun altro la puo' usare, e non torna piu' indietro leggibile — nemmeno a te."
+          etichetta={t('Key')}
+          aiuto={t('It stays on the server, which is what calls the model. Nobody else can use it, and it never comes back readable -- not even to you.')}
         >
           <div className="flex items-center gap-2">
             <input
@@ -575,27 +634,27 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
               onChange={(e) => setChiave(e.target.value)}
               placeholder={
                 stato.collegata
-                  ? `collegata, finisce con ${stato.coda ?? '····'} — scrivi per sostituirla`
+                  ? t('connected, ends in {coda} — type to replace it', { coda: stato.coda ?? '····' })
                   : 'sk-…'
               }
             />
             {(chiave.trim() || stato.collegata) && (
               <span
-                className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] whitespace-nowrap ${
+                className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[calc(10px*var(--pt-testo-scala))] whitespace-nowrap ${
                   chiave.trim()
                     ? 'border-vivo/40 bg-vivo/10 text-vivo'
                     : 'border-bordo text-testo-3'
                 }`}
               >
-                {chiave.trim() ? 'da salvare' : 'salvata qui'}
+                {chiave.trim() ? t('to save') : t('saved here')}
               </span>
             )}
           </div>
         </Campo>
 
         <Campo
-          etichetta="Indirizzo del servizio"
-          aiuto={`Vuoto vuol dire quello di casa: ${stato.predefiniti.baseUrl}. Cambialo se la tua chiave e' di un altro servizio.`}
+          etichetta={t('Service address')}
+          aiuto={t('Empty means the default one: {indirizzo}. Change it if your key belongs to another service.', { indirizzo: stato.predefiniti.baseUrl })}
         >
           <input
             className={classiInput}
@@ -606,7 +665,7 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
           />
         </Campo>
 
-        <Campo etichetta="Modello di trascrizione" aiuto="Vuoto vuol dire quello di casa.">
+        <Campo etichetta={t('Transcription model')} aiuto={t('Empty means the local one.')}>
           <input
             className={classiInput}
             value={sttModel}
@@ -616,7 +675,7 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
           />
         </Campo>
 
-        <Campo etichetta="Modello di chat" aiuto="Vuoto vuol dire quello di casa.">
+        <Campo etichetta={t('Chat model')} aiuto={t('Empty means the local one.')}>
           <input
             className={classiInput}
             value={chatModel}
@@ -628,7 +687,7 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
 
         <div className="flex flex-wrap items-center gap-2">
           <Bottone tono="vivo" disabled={inCorso || !chiave.trim()} onClick={() => void salva()}>
-            {inCorso ? 'salvo…' : stato.collegata ? 'Sostituisci' : 'Collega'}
+            {inCorso ? t('saving…') : stato.collegata ? t('Replace') : t('Connect')}
           </Bottone>
           {stato.collegata && (
             <>
@@ -636,10 +695,10 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
                 tono="fantasma"
                 onClick={() => void chiedi(api.provaMiaChiaveAi('trascrizione'), setProva)}
               >
-                Prova la trascrizione
+                {t('Test the transcription')}
               </Bottone>
               <Bottone tono="fantasma" disabled={inCorso} onClick={() => void scollega()}>
-                Scollega
+                {t('Disconnect')}
               </Bottone>
             </>
           )}
@@ -650,11 +709,11 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
         {stato.collegata && (
           <p className="flex flex-wrap items-center gap-2 text-xs text-testo-3">
             <Scintille className="h-3.5 w-3.5 shrink-0 text-vivo" />
-            Con questa chiave hai:{' '}
+            {t('With this key you have:')}{' '}
             {Object.entries(stato.capacita)
               .filter(([, acceso]) => acceso)
               .map(([nome]) => nome)
-              .join(', ') || 'niente ancora'}
+              .join(', ') || t('nothing yet')}
           </p>
         )}
       </Sezione>
@@ -678,10 +737,10 @@ export function MiaAi({ api }: { api: Api }): React.JSX.Element {
  */
 const PROVE: Record<string, { cosa: 'chat' | 'trascrizione' | 'posta'; etichetta: string }[]> = {
   ai: [
-    { cosa: 'chat', etichetta: 'Prova la chat' },
-    { cosa: 'trascrizione', etichetta: 'Prova la trascrizione' }
+    { cosa: 'chat', etichetta: frase('Test the chat') },
+    { cosa: 'trascrizione', etichetta: frase('Test the transcription') }
   ],
-  posta: [{ cosa: 'posta', etichetta: 'Prova il collegamento' }]
+  posta: [{ cosa: 'posta', etichetta: frase('Test the connection') }]
 }
 
 async function chiedi(promessa: Promise<Prova>, mostra: (p: Prova) => void): Promise<void> {
@@ -693,16 +752,17 @@ async function chiedi(promessa: Promise<Prova>, mostra: (p: Prova) => void): Pro
 }
 
 function EsitoProva({ prova }: { prova: Prova | null }): React.JSX.Element | null {
+  const { t } = usaT()
   if (!prova) return null
   return prova.ok ? (
     <p className="flex items-start gap-2 text-sm text-ok">
       <Spunta className="mt-0.5 h-4 w-4 shrink-0" />
       <span>
-        Il servizio risponde.
+        {t('The service answers.')}
         {prova.risposta ? <span className="text-testo-3"> «{prova.risposta}»</span> : null}
       </span>
     </p>
   ) : (
-    <Avviso>{prova.errore ?? 'non ha funzionato'}</Avviso>
+    <Avviso>{prova.errore ?? t('it did not work')}</Avviso>
   )
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Api } from './api'
 import type { CompatibilitaClient, StatoAggiornamento } from '@shared/tipi'
 import { ponte } from '../ponte'
+import { frase, traduciOra } from './usaLingua'
 
 /**
  * Gli aggiornamenti visti dall'interfaccia.
@@ -98,7 +99,7 @@ export function usaAggiornamenti(api: Api | null): Aggiornamenti {
 }
 
 /**
- * La frase che descrive una fase, in italiano e senza gergo.
+ * La frase che descrive una fase, senza gergo, nella lingua accesa.
  *
  * Sta qui e non dentro al componente perche' la leggono in due — l'avviso e il
  * pannello — e due frasi diverse per lo stesso stato sono il modo piu' rapido
@@ -107,20 +108,20 @@ export function usaAggiornamenti(api: Api | null): Aggiornamenti {
 export function fraseAggiornamento(stato: StatoAggiornamento): string {
   switch (stato.fase) {
     case 'controllo':
-      return 'Controllo se c\'e\' una versione nuova…'
+      return traduciOra('Checking whether there is a new version…')
     case 'disponibile':
-      return `C'e' la ${stato.disponibile}. La tua e' la ${stato.versione}.`
+      return traduciOra('{nuova} is out. Yours is {tua}.', { nuova: stato.disponibile ?? '', tua: stato.versione })
     case 'scarico':
-      return `Scarico la ${stato.disponibile ?? 'nuova versione'}…`
+      return traduciOra('Downloading {versione}…', { versione: stato.disponibile ?? traduciOra('the new version') })
     case 'pronto':
-      return `La ${stato.disponibile ?? 'nuova versione'} e' pronta.`
+      return traduciOra('{versione} is ready.', { versione: stato.disponibile ?? traduciOra('The new version') })
     case 'aggiornato':
-      return 'Sei all\'ultima versione.'
+      return traduciOra('You are on the latest version.')
     case 'errore':
-      return stato.errore ?? 'Non sono riuscito a controllare.'
+      return traduciOra(stato.errore ?? frase('I could not check.'), stato.erroreValori)
     case 'nonSupportato':
-      return 'Questa e\' la versione portabile: si aggiorna sostituendo il file, che e\' poi il motivo per cui esiste un portabile.'
+      return traduciOra('This is the portable version: it is updated by replacing the file, which is the whole reason a portable exists.')
     default:
-      return `Stai usando la versione ${stato.versione}.`
+      return traduciOra('You are using version {versione}.', { versione: stato.versione })
   }
 }

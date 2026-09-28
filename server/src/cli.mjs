@@ -7,9 +7,11 @@
 
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { apriCassaforte } from './cassaforte.mjs';
 import { RUOLI } from './config.mjs';
 import { TalkDb } from './db.mjs';
 
@@ -35,6 +37,7 @@ PulseTalk — amministrazione
 
   pulse-talk spazi
   pulse-talk segreto
+  pulse-talk ore-dettaglio --settimana 2026-09-07
 
 Ruoli:
   ospite   entra e ascolta, non trasmette
@@ -46,6 +49,15 @@ non lo si annulla dall'app. Il massimo per uno che scade e' 365.
 
 Spazi e canali si creano dall'app: qui c'e' solo "spazi", che li elenca — serve
 a guardare cosa c'e' dentro al database senza aprirlo.
+
+"ore-dettaglio" riapre la busta cifrata di una settimana chiusa: in quale
+canale ognuno ha passato quelle ore, e col microfono in che stato. E' l'unico
+modo per rileggere quei file, e per questo esiste — una cassaforte senza il
+modo di tornare indietro e' un cestino. La chiave sta in <TALK_ROOT>/ore/.chiave
+e non va copiata insieme ai file: sono le due meta' della stessa cosa.
+
+Il totale delle ore invece non e' cifrato e si legge da solo, in
+<TALK_ROOT>/ore/settimana-<lunedi>.json.
 
 L'ambiente deve dire dove sta il database: TALK_ROOT (che implica
 <TALK_ROOT>/talk.db) oppure TALK_DB direttamente.
@@ -191,6 +203,45 @@ function comandoSegreto() {
   console.log('esserne avvisato.');
 }
 
+/**
+ * Riapre la busta cifrata di una settimana e la stampa in chiaro.
+ *
+ * Legge la cartella e non il database: il database ha gia' tutto e piu'
+ * fresco, ma fra due anni potrebbe non esserci piu' — e questi file sono
+ * scritti apposta per sopravvivergli. Serve TALK_ROOT, che e' dove sta anche
+ * la chiave.
+ */
+async function comandoOreDettaglio({ settimana }) {
+  const radice = process.env.TALK_ROOT ? resolve(process.env.TALK_ROOT) : null;
+  if (!radice) {
+    console.error('Serve TALK_ROOT: la busta e la sua chiave stanno in <TALK_ROOT>/ore/.');
+    process.exit(2);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(settimana ?? ''))) {
+    console.error('Serve --settimana con il lunedi\' di quella settimana, per esempio 2026-09-07.');
+    process.exit(2);
+  }
+
+  const cartella = join(radice, 'ore');
+  const percorso = join(cartella, `dettaglio-${settimana}.json`);
+  if (!existsSync(percorso)) {
+    console.error(`Non c'e' nessuna busta per quella settimana: ${percorso}`);
+    process.exit(1);
+  }
+
+  try {
+    const chiaro = await apriCassaforte(cartella).decifra(JSON.parse(await readFile(percorso, 'utf8')));
+    console.log(JSON.stringify(chiaro, null, 2));
+  } catch (errore) {
+    // Due cause, e vale la pena distinguerle: la chiave sbagliata e il file
+    // manomesso danno lo stesso errore da GCM, e senza questa riga sembra
+    // soltanto che il programma sia rotto.
+    console.error(`Non ho potuto aprirla: ${errore.message}`);
+    console.error('O la chiave in ore/.chiave non e\' quella con cui e\' stata scritta, o il file e\' stato toccato.');
+    process.exit(1);
+  }
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -202,6 +253,7 @@ const { values, positionals } = parseArgs({
     token: { type: 'string' },
     utente: { type: 'string' },
     stanza: { type: 'string' },
+    settimana: { type: 'string' },
     palco: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -220,6 +272,7 @@ switch (comando) {
   case 'revoca': comandoRevoca(values); break;
   case 'spazi': comandoSpazi(); break;
   case 'segreto': comandoSegreto(); break;
+  case 'ore-dettaglio': await comandoOreDettaglio(values); break;
   default:
     console.error(`Comando sconosciuto: ${comando}`);
     console.log(AIUTO);

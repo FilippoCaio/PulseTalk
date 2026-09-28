@@ -15,6 +15,7 @@
 // persone e il loro canale, e la garanzia che nessuno ci entri dentro: chi
 // amministra l'istanza qui non ha nessun potere in piu' degli altri, e
 // accessoAlCanale lo verifica guardando `spazi.sistema`.
+import { frase } from '../frasi.mjs';
 
 const ora = () => Math.floor(Date.now() / 1000);
 
@@ -82,8 +83,8 @@ export function creaDiretti(sql, db) {
      * dello spazio di sistema — a decidere chi puo' leggere.
      */
     conversazione(a, b) {
-      if (a === b) return { errore: 'non si scrive a se stessi' };
-      if (!db.utente(a) || !db.utente(b)) return { errore: 'questa persona non esiste' };
+      if (a === b) return { errore: frase('you cannot write to yourself') };
+      if (!db.utente(a) || !db.utente(b)) return { errore: frase('this person does not exist') };
 
       const [uno, due] = coppia(a, b);
       const gia = q.perCoppia.get(uno, due);
@@ -163,6 +164,11 @@ export function creaDiretti(sql, db) {
                   utente: profilo.utente,
                   avatar: profilo.avatar,
                   stato: profilo.stato ?? 'online',
+                  // Serve a `stati.visibile` per sapere se quello stato vale
+                  // ancora. Non esce di qui: la rotta lo toglie prima di
+                  // rispondere, perche' per quanto ancora uno restera'
+                  // invisibile e' esattamente cio' che non si dice.
+                  statoFino: profilo.statoFino ?? null,
                 }
               : null,
             ultimo: ultimo

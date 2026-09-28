@@ -28,6 +28,7 @@
 // resta scritta, e chi la riceve la rilegge quando vuole. Il filtro passa da
 // `stati.visibile`, che e' il posto unico dove quella regola vive — scriverla
 // una seconda volta qui dentro vorrebbe dire aspettare che le due divergano.
+import { frase } from './frasi.mjs';
 
 /** Quanto silenzio dopo un avviso, per la stessa persona. */
 const FINESTRA_MINUTI = 30;
@@ -36,9 +37,9 @@ const FINESTRA_MINUTI = 30;
 export const AVVISI = [
   {
     chiave: 'vocale',
-    nome: 'Quando qualcuno entra in un canale vocale',
+    nome: frase('When someone joins a voice channel'),
     sotto:
-      "Arriva solo se in quel momento non sei collegato, e al massimo una ogni mezz'ora: serve a farti sapere che ci sono, non a raccontarti la serata.",
+      frase('It only arrives if you are not connected at that moment, and at most one every half hour: it is there to let you know they are around, not to narrate the evening.'),
   },
 ];
 

@@ -18,6 +18,7 @@
 // Un provider dichiarato ma spento non e' rumore. E' la differenza fra "quel
 // servizio qui non c'e'" e "quel servizio non si puo' usare, ed ecco perche'":
 // senza, la stessa domanda torna ogni sei mesi.
+import { frase, riempi } from '../frasi.mjs';
 
 /**
  * @typedef {object} GeneratoreImmagini
@@ -52,9 +53,9 @@ export const PERCHANCE = {
   etichetta: 'Perchance',
   disponibile: false,
   motivo:
-    "Perchance non offre un'API pubblica: i suoi generatori di immagini sono finanziati dalla " +
-    'pubblicita\' mostrata sulla loro pagina, e il loro autore ha dichiarato che non e\' possibile ' +
-    'usarli da un\'API. Usarli lo stesso vorrebbe dire aggirare il modo in cui quel servizio si paga.',
+    frase(
+      'Perchance has no public API: its image generators are paid for by the ads shown on their page, and their author has stated that they cannot be used through an API. Using them anyway would mean getting around the way that service pays for itself.',
+    ),
   async genera() {
     throw errore(PERCHANCE.motivo, 501);
   },
@@ -69,10 +70,10 @@ function creaOpenai(config) {
     id: 'openai',
     etichetta: 'OpenAI',
     disponibile,
-    motivo: disponibile ? null : 'servono TALK_AI_API_KEY e TALK_AI_IMAGE_MODEL',
+    motivo: disponibile ? null : frase('TALK_AI_API_KEY and TALK_AI_IMAGE_MODEL are needed'),
 
     async genera({ prompt, signal }) {
-      if (!disponibile) throw errore('generazione immagini non configurata', 501);
+      if (!disponibile) throw errore(frase('image generation not configured'), 501);
       const controllo = AbortSignal.any([
         signal ?? new AbortController().signal,
         AbortSignal.timeout(ATTESA_MS),
@@ -88,13 +89,13 @@ function creaOpenai(config) {
         });
       } catch (e) {
         if (e.name === 'AbortError' || e.name === 'TimeoutError') {
-          throw errore('generazione annullata o scaduta', 504);
+          throw errore(frase('generation cancelled or timed out'), 504);
         }
-        throw errore('il servizio di generazione non risponde', 502);
+        throw errore(frase('the generation service does not respond'), 502);
       }
 
-      if (risposta.status === 429) throw errore('quota di generazione immagini esaurita', 429);
-      if (!risposta.ok) throw errore(`il servizio di generazione ha risposto ${risposta.status}`, 502);
+      if (risposta.status === 429) throw errore(frase('image generation quota used up'), 429);
+      if (!risposta.ok) throw errore(riempi('the generation service answered {stato}', { stato: risposta.status }), 502);
 
       const dati = await risposta.json();
       return daBase64(dati?.data?.[0]?.b64_json, config, 'openai');
@@ -118,10 +119,10 @@ function creaAutomatic1111(config) {
     id: 'automatic1111',
     etichetta: 'Stable Diffusion WebUI',
     disponibile,
-    motivo: disponibile ? null : 'serve TALK_IMMAGINI_URL con l\'indirizzo della WebUI',
+    motivo: disponibile ? null : frase('TALK_IMMAGINI_URL with the WebUI address is needed'),
 
     async genera({ prompt, signal }) {
-      if (!disponibile) throw errore('generazione immagini non configurata', 501);
+      if (!disponibile) throw errore(frase('image generation not configured'), 501);
       const controllo = AbortSignal.any([
         signal ?? new AbortController().signal,
         AbortSignal.timeout(ATTESA_MS),
@@ -145,21 +146,20 @@ function creaAutomatic1111(config) {
       } catch (e) {
         if (e.name === 'AbortError' || e.name === 'TimeoutError') {
           throw errore(
-            'la generazione ha impiegato troppo. Una scheda lenta puo\' metterci minuti: ' +
-              'prova ad abbassare TALK_IMMAGINI_PASSI.',
+            frase('the generation took too long. A slow card can take minutes: try lowering TALK_IMMAGINI_PASSI.'),
             504,
           );
         }
-        throw errore(`la WebUI non risponde su ${url}: e' accesa, e avviata con --api?`, 502);
+        throw errore(riempi('the WebUI does not respond on {url}: is it on, and started with --api?', { url }), 502);
       }
 
       if (risposta.status === 404) {
         throw errore(
-          'la WebUI risponde ma non ha l\'API: va avviata con il parametro --api.',
+          frase('the WebUI answers but has no API: it must be started with the --api parameter.'),
           502,
         );
       }
-      if (!risposta.ok) throw errore(`la WebUI ha risposto ${risposta.status}`, 502);
+      if (!risposta.ok) throw errore(riempi('the WebUI answered {stato}', { stato: risposta.status }), 502);
 
       const dati = await risposta.json();
       return daBase64(dati?.images?.[0], config, 'sd');
@@ -169,12 +169,12 @@ function creaAutomatic1111(config) {
 
 /** Da base64 a byte, con i controlli che valgono per chiunque disegni. */
 function daBase64(b64, config, etichetta) {
-  if (!b64) throw errore('il servizio non ha restituito i byte dell\'immagine', 502);
+  if (!b64) throw errore(frase('the service did not return the image bytes'), 502);
   // Alcune WebUI antepongono il data URL: si taglia invece di rifiutare.
   const pulito = String(b64).replace(/^data:image\/\w+;base64,/, '');
   const corpo = Buffer.from(pulito, 'base64');
   if (!corpo.length || corpo.length > config.limiti.allegatoMax) {
-    throw errore('immagine generata non valida o troppo grande', 502);
+    throw errore(frase('generated image invalid or too big'), 502);
   }
   return { corpo, tipo: 'image/png', nome: `immagine-${etichetta}-${Date.now()}.png` };
 }
@@ -193,10 +193,10 @@ export function creaGeneratoreImmagini(config) {
 
   if (scelta !== 'auto') {
     const chiesto = [...disponibili, PERCHANCE].find((p) => p.id === scelta);
-    return chiesto ?? nessuno(`provider di immagini sconosciuto: ${scelta}`);
+    return chiesto ?? nessuno(riempi('unknown image provider: {nome}', { nome: scelta }));
   }
 
-  return disponibili.find((p) => p.disponibile) ?? disponibili[0] ?? nessuno('niente configurato');
+  return disponibili.find((p) => p.disponibile) ?? disponibili[0] ?? nessuno(frase('nothing configured'));
 }
 
 /** Tutti quelli che esistono, per poterli elencare e spiegare. */

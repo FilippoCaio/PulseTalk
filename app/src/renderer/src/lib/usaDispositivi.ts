@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Impostazioni } from '@shared/tipi'
+import { frase, traduciOra } from './usaLingua'
 
 /**
  * L'elenco di microfoni, camere e altoparlanti, con i nomi veri.
@@ -80,22 +81,22 @@ const CAMPI: Record<
 > = {
   microfono: {
     tipo: 'audioinput',
-    come: 'Il microfono scelto',
-    senzaNome: 'Microfono senza nome',
+    come: frase('The chosen microphone'),
+    senzaNome: frase('Unnamed microphone'),
     id: (i) => i.microfonoId,
     nome: (i) => i.microfonoNome
   },
   altoparlante: {
     tipo: 'audiooutput',
-    come: 'Gli altoparlanti scelti',
-    senzaNome: 'Uscita senza nome',
+    come: frase('The chosen speakers'),
+    senzaNome: frase('Unnamed output'),
     id: (i) => i.altoparlanteId,
     nome: (i) => i.altoparlanteNome
   },
   camera: {
     tipo: 'videoinput',
-    come: 'La camera scelta',
-    senzaNome: 'Camera senza nome',
+    come: frase('The chosen camera'),
+    senzaNome: frase('Unnamed camera'),
     id: (i) => i.cameraId,
     nome: (i) => i.cameraNome
   }
@@ -245,7 +246,7 @@ export function vociTendina(
   if (assente(elenco, campo, impostazioni)) {
     voci.push({
       id: c.id(impostazioni)!,
-      nome: `${c.nome(impostazioni) ?? c.senzaNome} — non collegato`,
+      nome: traduciOra('{nome} — not connected', { nome: c.nome(impostazioni) ?? c.senzaNome }),
       assente: true
     })
   }
@@ -303,8 +304,14 @@ export function fraseMancanti(mancanti: DispositivoMancante[]): string {
     .map((t, i) => (i === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1)))
 
   return pezzi.length === 1
-    ? `${pezzi[0]} non risponde: al suo posto sta andando il predefinito di Windows. La scelta resta salvata — ricollegandolo, torna com'era.`
-    : `${pezzi.join(' e ')} non rispondono: al loro posto stanno andando i predefiniti di Windows. Le scelte restano salvate — ricollegandoli, tornano come erano.`
+    ? traduciOra(
+        '{nome} does not respond: the Windows default is running in its place. The choice stays saved — plug it back in and it goes back to how it was.',
+        { nome: pezzi[0] }
+      )
+    : traduciOra(
+        '{nomi} do not respond: the Windows defaults are running in their place. The choices stay saved — plug them back in and they go back to how they were.',
+        { nomi: pezzi.join(traduciOra(' and ')) }
+      )
 }
 
 /**

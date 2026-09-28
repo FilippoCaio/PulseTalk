@@ -1,6 +1,6 @@
 {
   "name": "pulse-talk",
-  "version": "0.11.9",
+  "version": "0.11.105",
   "description": "Voce, video e schermo senza i tetti di Discord, sul tuo NAS",
   "type": "module",
   "main": "./out/main/index.js",
@@ -10,6 +10,8 @@
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "start": "electron-vite preview",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:voce": "node --test test/voce.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "build:web": "vite build --config vite.web.config.ts",
     "dev:web": "vite --config vite.web.config.ts",
@@ -40,6 +42,7 @@
     "vite": "^7.3.6"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@capacitor/android": "6.2.1",
     "@capacitor/app": "6.0.3",
     "@capacitor/browser": "6.0.6",

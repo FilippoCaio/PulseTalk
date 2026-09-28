@@ -438,3 +438,150 @@ describe('il catalogo delle impostazioni sta in piedi', () => {
     }
   });
 });
+
+// I tetti della chiamata sono l'unica cosa del pannello che i client leggono
+// da soli, da GET /api/config, invece di subirla dal server. Il modo in cui
+// possono andare male e' tutto loro: si salvano, il pannello dice di si', e
+// nessuna applicazione li riceve fino al riavvio del container — perche' le
+// rotte hanno in mano la `config` di quando sono state montate.
+describe('i tetti della chiamata', () => {
+  it('quello scritto dal pannello vale subito, senza riavviare niente', async (t) => {
+    const { talk, base } = await conServer(t);
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    const prima = await (await capo.chiama('/api/config')).json();
+    assert.equal(prima.limiti.bitrateSchermo, 50_000_000);
+
+    const scritto = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_BITRATE_SCHERMO: '20000000' } }),
+    });
+    assert.equal(scritto.status, 200);
+
+    const dopo = await (await capo.chiama('/api/config')).json();
+    assert.equal(dopo.limiti.bitrateSchermo, 20_000_000, 'la rotta serve ancora il tetto di prima');
+  });
+
+  it('la scelta su cosa lasciar cadere arriva ai client', async (t) => {
+    const { talk, base } = await conServer(t);
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    const prima = await (await capo.chiama('/api/config')).json();
+    assert.equal(prima.limiti.preferisciFps, true, 'di default si tiene il movimento');
+
+    await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_DEGRADAZIONE_SCHERMO: 'nitidezza' } }),
+    });
+
+    const dopo = await (await capo.chiama('/api/config')).json();
+    assert.equal(dopo.limiti.preferisciFps, false);
+  });
+
+  it('zero persone vuol dire nessun limite, e si salva come tutti gli altri', async (t) => {
+    const { talk, base } = await conServer(t, { TALK_MAX_PERSONE: '12' });
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    assert.equal((await (await capo.chiama('/api/config')).json()).limiti.personePerStanza, 12);
+
+    // "0" non e' un campo vuoto: vuol dire "nessun limite", e deve vincere sul
+    // 12 del container invece di farlo riemergere.
+    const scritto = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_PERSONE: '0' } }),
+    });
+    assert.equal(scritto.status, 200);
+    assert.equal((await (await capo.chiama('/api/config')).json()).limiti.personePerStanza, 0);
+  });
+
+  it('le condivisioni insieme si cambiano dal pannello, e arrivano ai client', async (t) => {
+    const { talk, base } = await conServer(t);
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    assert.equal((await (await capo.chiama('/api/config')).json()).limiti.streamPerPersona, 4);
+
+    const scritto = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_STREAM_PER_PERSONA: '2' } }),
+    });
+    assert.equal(scritto.status, 200);
+    // Senza riavviare niente: e' il tetto che l'applicazione legge da
+    // /api/config per dire «chiudine una per aprirne un'altra».
+    assert.equal((await (await capo.chiama('/api/config')).json()).limiti.streamPerPersona, 2);
+
+    const troppe = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_STREAM_PER_PERSONA: '99' } }),
+    });
+    assert.equal(troppe.status, 400);
+  });
+
+  it('i tetti della pulsantiera si cambiano dal pannello', async (t) => {
+    const { talk, base } = await conServer(t);
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    const prima = await (await capo.chiama('/api/config')).json();
+    assert.equal(prima.limiti.suoniPerSpazio, 48);
+    assert.equal(prima.limiti.suoniPerPersona, 12);
+
+    const scritto = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({
+        impostazioni: {
+          TALK_MAX_SUONI_SPAZIO: '80',
+          TALK_MAX_SUONI_PERSONA: '20',
+          // In MB nel modulo, in byte nel config: il fattore lo applica il
+          // pannello, e questo test e' cio' che se ne accorge se cambia.
+          TALK_MAX_SUONO: (2 * 1024 * 1024).toString(),
+        },
+      }),
+    });
+    assert.equal(scritto.status, 200);
+
+    const dopo = await (await capo.chiama('/api/config')).json();
+    assert.equal(dopo.limiti.suoniPerSpazio, 80);
+    assert.equal(dopo.limiti.suoniPerPersona, 20);
+    assert.equal(dopo.limiti.suonoMax, 2 * 1024 * 1024);
+
+    const troppi = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_SUONI_SPAZIO: '5000' } }),
+    });
+    assert.equal(troppi.status, 400);
+  });
+
+  it('rifiuta un numero fuori scala, e lo dice nell\'unita\' del modulo', async (t) => {
+    const { talk, base } = await conServer(t);
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    // 200 Mbit/s l'ambiente li accetta — chi ha una sessione SSH sa cosa fa —
+    // ma il modulo si ferma a 128, che e' il tetto tecnico del campo.
+    const rifiutato = await capo.chiama('/api/admin/impostazioni', {
+      method: 'PUT',
+      body: JSON.stringify({ impostazioni: { TALK_MAX_BITRATE_SCHERMO: '200000000' } }),
+    });
+    assert.equal(rifiutato.status, 400);
+
+    const { errore } = await rifiutato.json();
+    assert.match(errore, /Mbit\/s/, 'l\'errore deve parlare nell\'unita\' che si vede nel modulo');
+    assert.match(errore, /200/, 'e citare il numero premuto, non quello in bit');
+
+    const dopo = await (await capo.chiama('/api/config')).json();
+    assert.equal(dopo.limiti.bitrateSchermo, 50_000_000, 'un rifiuto non deve lasciare tracce');
+  });
+
+  it('un tetto piu\' alto scritto nel container resta, e il modulo lo mostra', async (t) => {
+    const { talk, base } = await conServer(t, { TALK_MAX_BITRATE_SCHERMO: '80000000' });
+    const capo = await accesso(talk, base, { nome: 'Capo', ruolo: 'admin' });
+
+    // Il pannello non puo' *scrivere* 80, ma non deve nemmeno far finta che
+    // non ci sia: chi lo ha messo nel docker-compose lo ritrova qui, con
+    // scritto da dove viene.
+    const stato = await (await capo.chiama('/api/admin/impostazioni')).json();
+    const campo = stato.campi.find((c) => c.chiave === 'TALK_MAX_BITRATE_SCHERMO');
+    assert.equal(campo.valore, '80000000');
+    assert.equal(campo.origine, 'container');
+    assert.equal(campo.fattore, 1_000_000, 'senza il fattore il modulo mostrerebbe 80000000');
+    assert.equal(campo.unita, 'Mbit/s');
+  });
+});

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseTalk — browser source</title>
+    <style>
+      /* Trasparente, e non «di un colore che poi si toglie».
+
+         Una browser source si mette sopra a una scena, e in OBS il fondo della
+         pagina finisce nella composizione come tutto il resto. Un fondo scuro
+         obbligherebbe chi la usa a rincorrerlo con un filtro chroma key — che
+         mangia i bordi dei capelli e non torna mai del tutto. Trasparente, la
+         faccia si appoggia su qualunque cosa ci sia sotto.
+
+         Sta qui e non in un foglio di stile perche' deve valere prima che il
+         primo pezzo di JavaScript sia stato scaricato: fra l'apertura della
+         pagina e React c'e' un istante, e in quell'istante OBS disegna gia'. */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="radice"></div>
+    <script type="module" src="/src/obs.tsx"></script>
+  </body>
+</html>

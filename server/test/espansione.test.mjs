@@ -237,7 +237,7 @@ describe('servizi esterni protetti dal server', () => {
 
     const ricerca = await persona.chiama('/api/gif/cerca?q=gatto');
     assert.equal(ricerca.status, 501);
-    assert.match((await corpoDi(ricerca)).errore, /non e' configurata/i);
+    assert.match((await corpoDi(ricerca)).errore, /not configured/i);
   });
 
   it('blocca loopback e porte arbitrarie prima di scaricare una anteprima', async (t) => {
@@ -481,7 +481,12 @@ describe('ruoli di uno spazio', () => {
       body: JSON.stringify({ nome: 'Padroni', permessi: ['manageServer'] }),
     });
     assert.equal(troppo.status, 403);
-    assert.match((await troppo.json()).errore, /non puoi dare permessi che non hai/);
+    const rifiuto = await troppo.json();
+    assert.match(rifiuto.errore, /you cannot give permissions you do not have/);
+    // La frase con un valore dentro viaggia con la sua chiave: e' cosi' che
+    // l'app la ritrova nel dizionario e la mostra nella lingua di chi legge.
+    assert.equal(rifiuto.chiave, 'you cannot give permissions you do not have: {permessi}');
+    assert.deepEqual(rifiuto.valori, { permessi: 'manageServer' });
 
     const giusto = await marco.chiama(`/api/spazi/${spazio.id}/ruoli`, {
       method: 'POST',
@@ -743,7 +748,7 @@ describe('impostazioni, membri e bandi', () => {
 
     const suo = await capo.chiama(`/api/spazi/${spazio.id}/membri/io`, { method: 'DELETE' });
     assert.equal(suo.status, 400);
-    assert.match((await suo.json()).errore, /proprietario/);
+    assert.match((await suo.json()).errore, /owner/);
   });
 
   it('bandisce, e chi e\' bandito non rientra con un invito', async (t) => {
@@ -1310,7 +1315,7 @@ describe('musica condivisa', () => {
 
     const r = await fetch(`${base}/api/musica/spotify/ritorno?code=x&state=inventato`);
     assert.equal(r.status, 200);
-    assert.match(await r.text(), /scaduta/);
+    assert.match(await r.text(), /expired/);
   });
 });
 
@@ -1610,8 +1615,8 @@ describe('generazione delle immagini', () => {
    */
   it('Perchance e\' dichiarato, spento, e spiega perche\'', async () => {
     assert.equal(PERCHANCE.disponibile, false);
-    assert.match(PERCHANCE.motivo, /pubblicita|API pubblica/i);
-    await assert.rejects(() => PERCHANCE.genera({ prompt: 'x' }), /API pubblica/i);
+    assert.match(PERCHANCE.motivo, /ads|public API/i);
+    await assert.rejects(() => PERCHANCE.genera({ prompt: 'x' }), /public API/i);
 
     const scelto = creaGeneratoreImmagini(conConfig({ immagini: { provider: 'perchance', url: '', passi: 25 } }));
     assert.equal(scelto.disponibile, false);
@@ -1729,6 +1734,94 @@ describe('presenza: chi c\'e\', chi non c\'e\', e chi non vuole essere disturbat
     assert.equal(utente.stato, 'invisibile');
   });
 
+  it('lo stato a tempo scade da solo, e torna online', async (t) => {
+    const { talk, base } = await conServer(t);
+    const ada = await accesso(talk, base, { nome: 'Ada', ruolo: 'admin' });
+    const bruno = await accesso(talk, base, { nome: 'Bruno', ruolo: 'membro' });
+
+    const chiudi = talk.eventi.iscrivi(bruno.utente.id, () => {});
+    t.after(chiudi);
+
+    const { utente } = await corpoDi(
+      await bruno.chiama('/api/auth/profilo', {
+        method: 'POST',
+        body: JSON.stringify({ stato: 'occupato', statoMinuti: 60 }),
+      }),
+    );
+    assert.ok(utente.statoFino > Date.now(), 'la scadenza torna al diretto interessato');
+    assert.equal(await comeLoVedono(ada, bruno.utente.id), 'occupato');
+
+    // L'orologio non si puo' spostare, ma la scadenza si': e' una data sul
+    // disco, ed e' proprio quello il punto — vale anche per un server rimasto
+    // spento in mezzo.
+    talk.db.aggiornaProfilo(bruno.utente.id, { statoFino: Date.now() - 1000 });
+
+    // Senza che nessuno spazzi niente: chi legge guarda l'orologio.
+    assert.equal(await comeLoVedono(ada, bruno.utente.id), 'online');
+    const io = await corpoDi(await bruno.chiama('/api/auth/io'));
+    assert.equal(io.utente.stato, 'online');
+    assert.equal(io.utente.statoFino, null);
+
+    // E il giro periodico pulisce la riga, cosi' la scadenza si consuma una
+    // volta sola invece di essere ricalcolata a ogni lettura per sempre.
+    talk.stati.spazzaScadenze();
+    assert.equal(talk.db.utente(bruno.utente.id).statoFino, null);
+    assert.equal(talk.db.utente(bruno.utente.id).stato, 'online');
+  });
+
+  it('cambiare stato senza dire per quanto cancella la scadenza di prima', async (t) => {
+    const { talk, base } = await conServer(t);
+    const bruno = await accesso(talk, base, { nome: 'Bruno', ruolo: 'membro' });
+
+    await bruno.chiama('/api/auth/profilo', {
+      method: 'POST',
+      body: JSON.stringify({ stato: 'occupato', statoMinuti: 15 }),
+    });
+    assert.ok(talk.db.utente(bruno.utente.id).statoFino);
+
+    // Un "invisibile" senza durata e' un invisibile finche' non lo cambio: se
+    // si tenesse la scadenza di prima, fra un quarto d'ora tornerebbe visibile
+    // senza che nessuno lo abbia chiesto.
+    const { utente } = await corpoDi(
+      await bruno.chiama('/api/auth/profilo', {
+        method: 'POST',
+        body: JSON.stringify({ stato: 'invisibile' }),
+      }),
+    );
+    assert.equal(utente.statoFino, null);
+    assert.equal(talk.db.utente(bruno.utente.id).statoFino, null);
+  });
+
+  it('una durata storta non passa, e il nome da solo non tocca la scadenza', async (t) => {
+    const { talk, base } = await conServer(t);
+    const bruno = await accesso(talk, base, { nome: 'Bruno', ruolo: 'membro' });
+
+    assert.equal(
+      (
+        await bruno.chiama('/api/auth/profilo', {
+          method: 'POST',
+          body: JSON.stringify({ stato: 'occupato', statoMinuti: 'domani' }),
+        })
+      ).status,
+      400,
+    );
+
+    await bruno.chiama('/api/auth/profilo', {
+      method: 'POST',
+      body: JSON.stringify({ stato: 'occupato', statoMinuti: 60 }),
+    });
+    const prima = talk.db.utente(bruno.utente.id).statoFino;
+
+    // Cambiare il nome non e' cambiare stato: la scadenza resta dov'era.
+    const { utente } = await corpoDi(
+      await bruno.chiama('/api/auth/profilo', {
+        method: 'POST',
+        body: JSON.stringify({ nome: 'Bruno detto Bru' }),
+      }),
+    );
+    assert.equal(utente.nome, 'Bruno detto Bru');
+    assert.equal(utente.statoFino, prima);
+  });
   it('inattivo lo dichiara l\'applicazione, e si perde chiudendola', async (t) => {
     const { talk, base } = await conServer(t);
     const ada = await accesso(talk, base, { nome: 'Ada', ruolo: 'admin' });

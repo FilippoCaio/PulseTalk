@@ -11,6 +11,13 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { creaGettone } from '../sfu.mjs';
+import { frase } from '../frasi.mjs';
+
+/** La faccia dell'altro senza la scadenza del suo stato, che e' roba sua. */
+function senzaScadenza(profilo) {
+  const { statoFino: _suo, ...resto } = profilo;
+  return resto;
+}
 
 export function rotteDiretti(app, { db, config, presenze, eventi, chiamate, stati }) {
   /**
@@ -21,9 +28,9 @@ export function rotteDiretti(app, { db, config, presenze, eventi, chiamate, stat
    */
   function mia(richiesta) {
     const conversazione = db.diretti.perId(Number(richiesta.params.conversazione));
-    if (!conversazione) return { errore: 'conversazione inesistente', stato: 404 };
+    if (!conversazione) return { errore: frase('conversation not found'), stato: 404 };
     if (conversazione.uno !== richiesta.utente.id && conversazione.due !== richiesta.utente.id) {
-      return { errore: 'conversazione inesistente', stato: 404 };
+      return { errore: frase('conversation not found'), stato: 404 };
     }
     return { conversazione, altro: db.diretti.altro(conversazione, richiesta.utente.id) };
   }
@@ -40,7 +47,9 @@ export function rotteDiretti(app, { db, config, presenze, eventi, chiamate, stat
       // cosa che invisibile deve impedire.
       conversazioni: db.diretti.mie(richiesta.utente.id).map((c) => ({
         ...c,
-        con: c.con ? { ...c.con, stato: stati.visibile(c.con) } : null,
+        // `statoFino` entra in `visibile` e non esce: dire quando scade
+        // l'invisibilita' di qualcuno sarebbe dire che e' invisibile.
+        con: c.con ? { ...senzaScadenza(c.con), stato: stati.visibile(c.con) } : null,
       })),
     }),
   );
@@ -61,7 +70,7 @@ export function rotteDiretti(app, { db, config, presenze, eventi, chiamate, stat
         : typeof nomeUtente === 'string'
           ? db.utentePerNomeUtente(nomeUtente.trim().toLowerCase())
           : null;
-      if (!chi) return risposta.code(404).send({ errore: 'non trovo questa persona' });
+      if (!chi) return risposta.code(404).send({ errore: frase('I cannot find this person') });
 
       const esito = db.diretti.conversazione(richiesta.utente.id, chi.id);
       if (esito.errore) return risposta.code(400).send({ errore: esito.errore });
@@ -138,10 +147,10 @@ export function rotteDiretti(app, { db, config, presenze, eventi, chiamate, stat
       if (esito.errore) return risposta.code(esito.stato).send({ errore: esito.errore });
 
       if (chiamate.occupato(richiesta.utente.id, esito.conversazione.id)) {
-        return risposta.code(409).send({ errore: 'sei gia\' in una chiamata' });
+        return risposta.code(409).send({ errore: frase('you are already in a call') });
       }
       if (chiamate.occupato(esito.altro, esito.conversazione.id)) {
-        return risposta.code(409).send({ errore: 'questa persona e\' gia\' in una chiamata' });
+        return risposta.code(409).send({ errore: frase('this person is already in a call') });
       }
 
       const chiave = db.diretti.chiaveChiamata(esito.conversazione);

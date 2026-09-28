@@ -113,7 +113,7 @@ describe('posta', () => {
   it('rifiuta di spedire quando non e\' configurata', async () => {
     await assert.rejects(
       () => creaPosta({}).invia({ a: 'chi@esempio.it', oggetto: 'x', testo: 'y' }),
-      /non e' configurata/,
+      /not configured/,
     );
   });
 
@@ -239,7 +239,7 @@ describe('posta', () => {
 
     const esito = await postaVerso(porta).prova();
     assert.equal(esito.ok, true);
-    assert.match(esito.avviso ?? '', /in chiaro/);
+    assert.match(esito.avviso ?? '', /plain text/);
   });
 });
 

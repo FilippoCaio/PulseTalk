@@ -22,6 +22,7 @@ import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlCanale } from '../permessi.mjs';
 import { puoModerareLaVoce } from '../permessi/moderazione.mjs';
 import { genereNoto } from '../dati/restrizioni.mjs';
+import { frase } from '../frasi.mjs';
 
 export function rotteModerazione(app, { db, presenze, moderazione }) {
   const { applica, avvisa, leggiPer, pubblica } = moderazione;
@@ -60,13 +61,13 @@ export function rotteModerazione(app, { db, presenze, moderazione }) {
 
       const bersaglio = Number(grezzoUtente);
       if (!Number.isInteger(bersaglio) || bersaglio <= 0) {
-        return risposta.code(400).send({ errore: 'serve chi va moderato' });
+        return risposta.code(400).send({ errore: frase('who is to be moderated is needed') });
       }
       if (!genereNoto(genere)) {
-        return risposta.code(400).send({ errore: 'provvedimento sconosciuto' });
+        return risposta.code(400).send({ errore: frase('unknown measure') });
       }
       if (typeof attiva !== 'boolean') {
-        return risposta.code(400).send({ errore: 'serve dire se imporre o togliere' });
+        return risposta.code(400).send({ errore: frase('you need to say whether to impose or lift') });
       }
 
       const esito = puoModerareLaVoce(db, richiesta.utente, richiesta.params.canale, {
@@ -115,7 +116,7 @@ export function rotteModerazione(app, { db, presenze, moderazione }) {
     async (richiesta, risposta) => {
       const bersaglio = Number(richiesta.body?.utente);
       if (!Number.isInteger(bersaglio) || bersaglio <= 0) {
-        return risposta.code(400).send({ errore: 'serve di chi e\' la condivisione' });
+        return risposta.code(400).send({ errore: frase('whose share it is is needed') });
       }
 
       // Stesso diritto che serve a togliergliela del tutto: chiudere una

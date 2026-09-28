@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usaProblemi, type Problema } from './lib/diagnostica'
 import { Attenzione, Chiudi, Errore } from './icone'
 import { Bottone } from './ui'
+import { usaT } from './lib/usaLingua'
 
 /**
  * Le due spie dei guai, e il pannello che le apre.
@@ -74,6 +75,7 @@ function Spia({
   quanti: number
   premi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const errore = tono === 'errore'
   const Icona = errore ? Errore : Attenzione
   const nome = errore
@@ -84,8 +86,8 @@ function Spia({
     <button
       type="button"
       onClick={premi}
-      title={`${nome} — apri l'elenco`}
-      aria-label={`${nome}. Apri l'elenco dei problemi.`}
+      title={t('{nome} — open the list', { nome })}
+      aria-label={t('{nome}. Open the list of problems.', { nome })}
       className={`pointer-events-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-sm font-semibold shadow-lg backdrop-blur transition-colors ${
         errore
           ? 'border-male/50 bg-male/15 text-male hover:bg-male/25'
@@ -112,6 +114,7 @@ function Pannello({
   problemi: Problema[]
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   useEffect(() => {
     const tasto = (evento: KeyboardEvent): void => {
       if (evento.key === 'Escape') chiudi()
@@ -134,10 +137,10 @@ function Pannello({
         onClick={(evento) => evento.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Problemi"
+        aria-label={t('Problems')}
       >
         <header className="flex items-center gap-3 border-b border-bordo px-5 py-3.5">
-          <h2 className="text-base font-semibold text-testo">Cosa non va</h2>
+          <h2 className="text-base font-semibold text-testo">{t('What is wrong')}</h2>
           <span className="text-xs text-testo-3">
             {errori > 0 && `${errori} ${errori === 1 ? 'errore' : 'errori'}`}
             {errori > 0 && attenzioni > 0 && ' · '}
@@ -146,8 +149,8 @@ function Pannello({
           <button
             type="button"
             onClick={chiudi}
-            title="Chiudi"
-            aria-label="Chiudi"
+            title={t('Close')}
+            aria-label={t('Close')}
             className="ml-auto rounded-lg p-1.5 text-testo-3 hover:bg-fondo-3 hover:text-testo"
           >
             <Chiudi className="h-4 w-4" />
@@ -217,6 +220,7 @@ function Riga({
  * per un avviso che non si puo' risolvere in cinque minuti.
  */
 export function StrisciaProblemi(): React.JSX.Element | null {
+  const { t } = usaT()
   const problemi = usaProblemi()
   const [chiusi, setChiusi] = useState<string[]>([])
 
@@ -247,8 +251,8 @@ export function StrisciaProblemi(): React.JSX.Element | null {
         )}
         <button
           type="button"
-          title="Chiudi l'avviso"
-          aria-label="Chiudi l'avviso"
+          title={t('Dismiss the notice')}
+          aria-label={t('Dismiss the notice')}
           className="shrink-0 rounded p-1 hover:bg-fondo-3"
           onClick={() => setChiusi((elenco) => [...elenco, primo.chiave])}
         >

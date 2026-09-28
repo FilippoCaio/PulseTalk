@@ -81,6 +81,7 @@ services:
       TALK_MAX_BITRATE_SCHERMO: ${TALK_MAX_BITRATE_SCHERMO:-50000000}
       TALK_MAX_FPS_SCHERMO: ${TALK_MAX_FPS_SCHERMO:-60}
       TALK_MAX_ALTEZZA_SCHERMO: ${TALK_MAX_ALTEZZA_SCHERMO:-2160}
+      TALK_DEGRADAZIONE_SCHERMO: ${TALK_DEGRADAZIONE_SCHERMO:-fotogrammi}
       TALK_MAX_BITRATE_CAMERA: ${TALK_MAX_BITRATE_CAMERA:-12000000}
       TALK_MAX_BITRATE_VOCE: ${TALK_MAX_BITRATE_VOCE:-510000}
       TALK_MAX_STREAM_PER_PERSONA: ${TALK_MAX_STREAM_PER_PERSONA:-4}
@@ -97,6 +98,12 @@ services:
       TALK_TENOR_API_KEY: ${TALK_TENOR_API_KEY:-}
       TALK_TENOR_CLIENT_KEY: ${TALK_TENOR_CLIENT_KEY:-pulse_talk}
       TALK_GIPHY_API_KEY: ${TALK_GIPHY_API_KEY:-}
+      # La biblioteca musicale: la cartella e' quella montata qui sopra, quindi
+      # il percorso e' quello DENTRO al container, non quello sul NAS.
+      TALK_MUSICA_DIR: ${TALK_MUSICA_DIR:-}
+      TALK_MUSICA_NOME: ${TALK_MUSICA_NOME:-}
+      # 'tutti', 'spotify' o 'biblioteca': cosa si puo' aprire in chiamata.
+      TALK_MUSICA_MODO: ${TALK_MUSICA_MODO:-tutti}
       # Chi paga l'AI. `istanza`: una chiave per tutti, la mette chi amministra.
       # `utente`: ognuno collega la propria e consuma il proprio credito.
       # `mista`: la propria vince, quella di casa fa da rete.
@@ -124,6 +131,21 @@ services:
       # file solo: talk.db, qualche decina di kilobyte. Niente registrazioni,
       # niente cache dei media, niente che cresca.
       - "${TALK_DATASET:?manca TALK_DATASET nel .env}:/dati"
+      # La cartella della musica: togli il cancelletto se la vuoi.
+      #
+      # Resta commentata perche' Compose non sa saltare un montaggio a seconda
+      # di una variabile: un valore di ripiego dovrebbe puntare a qualcosa, e
+      # qualunque cosa scelta al posto tuo sarebbe una cartella inventata sul
+      # tuo NAS. Due righe da scommentare sono piu' oneste.
+      #
+      # `:ro` e non e' una precauzione teorica: PulseTalk quella cartella la
+      # legge e basta - non rinomina, non riscrive i tag, non cancella - e la
+      # sola lettura lo dice al kernel invece che solo a chi legge il codice.
+      #
+      # Scommentandola, metti anche TALK_MUSICA_DIR=/musica nel .env: sono due
+      # cose diverse, il punto in cui la cartella entra nel container e il
+      # percorso che il server va a leggere.
+      # - "${TALK_MUSICA:?manca TALK_MUSICA nel .env}:/musica:ro"
     networks: [talk]
     ports:
       # Sull'indirizzo della macchina, non sul solo loopback.

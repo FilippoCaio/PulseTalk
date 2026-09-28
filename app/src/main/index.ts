@@ -1,5 +1,14 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Notification, session, shell } from 'electron'
-import { appendFileSync } from 'node:fs'
+import {
+  app,
+  BrowserWindow,
+  crashReporter,
+  globalShortcut,
+  ipcMain,
+  Notification,
+  session,
+  shell
+} from 'electron'
+import { appendFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { agganciaCattura, elencaSorgenti, ricordaScelta } from './cattura'
 import {
@@ -25,6 +34,7 @@ import {
   scriviToken
 } from './impostazioni'
 import { chiudiPuntatori, mostraPuntatore } from './puntatore'
+import { chiudiAvvisiDiretti, mostraAvvisoDiretto } from './avvisoDiretto'
 import { preparaAggiornamenti } from './aggiorna'
 import { avviaSito, type Sito } from './sito'
 import { coloriDi } from '@shared/tema'
@@ -33,8 +43,10 @@ import {
   mostraSchermataAggiornamento,
   tornaDaAggiornamento
 } from './schermataAggiornamento'
+import { fermaTargaEsterna, targaEsternaViva } from './targaEsterna'
 import {
   IPC,
+  type AvvisoDiretto,
   type Impostazioni,
   type PersonaOverlay,
   type Puntata,
@@ -103,6 +115,143 @@ function registraDiagnosticaAudio(testo: string): void {
   console.warn(riga.trim())
 }
 
+/**
+ * I crolli nativi finiscono su disco, e non in una finestra di Windows.
+ *
+ * Senza un gestore, un controllo interno di Chromium che fallisce - e' cio' che
+ * Windows chiama «unknown software exception 0x80000003», un breakpoint messo
+ * li' apposta - passa a Windows, che apre la sua finestra «Errore di
+ * applicazione» e aspetta un OK. Allo spegnimento del computer quella finestra
+ * e' il vero guaio: e' lei, non il crollo, a comparire come «questa app
+ * impedisce l'arresto del sistema».
+ *
+ * Con Crashpad acceso il processo che crolla scrive un minidump e muore in
+ * silenzio. Niente viaggia in rete (`uploadToServer: false`): i file restano in
+ * `%APPDATA%/pulse-talk/Crashpad/reports`, e all'avvio dopo se ne lascia una
+ * riga in `guasti.log`, per sapere che c'e' qualcosa da guardare.
+ */
+crashReporter.start({ uploadToServer: false, ignoreSystemCrashHandler: true, compress: true })
+
+/** Quanti minidump tenere: bastano a confrontare un crollo con quello prima. */
+const DUMP_TENUTI = 8
+
+/** Scrive in `guasti.log` i crolli nuovi, e butta i dump piu' vecchi. */
+function contaCrolli(): void {
+  const cartella = join(app.getPath('crashDumps'), 'reports')
+  const segno = join(app.getPath('userData'), 'crolli-visti')
+  let dump: { nome: string; quando: number }[]
+  try {
+    dump = readdirSync(cartella)
+      .filter((nome) => nome.endsWith('.dmp'))
+      .map((nome) => ({ nome, quando: statSync(join(cartella, nome)).mtimeMs }))
+      .sort((a, b) => b.quando - a.quando)
+  } catch {
+    // Nessuna cartella vuol dire nessun crollo: il caso normale.
+    return
+  }
+
+  let ultimoVisto = 0
+  try {
+    ultimoVisto = statSync(segno).mtimeMs
+  } catch {
+    // Primo avvio con Crashpad: tutto cio' che c'e' e' nuovo.
+  }
+  const nuovi = dump.filter((d) => d.quando > ultimoVisto)
+  if (nuovi.length) {
+    registraGuasto(
+      `${nuovi.length} crollo/i nativo/i dall'ultimo avvio: ${nuovi.map((d) => d.nome).join(', ')} in ${cartella}`
+    )
+  }
+  try {
+    // Il segno e' un file vuoto: conta solo la sua data.
+    appendFileSync(segno, '')
+    const adesso = new Date()
+    utimesSync(segno, adesso, adesso)
+  } catch {
+    // Senza segno si riscrive la stessa riga al prossimo avvio: fastidio, non danno.
+  }
+
+  for (const vecchio of dump.slice(DUMP_TENUTI)) {
+    rmSync(join(cartella, vecchio.nome), { force: true })
+  }
+}
+
+/**
+ * Chi sta mangiando memoria, scritto prima che se ne accorga Windows.
+ *
+ * Il 18 settembre 2026 Windows ha segnalato PulseTalk.exe per memoria che
+ * cresceva senza tornare giu' (`RADAR_PRE_LEAK_64` nel registro eventi), e
+ * quella segnalazione non dice quale dei processi fosse: la finestra, la GPU,
+ * il servizio audio o la rete si chiamano tutti PulseTalk.exe. Qui ogni dieci
+ * minuti si guarda ciascuno, e chi supera la soglia finisce in `guasti.log`
+ * con tipo e misura — al massimo una volta l'ora per tipo, perche' una riga
+ * utile ripetuta ogni dieci minuti diventa rumore.
+ */
+const SOGLIA_MEMORIA_MB = 1500
+const MEMORIA_OGNI_MS = 10 * 60_000
+const ultimaSegnalazione = new Map<string, number>()
+
+function guardaMemoria(): void {
+  for (const processo of app.getAppMetrics()) {
+    const mb = Math.round(processo.memory.workingSetSize / 1024)
+    if (mb < SOGLIA_MEMORIA_MB) continue
+    const tipo = processo.serviceName ? `${processo.type} (${processo.serviceName})` : processo.type
+    const prima = ultimaSegnalazione.get(tipo) ?? 0
+    if (Date.now() - prima < 60 * 60_000) continue
+    ultimaSegnalazione.set(tipo, Date.now())
+    registraGuasto(`memoria alta: ${tipo} pid ${processo.pid} usa ${mb} MB`)
+  }
+}
+
+/**
+ * Vero da quando Windows ha detto che la sessione finisce.
+ *
+ * Da li' in poi niente si rianima e niente si riapre: i processi figli stanno
+ * morendo per mano del sistema, e rifarli sarebbe proprio la mossa che porta
+ * Chromium a fermarsi da solo.
+ */
+let fineSessione = false
+
+/**
+ * Spegnimento, riavvio o disconnessione: si esce subito, come fa Chrome.
+ *
+ * Windows, dopo `WM_ENDSESSION`, i processi li termina lui, e in un ordine che
+ * non sceglie nessuno: puo' sparire prima il processo della GPU, poi quello
+ * dell'audio, e il processo principale — ancora vivo — vede morire i figli uno
+ * dopo l'altro. Chromium prova a rifarli; durante uno spegnimento un processo
+ * nuovo non parte, e dopo qualche tentativo si ferma da solo con un
+ * breakpoint. E' il dialogo 0x80000003 sulla schermata di arresto.
+ *
+ * Chrome non fa lo smontaggio ordinato in questo momento: salva quello che
+ * deve e termina il processo sul posto (`SessionEnding` in Chromium). Qui lo
+ * stesso: si spengono le catture audio, che sono processi nostri, si chiede a
+ * Chromium di scrivere `localStorage` e i cookie, e poi si termina. Le
+ * impostazioni sono gia' su disco: `scriviImpostazioni` scrive in modo sincrono.
+ */
+function esciPerFineSessione(motivi: string[]): void {
+  if (fineSessione) return
+  fineSessione = true
+  registraGuasto(`sessione di Windows finita (${motivi.join(', ')}): esco subito`)
+
+  fermaTuttiGliAudioProcesso()
+  globalShortcut.unregisterAll()
+
+  const termina = (): void => {
+    // TerminateProcess su se stessi: nessun distruttore, nessun controllo di
+    // Chromium che possa fallire a meta' strada.
+    process.kill(process.pid, 'SIGKILL')
+  }
+  try {
+    session.defaultSession.flushStorageData()
+  } catch {
+    // Se non si puo' scrivere, si esce lo stesso: Windows non aspetta.
+  }
+  const attesa = new Promise<void>((risolvi) => setTimeout(risolvi, 400))
+  Promise.race([session.defaultSession.cookies.flushStore().catch(() => {}), attesa])
+    .then(() => setTimeout(termina, 100))
+    .catch(termina)
+}
+
 // Su una macchina con due schede video, la finestra che codifica un 4K60 vuole
 // quella vera. Senza, Windows la lascia sulla integrata "per risparmiare".
 app.commandLine.appendSwitch('force_high_performance_gpu')
@@ -124,16 +273,36 @@ async function creaFinestra(): Promise<void> {
    * sapere se sta tornando su.
    */
   const dopoAggiornamento = tornaDaAggiornamento()
-  if (dopoAggiornamento) await mostraSchermataAggiornamento('rientra')
+  /*
+   * Se il guardiano di fuori e' ancora a schermo, qui non si apre niente.
+   *
+   * Quello copre da quando si e' premuto «installa» fino a adesso, ed e' gia'
+   * al centro dello schermo sopra a tutto. Aprirgli sotto una seconda targa
+   * identica non aggiungerebbe niente e si vedrebbe nel passaggio: due
+   * riquadri uguali, uno che si chiude e uno che resta. Lo si congeda piu'
+   * avanti, quando c'e' la finestra vera a prendere il suo posto.
+   */
+  const guardianoFuori = targaEsternaViva()
+  if (dopoAggiornamento && !guardianoFuori) await mostraSchermataAggiornamento('rientra')
+  // Un avvio normale con il file di guardia ancora sul disco vuol dire che
+  // l'aggiornamento non e' mai partito: il guardiano se ne andrebbe comunque
+  // alla sua scadenza, ma lasciargli il file voleva dire che al prossimo
+  // aggiornamento vero si trovava gia' li' quello vecchio.
+  if (!dopoAggiornamento) fermaTargaEsterna()
   finestra = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 960,
     minHeight: 620,
-    // Non `show: false` con un ripensamento dopo: la finestra si apre, punto.
-    // Un programma che all'avvio mette solo un'icona nella barra e' un
-    // programma che l'utente dimentica di avere.
-    show: true,
+    // All'avvio normale la finestra si apre, punto: un programma che mette solo
+    // un'icona nella barra e' un programma che l'utente dimentica di avere.
+    //
+    // Tornando da un aggiornamento no. Li' c'e' gia' la targa sopra a tutto, e
+    // una finestra grande e ancora vuota che le compare intorno per un paio di
+    // decimi disfa proprio la cosa che la targa stava dicendo — che
+    // l'applicazione sta tornando su intera. Si apre quando ha finito di
+    // caricare, un istante prima che la targa se ne vada.
+    show: !dopoAggiornamento,
     // Il fondo del tema salvato, non un nero scritto qui.
     //
     // E' il colore che Chromium dipinge prima che la pagina esista, cioe' per
@@ -172,6 +341,16 @@ async function creaFinestra(): Promise<void> {
     finestra = null
   })
 
+  // `close-app` da solo non e' uno spegnimento: e' il Restart Manager che
+  // chiede di chiudere perche' un installer deve sostituire dei file. Li'
+  // l'uscita normale va benissimo, ed e' quella che lascia partire
+  // l'aggiornamento scaricato.
+  finestra.on('session-end', (evento) => {
+    const motivi = evento.reasons.filter((motivo) => motivo !== 'close-app')
+    if (motivi.length) esciPerFineSessione(motivi)
+    else app.quit()
+  })
+
   // L'overlay vive attaccato a questa finestra: e' lei a dire quando e'
   // ridotta a icona, che e' la meta' della condizione perche' compaia. L'altra
   // meta' - chi c'e' in chiamata - arriva dal renderer.
@@ -204,10 +383,19 @@ async function creaFinestra(): Promise<void> {
   // quando il caricamento e' *partito*: chiuderla prima lascerebbe scoperto
   // proprio l'ultimo pezzo di attesa, che e' quello che si nota.
   if (dopoAggiornamento) {
-    finestra.webContents.once('did-finish-load', () => chiudiSchermataAggiornamento())
+    // In quest'ordine: prima si mostra cio' che sostituisce, poi si toglie cio'
+    // che copriva - la targa di dentro e il guardiano di fuori, quale che sia
+    // stato. Al contrario resterebbe scoperto un fotogramma di scrivania, che
+    // e' esattamente il buco che tutto questo evita.
+    const scopri = (): void => {
+      if (finestra && !finestra.isDestroyed()) finestra.show()
+      chiudiSchermataAggiornamento()
+      fermaTargaEsterna()
+    }
+    finestra.webContents.once('did-finish-load', scopri)
     // Rete di sicurezza: se il caricamento non arriva mai in fondo, la
     // finestrella non deve restare li' sopra a tutto per sempre.
-    setTimeout(() => chiudiSchermataAggiornamento(), 20_000)
+    setTimeout(scopri, 20_000)
   }
 
   if (DEV) {
@@ -320,7 +508,20 @@ function agganciaPermessi(): void {
             // `script-src 'self'` e `object-src 'none'` qui sotto.
             "connect-src 'self' https: wss: http: ws:",
             // I video arrivano come blob: dalle tracce WebRTC.
-            "media-src 'self' blob:",
+            //
+            // `http:` e `https:` ci sono per la biblioteca musicale: i brani si
+            // scaricano dal server di PulseTalk, che per questa pagina non e'
+            // `'self'` — puo' essere `http://192.168.0.50:8080`, lo stesso caso
+            // gia' discusso per `connect-src` qui sopra. Un `<audio>` vuole un
+            // URL vero e non un blob, o si perde il Range: senza, trascinare la
+            // barra di avanzamento riscaricherebbe il brano dall'inizio.
+            //
+            // Lo scarto rispetto a `img-src`, che resta stretto, e' che qui
+            // nessun indirizzo arriva da fuori: gli URL dei media li costruisce
+            // solo il nostro codice a partire dall'indirizzo del server. In
+            // `img-src` invece finirebbe un'immagine remota scritta dentro a un
+            // messaggio da qualcun altro, e quella e' la differenza.
+            "media-src 'self' blob: https: http:",
             // Le anteprime dei video e le copertine dei dischi arrivano dai
             // due host che le servono, e da nessun altro: `https:` intero
             // permetterebbe a un messaggio con dentro un'immagine remota di
@@ -413,7 +614,7 @@ function agganciaCanali(): void {
   ipcMain.handle(IPC.audioProcessoAvvia, (_evento, sorgenteId: string) =>
     finestra
       ? avviaAudioProcesso(finestra, sorgenteId)
-      : { errore: 'Nessuna finestra a cui mandare l\'audio.' }
+      : { errore: 'No window to send the audio to.' }
   )
 
   ipcMain.on(IPC.audioProcessoFerma, (_evento, id: string) => {
@@ -509,6 +710,33 @@ function agganciaCanali(): void {
     registraDiagnosticaAudio(testo)
   })
 
+  /**
+   * Il riquadro di un messaggio diretto, e il clic che riporta dentro.
+   *
+   * Il modulo decide da solo se mostrarlo: la regola — «solo con PulseTalk
+   * fuori vista» — dipende da dove sta la finestra e da quali monitor ci sono,
+   * cioe' da due cose che il renderer non puo' sapere.
+   */
+  ipcMain.on(IPC.avvisoDiretto, (_evento, avviso: AvvisoDiretto) => {
+    mostraAvvisoDiretto(avviso, finestra, (conversazione) => {
+      finestra?.webContents.send(IPC.apriDiretto, conversazione)
+    })
+  })
+
+  /**
+   * Lo zoom della pagina, quello vero.
+   *
+   * `setZoomFactor` e non un ingrandimento in CSS: questa applicazione ha
+   * centinaia di misure scritte in pixel, e un CSS che ingrandisce le lascia
+   * tutte indietro. Chromium invece scala sotto a tutto, e non gli sfugge
+   * niente — e' lo stesso effetto di Ctrl+rotellina.
+   */
+  ipcMain.on(IPC.zoomInterfaccia, (_evento, fattore: number) => {
+    const numero = Number(fattore)
+    if (!Number.isFinite(numero)) return
+    finestra?.webContents.setZoomFactor(Math.min(1.5, Math.max(0.7, numero)))
+  })
+
   ipcMain.on(IPC.notifica, (_evento, avviso: { titolo: string; corpo: string }) => {
     // Le notifiche di Windows passano da qui e non dall'API del browser: la
     // pagina non ha il permesso `notifications`, e non deve prenderlo per una
@@ -534,6 +762,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
+    if (fineSessione) return
     // Se la finestra non c'e' piu' ma il processo e' rimasto in piedi, si
     // rifa'. Senza questo ramo il doppio clic muore in silenzio contro il
     // lucchetto: l'app risulta gia' aperta, non ha niente da mostrare, e
@@ -553,6 +782,7 @@ if (!app.requestSingleInstanceLock()) {
   // errore, nessuna traccia, e l'utente che scrive "non compare nulla". Qui la
   // morte viene scritta su file e la pagina viene rianimata una volta sola.
   app.on('render-process-gone', (_evento, contenuti, dettagli) => {
+    if (fineSessione) return
     registraGuasto(
       `renderer morto: motivo=${dettagli.reason} codice=${dettagli.exitCode ?? '?'}`
     )
@@ -567,7 +797,22 @@ if (!app.requestSingleInstanceLock()) {
     }, 300)
   })
 
+  // La GPU, il servizio audio, la rete: processi che Chromium rifa' da solo e
+  // di cui l'utente vede al massimo uno scatto. Sono pero' gli indizi di un
+  // crollo che arriva dopo — un processo della GPU che muore tre volte di fila
+  // porta Chromium a fermarsi — e senza questa riga non ne resterebbe traccia.
+  app.on('child-process-gone', (_evento, dettagli) => {
+    if (fineSessione || dettagli.reason === 'clean-exit') return
+    registraGuasto(
+      `processo ${dettagli.type}${dettagli.serviceName ? ` (${dettagli.serviceName})` : ''} morto: ` +
+        `motivo=${dettagli.reason} codice=${dettagli.exitCode}`
+    )
+  })
+
   app.whenReady().then(() => {
+    // Dopo, e non durante: la finestra ha la precedenza su un elenco di file.
+    setTimeout(contaCrolli, 5000)
+    setInterval(guardaMemoria, MEMORIA_OGNI_MS).unref()
     agganciaPermessi()
     agganciaCanali()
     agganciaScorciatoie(leggiImpostazioni())
@@ -596,6 +841,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     chiudiPuntatori()
+    chiudiAvvisiDiretti()
     chiudiOverlay()
     // Le catture audio sono processi separati: senza questa riga una
     // condivisione interrotta dalla chiusura dell'applicazione lascerebbe in

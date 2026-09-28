@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { GenereRestrizione, Restrizione } from '@shared/tipi'
 import { PannelloVolume, type VoceVolume } from './Volume'
+import { Didascalia, Etichetta, Freccetta } from '../ui'
 import { fraseRestrizione, type VoceModerazione } from '../lib/usaRestrizioni'
 import {
   Altoparlante,
@@ -20,16 +21,17 @@ import {
   SchermoNormale,
   SchermoStop
 } from '../icone'
+import { frase, usaT } from '../lib/usaLingua'
 
 /** Come si chiama, nel menu, cio' che si sta per fare o disfare. */
 const PAROLE: Record<GenereRestrizione, { imponi: string; togli: string }> = {
   // Solo spegnere. Accendere la telecamera di qualcun altro non e' possibile
   // per nessuno, con nessun permesso, mai: non e' una voce che manca, e' una
   // voce che non deve esistere.
-  camera: { imponi: 'Forza la telecamera spenta', togli: 'Ridai la telecamera' },
-  condivisione: { imponi: 'Togli la condivisione', togli: 'Ridai la condivisione' },
-  microfono: { imponi: 'Muto forzato del microfono', togli: 'Riattiva il microfono' },
-  cuffie: { imponi: 'Muto forzato delle cuffie', togli: "Ridai l'ascolto" }
+  camera: { imponi: frase('Force the camera off'), togli: frase('Give the camera back') },
+  condivisione: { imponi: frase('Take sharing away'), togli: frase('Give sharing back') },
+  microfono: { imponi: frase('Force the microphone muted'), togli: frase('Unmute the microphone') },
+  cuffie: { imponi: frase('Force the headphones muted'), togli: frase('Give listening back') }
 }
 
 function iconaDi(genere: GenereRestrizione, attiva: boolean): React.ReactNode {
@@ -79,6 +81,7 @@ export default function MenuRiquadro({
   chiudiCondivisione,
   restrizioniAddosso,
   qualita,
+  ancora,
   chiudi
 }: {
   x: number
@@ -111,8 +114,25 @@ export default function MenuRiquadro({
   metti?: () => void
   /** Solo sul riquadro grande: il vero schermo intero. */
   schermoIntero?: { attivo: boolean; alterna: () => void }
-  /** Le voci che valgono solo per questo tipo di riquadro, in fondo. */
-  azioni?: { icona: React.ReactNode; testo: string; fai: () => void; pericolo?: boolean }[]
+  /**
+   * Le voci che valgono solo per questo tipo di riquadro, in fondo.
+   *
+   * `spento` e' l'unica voce disabilitata che questo menu ammette, e la regola
+   * di poco piu' in giu' — «un pulsante spento racconta a chi non puo' cio' che
+   * potrebbe fare qualcun altro» — qui non vale, perche' non parla di permessi.
+   * Parla del **link della browser source**, che c'e' solo se quella persona ha
+   * detto di si': spento vuol dire «non ha ancora acconsentito», ed e' proprio
+   * cio' che chi apre il menu ha bisogno di sapere. Toglierlo dall'elenco
+   * lascerebbe credere che la sorgente non esista, e chi sta preparando una
+   * diretta si metterebbe a cercare un guasto che non c'e'.
+   */
+  azioni?: {
+    icona: React.ReactNode
+    testo: string
+    fai: () => void
+    pericolo?: boolean
+    spento?: boolean
+  }[]
   /** Gia' filtrato da chi apre il menu: se c'e', si puo' fare. */
   caccia?: () => Promise<void>
   /**
@@ -147,10 +167,32 @@ export default function MenuRiquadro({
     attuale: string | null
     cambia: (id: string) => void
   }
+  /**
+   * Da chi e' stato aperto, per chi ha un "chi".
+   *
+   * Il menu del tasto destro nasce sotto al puntatore e non indica niente: il
+   * puntatore e' gia' li' e lo sa chi l'ha premuto. Aperto invece premendo una
+   * riga in un elenco, il pannello compare **di fianco** a quella riga, e in
+   * una colonna di dieci righe uguali «di fianco a quale» e' una domanda vera.
+   * La freccetta risponde, ed e' la stessa che usano il cartellino e la scheda
+   * di uno spazio.
+   *
+   * `verso` dice dove sta la riga rispetto al pannello; `punto` e' dove cade il
+   * suo centro sull'asse della freccetta — la coordinata verticale della riga
+   * per una freccetta di lato, quella orizzontale per una sopra o sotto.
+   */
+  ancora?: { verso: 'alto' | 'basso' | 'sinistra' | 'destra'; punto: number }
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const scatola = useRef<HTMLDivElement>(null)
-  const [posto, setPosto] = useState({ sinistra: x, alto: y, pronto: false })
+  const [posto, setPosto] = useState({
+    sinistra: x,
+    alto: y,
+    larghezza: 0,
+    altezza: 0,
+    pronto: false
+  })
 
   // Prima si misura, poi si mostra: aperto vicino al bordo destro il menu
   // uscirebbe dalla finestra, e in una finestra senza barra di scorrimento
@@ -191,6 +233,8 @@ export default function MenuRiquadro({
       setPosto({
         sinistra: Math.max(MARGINE, Math.min(x, window.innerWidth - width - MARGINE)),
         alto: Math.max(MARGINE, Math.min(y, window.innerHeight - height - MARGINE)),
+        larghezza: width,
+        altezza: height,
         pronto: true
       })
     }
@@ -240,7 +284,14 @@ export default function MenuRiquadro({
       if (e.key === 'Escape') chiudi()
     }
     const fuori = (e: MouseEvent): void => {
-      if (!scatola.current?.contains(e.target as Node)) chiudi()
+      const bersaglio = e.target
+      if (scatola.current?.contains(bersaglio as Node)) return
+      // Il pulsante che apre questo menu non lo chiude da qui: se lo chiudesse,
+      // ripremerlo sarebbe una chiusura seguita subito da una riapertura, e il
+      // pannello non si toglierebbe mai di mezzo. Chi ha quell'attributo decide
+      // da solo nel suo `onClick` se aprire, chiudere o cambiare persona.
+      if (bersaglio instanceof Element && bersaglio.closest('[data-apre-menu]')) return
+      chiudi()
     }
     window.addEventListener('keydown', tasto)
     window.addEventListener('blur', chiudi)
@@ -276,6 +327,15 @@ export default function MenuRiquadro({
 
   const zittito = voci.length > 0 && voci.every((v) => v.muto)
 
+  // Quanto la punta si sposta dal centro del lato per cadere sulla riga che ha
+  // aperto il pannello. Zero finche' non si sa quanto e' grande: al primo
+  // disegno il pannello e' ancora invisibile, quindi non si vede nessun salto.
+  const scostamento = !ancora
+    ? 0
+    : ancora.verso === 'sinistra' || ancora.verso === 'destra'
+      ? ancora.punto - (posto.alto + posto.altezza / 2)
+      : ancora.punto - (posto.sinistra + posto.larghezza / 2)
+
   /*
    * Appeso al `body`, e non dove lo si scrive.
    *
@@ -300,19 +360,26 @@ export default function MenuRiquadro({
       role="menu"
       tabIndex={-1}
       onContextMenu={(e) => e.preventDefault()}
-      className={`menu-comparsa fixed z-50 w-56 overflow-y-auto overscroll-contain rounded-xl border border-bordo bg-fondo-2 p-2 shadow-xl shadow-black/40 ${
+      className={`menu-comparsa fixed z-50 w-56 rounded-xl border border-bordo bg-fondo-2 shadow-xl shadow-black/40 ${
         posto.pronto ? 'opacity-100' : 'opacity-0'
       }`}
-      // L'altezza massima e' la finestra meno i due margini: piu' alto di
-      // cosi' non ci sta, e invece di uscire si scorre. Con le voci di chi
-      // modera il menu supera i seicento pixel, che su un portatile in
-      // orizzontale e' gia' oltre.
-      style={{
-        left: posto.sinistra,
-        top: posto.alto,
-        maxHeight: `calc(100dvh - ${MARGINE * 2}px)`
-      }}
+      style={{ left: posto.sinistra, top: posto.alto }}
     >
+      {ancora && <Freccetta verso={ancora.verso} scostamento={scostamento} />}
+      {/* Lo scorrimento sta nel figlio e non qui.
+
+          Qui ritagliava: la freccetta sporge mezza fuori dal bordo, e un
+          contenitore con `overflow` diverso da `visible` le taglia via
+          la meta' che sta fuori — cioe' la punta.
+
+          L'altezza massima e' la finestra meno i due margini: piu' alto di
+          cosi' non ci sta, e invece di uscire si scorre. Con le voci di chi
+          modera il menu supera i seicento pixel, che su un portatile in
+          orizzontale e' gia' oltre. */}
+      <div
+        className="overflow-y-auto overscroll-contain rounded-xl p-2"
+        style={{ maxHeight: `calc(100dvh - ${MARGINE * 2}px)` }}
+      >
       {intestazione ?? (
         <div className="truncate px-1.5 pt-0.5 pb-2 text-xs font-semibold text-testo-2">
           {titolo}
@@ -327,7 +394,7 @@ export default function MenuRiquadro({
           </div>
           <Riga
             icona={zittito ? <AltoparlanteMuto /> : <Altoparlante />}
-            testo={zittito ? `Riattiva ${cosa}` : `Zittisci ${cosa}`}
+            testo={zittito ? t('Unmute {nome}', { nome: cosa }) : t('Mute {nome}', { nome: cosa })}
             fai={() => {
               // Con due cursori (voce e schermo) si zittisce tutto insieme:
               // singolarmente si fa gia' dai pulsanti qui sopra.
@@ -342,7 +409,7 @@ export default function MenuRiquadro({
       {metti && (
         <Riga
           icona={aFuoco ? <Rimpicciolisci /> : <Ingrandisci />}
-          testo={aFuoco ? 'Togli dal primo piano' : 'Metti in primo piano'}
+          testo={aFuoco ? t('Take out of the foreground') : t('Put in the foreground')}
           fai={() => {
             metti()
             chiudi()
@@ -353,7 +420,7 @@ export default function MenuRiquadro({
       {schermoIntero && (
         <Riga
           icona={schermoIntero.attivo ? <SchermoNormale /> : <SchermoIntero />}
-          testo={schermoIntero.attivo ? 'Esci da schermo intero' : 'A tutto schermo'}
+          testo={schermoIntero.attivo ? t('Leave full screen') : t('Full screen')}
           fai={() => {
             schermoIntero.alterna()
             chiudi()
@@ -364,9 +431,9 @@ export default function MenuRiquadro({
       {qualita && qualita.scelte.length > 0 && (
         <>
           <div className="my-1 border-t border-bordo" />
-          <div className="px-1.5 pt-0.5 pb-1 text-[11px] uppercase tracking-wide text-testo-3">
-            Qualita' della condivisione
-          </div>
+          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
+            {t('Share quality')}
+          </Etichetta>
           {qualita.scelte.map((scelta) => (
             <Riga
               key={scelta.id}
@@ -390,6 +457,7 @@ export default function MenuRiquadro({
               icona={azione.icona}
               testo={azione.testo}
               pericolo={azione.pericolo}
+              spento={azione.spento}
               fai={() => {
                 azione.fai()
                 chiudi()
@@ -408,9 +476,9 @@ export default function MenuRiquadro({
           <div className="my-1 border-t border-bordo" />
           <div className="space-y-0.5 px-1.5 py-1">
             {restrizioniAddosso.map((r) => (
-              <p key={r.genere} className="text-[11px] leading-snug text-attenzione">
+              <Didascalia key={r.genere} come="p" tono="attenzione" className="leading-snug">
                 {fraseRestrizione(r)}
-              </p>
+              </Didascalia>
             ))}
           </div>
         </>
@@ -421,7 +489,7 @@ export default function MenuRiquadro({
           <div className="my-1 border-t border-bordo" />
           <Riga
             icona={<SchermoStop />}
-            testo="Chiudi questa condivisione per tutti"
+            testo={t('Close this share for everyone')}
             pericolo
             fai={() => {
               chiudiCondivisione()
@@ -434,9 +502,9 @@ export default function MenuRiquadro({
       {moderazione && moderazione.length > 0 && (
         <>
           <div className="my-1 border-t border-bordo" />
-          <div className="px-1.5 pt-0.5 pb-1 text-[11px] tracking-wide text-testo-3 uppercase">
-            Moderazione
-          </div>
+          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
+            {t('Moderation')}
+          </Etichetta>
           {moderazione.map((voce) => (
             <Riga
               key={voce.genere}
@@ -460,7 +528,7 @@ export default function MenuRiquadro({
           <div className="my-1 border-t border-bordo" />
           <Riga
             icona={<Espelli />}
-            testo="Espelli dal canale"
+            testo={t('Kick from the channel')}
             pericolo
             fai={() => {
               void caccia()
@@ -469,6 +537,7 @@ export default function MenuRiquadro({
           />
         </>
       )}
+      </div>
     </div>,
     document.body
   )
@@ -478,19 +547,26 @@ function Riga({
   icona,
   testo,
   fai,
-  pericolo = false
+  pericolo = false,
+  spento = false
 }: {
   icona: React.ReactNode
   testo: string
   fai: () => void
   pericolo?: boolean
+  spento?: boolean
 }): React.JSX.Element {
   return (
     <button
       role="menuitem"
       onClick={fai}
+      disabled={spento}
       className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-sm transition-colors ${
-        pericolo ? 'text-male hover:bg-male/10' : 'text-testo-2 hover:bg-fondo-3 hover:text-testo-1'
+        spento
+          ? 'cursor-not-allowed text-testo-3 opacity-45'
+          : pericolo
+            ? 'text-male hover:bg-male/10'
+            : 'text-testo-2 hover:bg-fondo-3 hover:text-testo-1'
       }`}
     >
       <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{icona}</span>

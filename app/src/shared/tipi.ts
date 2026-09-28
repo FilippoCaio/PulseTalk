@@ -45,16 +45,28 @@ export const IPC = {
   apriEsterno: 'apri-esterno',
   versione: 'versione',
   puntatore: 'puntatore',
+  /** Lo zoom della pagina, quello di Ctrl+rotellina, chiesto dalle impostazioni. */
+  zoomInterfaccia: 'zoom-interfaccia',
   notifica: 'notifica',
+  /**
+   * Il riquadro di un messaggio diretto, sullo schermo principale.
+   *
+   * Due canali: uno per mostrarlo, uno per il clic che torna indietro. Vedi
+   * `main/avvisoDiretto.ts` — non e' la notifica di Windows, e' una finestra
+   * dell'applicazione che compare dove Windows non la metterebbe.
+   */
+  avvisoDiretto: 'avviso-diretto',
+  apriDiretto: 'apri-diretto',
   diagnosticaAudio: 'diagnostica-audio',
   /**
    * L'audio di una condivisione preso dal processo giusto, non dalle casse.
-   * Vedi `main/audioProcesso.ts`: `dati` porta i campioni, `finito` dice che
-   * quella cattura non c'e' piu' (l'applicazione condivisa e' stata chiusa).
+   * Vedi `main/audioProcesso.ts`: `porta` consegna la MessagePort su cui
+   * viaggiano i campioni, `finito` dice che quella cattura non c'e' piu'
+   * (l'applicazione condivisa e' stata chiusa).
    */
   audioProcessoAvvia: 'audio-processo-avvia',
   audioProcessoFerma: 'audio-processo-ferma',
-  audioProcessoDati: 'audio-processo-dati',
+  audioProcessoPorta: 'audio-processo-porta',
   audioProcessoFinito: 'audio-processo-finito',
   aggiornamento: 'aggiornamento',
   aggiornamentoStato: 'aggiornamento-stato',
@@ -98,6 +110,8 @@ export interface StatoAggiornamento {
   note?: string
   percento?: number
   errore?: string
+  /** I valori dei segnaposto di `errore`, quando la frase ne ha. */
+  erroreValori?: Record<string, string>
   /** Vero quando il server non consente di continuare con la versione attuale. */
   obbligatorio?: boolean
   /** La prima versione che il feed deve offrire per soddisfare il server. */
@@ -175,6 +189,24 @@ export interface Sorgente {
  * spiegato nel README.
  */
 export type ModoAudioSistema = 'niente' | 'condiviso' | 'soloRemoto'
+
+/**
+ * Come stanno i due occhi dentro a un fotogramma stereoscopico.
+ *
+ * Non e' una cosa che si puo' indovinare guardando il video: un'immagine
+ * affiancata e una normale con due finestre aperte hanno la stessa forma. Lo
+ * dichiara chi condivide, e viaggia in un attributo del partecipante.
+ *
+ *   `no`   un video come tutti gli altri;
+ *   `sbs`  side-by-side: occhio sinistro a sinistra, destro a destra;
+ *   `ou`   over-under: sinistro sopra, destro sotto.
+ *
+ * Non distingue fra "full" e "half" — 3840x1080 e 1920x1080 con i due occhi
+ * schiacciati — perche' per ritagliare non serve: la meta' e' la meta' in tutti
+ * e due i casi, e la forma giusta la ricava chi guarda dalle dimensioni vere
+ * del fotogramma.
+ */
+export type Stereo = 'no' | 'sbs' | 'ou'
 
 /**
  * Un "guarda qui": dove, su quale schermo, e di che colore.
@@ -278,6 +310,17 @@ export interface Impostazioni {
   volumeSuoni: number
 
   /**
+   * Quanto forte suona la pulsantiera, da 0 a 1.
+   *
+   * Una manopola sua e non quella dei suoni delle azioni, che di solito sta
+   * bassa: quelli sono conferme di gesti propri e devono stare sotto la voce
+   * degli altri, questi sono la cosa che qualcuno ha *scelto* di far sentire a
+   * tutti. Con una manopola sola, chi tiene i suoni al minimo — quasi tutti —
+   * premerebbe un suono e non sentirebbe niente.
+   */
+  volumePulsantiera: number
+
+  /**
    * Tiene in memoria gli ultimi secondi di voce, per poterli risuonare.
    *
    * Non e' una registrazione: e' un anello di campioni che si sovrascrive da
@@ -300,6 +343,54 @@ export interface Impostazioni {
   posizioneStriscia: PosizioneStriscia
 
   modoAudio: ModoAudio
+
+  /**
+   * La cancellazione dell'eco, sopra al modo audio.
+   *
+   * `auto` e' cio' che c'era prima e resta il valore di serie: la decide il
+   * modo — accesa in `voce`, spenta in `musica`. Le altre due la decidono a
+   * mano, e servono ai due casi in cui il modo sbaglia.
+   *
+   * **Spenta in `voce`**: chi ha un microfono a condensatore e le cuffie
+   * chiuse non ha eco da cancellare, e il filtro di Chrome gli mangia le
+   * consonanti e abbassa il volume da solo appena qualcun altro parla.
+   * **Accesa in `musica`**: chi suona dalle casse invece che dalle cuffie
+   * senza eco cancellata si risente tornare indietro, e il modo musica
+   * altrimenti gli e' inutilizzabile.
+   *
+   * Da sola e non insieme a rumore e guadagno: e' l'unica delle tre che si
+   * sente subito e che ha un motivo chiaro per essere spenta. Tre interruttori
+   * avrebbero voluto dire tre modi di rompersi l'audio senza sapere quale.
+   */
+  cancellazioneEco: 'auto' | 'accesa' | 'spenta'
+
+  /**
+   * Il microfono si apre solo mentre si tiene premuto un tasto.
+   *
+   * Spento di serie: la voce aperta e' cio' che ci si aspetta da una chiamata,
+   * e chi vuole il contrario lo va a cercare.
+   */
+  premiPerParlare: boolean
+
+  /**
+   * Il tasto da tenere premuto, come `KeyboardEvent.code`.
+   *
+   * Il `code` e non il `key`: dice *quale tasto fisico*, e non cambia con la
+   * lingua della tastiera ne' con i modificatori premuti insieme. `ControlLeft`
+   * e' `ControlLeft` anche su una tastiera francese, mentre il `key` di un
+   * tasto qualunque cambia appena si preme Shift — e con push-to-talk si tiene
+   * premuto per forza.
+   */
+  tastoPremiPerParlare: string
+
+  /**
+   * Quanto resta aperto il microfono dopo aver lasciato il tasto, in ms.
+   *
+   * Non e' cortesia: senza, l'ultima sillaba di ogni frase si perde. Si lascia
+   * il tasto mentre la parola sta ancora finendo, sempre.
+   */
+  codaPremiPerParlare: number
+
   presetSchermo: string
   presetCamera: string
   codecPreferito: Codec | 'auto'
@@ -322,6 +413,95 @@ export interface Impostazioni {
   mostraStatistiche: boolean
 
   /**
+   * Le cartelle in cui sono raccolti gli spazi della barra in cima.
+   *
+   * Stanno **qui e non sul server**, ed e' una scelta: una cartella non e' una
+   * proprieta' dello spazio — lo spazio non sa di starci dentro, e gli altri
+   * membri non devono vedere come uno si e' organizzato la barra. E' un modo di
+   * disporre le proprie icone, come l'ordine delle app sul telefono, e vive
+   * dove vivono le altre preferenze di chi guarda.
+   *
+   * Il prezzo, e va detto: le cartelle non seguono su un altro computer. Il
+   * guadagno e' che nessuno puo' riordinare la barra di qualcun altro.
+   */
+  cartelleSpazi: CartellaSpazi[]
+
+  // -- Accessibilita' ---------------------------------------------------------
+  //
+  // Sei manopole e non un interruttore solo: «accessibile» non e' uno stato, e
+  // le difficolta' non arrivano in blocco. Chi vede poco vuole il testo grande
+  // e non gli importa della densita'; chi ha uno schermo piccolo vuole il
+  // contrario; chi non separa il verde dal rosso vede benissimo e vuole solo
+  // che i due pallini non siano lo stesso pallino.
+
+  /**
+   * Quanto e' grande il testo, in percentuale. 100 e' quello di sempre.
+   *
+   * Tocca **solo** le parole. E' la differenza con lo zoom qui sotto, ed e' la
+   * cosa che serve piu' spesso: leggere meglio senza che i pannelli crescano e
+   * il contenuto sparisca fuori dallo schermo.
+   */
+  scalaTesto: number
+
+  /**
+   * Quanto e' grande tutto, in percentuale. 100 e' quello di sempre.
+   *
+   * Lo zoom della pagina, lo stesso di Ctrl+rotellina: pannelli, icone,
+   * scritte, tutto insieme e in proporzione. Abbassandolo si vedono piu' cose;
+   * alzandolo si vede meglio quel che c'e'.
+   *
+   * Lo fa Chromium e non il CSS — `webContents.setZoomFactor` nell'app,
+   * la proprieta' `zoom` nel browser: un ingrandimento scritto in CSS
+   * lascerebbe indietro tutto cio' che nell'applicazione e' misurato in pixel.
+   */
+  zoomInterfaccia: number
+
+  /** Quanto spazio c'e' fra una cosa e l'altra. */
+  densitaVisiva: 'compatta' | 'normale' | 'comoda'
+
+  /** Sottolinea i link nei messaggi, per chi dal colore non li distingue. */
+  sottolineaLink: boolean
+
+  /** Un contorno visibile su ogni pulsante, pannello e menu. */
+  contrastoElevato: boolean
+
+  /**
+   * Rifa' le quattro tinte che portano un significato per chi non le separa.
+   *
+   * Vedi `lib/tema.ts`: tocca `vivo`, `ok`, `attenzione` e `male` e lascia
+   * stare fondi, bordi e testi — li' il colore non dice niente.
+   */
+  daltonismo: 'nessuno' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'acromatopsia'
+
+  /**
+   * Quanto sono cariche le tinte, in percentuale. 100 e' quella del tema.
+   *
+   * Viene dopo la tavolozza del daltonismo e vale su tutti e dodici i colori:
+   * una carenza parziale le tinte le vede, solo smorte, e per lei caricarle fa
+   * piu' di qualunque cambio di tinta. A zero resta la sola luminosita'.
+   */
+  saturazione: number
+
+  /**
+   * La curva della luce, in percentuale. 100 e' quella del tema.
+   *
+   * Sopra a 100 solleva i mezzitoni lasciando stare il nero e il bianco, sotto
+   * li affonda. E' la manopola dei riflessi: su un pannello lucido di giorno un
+   * fondo scuro sparisce, e questa e' l'unica cosa che lo riporta a galla.
+   */
+  gamma: number
+
+  /**
+   * I riquadri dei messaggi diretti sullo schermo principale.
+   *
+   * Acceso di serie, ma spegnibile: compaiono sopra a tutto, e sopra a tutto e'
+   * il posto giusto per un messaggio e quello sbagliato per chi sta registrando
+   * o presentando. Compaiono **solo** con PulseTalk fuori vista — ridotta a
+   * icona o su un altro monitor: vedi `main/avvisoDiretto.ts`.
+   */
+  avvisiDiretti: boolean
+
+  /**
    * Entrare in un vocale accende il microfono.
    *
    * Acceso di serie: si entra in una stanza per parlare. Spento, la traccia si
@@ -335,6 +515,142 @@ export interface Impostazioni {
 
   /** Specchia soltanto la propria anteprima locale della webcam. */
   specchiaCamera: boolean
+
+  /**
+   * Cosa vedono gli altri al posto della camera, quando e' spenta.
+   *
+   * `immagine` e' la foto del profilo, o le iniziali di chi non ne ha:
+   * qualcosa di fermo, che dice chi c'e'. `personaggio` e' un disegno che apre
+   * la bocca quando parli e gira gli occhi verso chi sta parlando vicino a te.
+   *
+   * E' una scelta di **come ti fai vedere**, quindi vale per tutti quelli in
+   * stanza e non solo per te: viaggia come attributo del partecipante sulla
+   * SFU, che e' la stessa strada della sordina e arriva da sola anche a chi
+   * entra dopo. Nel profilo sul server starebbe piu' stabile, ma sarebbe un
+   * dato dell'account invece di un modo di stare in questa stanza.
+   */
+  aspettoSenzaCamera: 'immagine' | 'personaggio'
+
+  /**
+   * Come e' fatta la bocca del personaggio: disegnata, o presa da un atlante.
+   *
+   * `disegnata` e' quella di sempre: una forma vettoriale che si allarga e si
+   * alza, e che fra una lettera e l'altra **passa per le posizioni in mezzo**.
+   * Respira, non ha fotogrammi, e non chiede niente a nessuno.
+   *
+   * `atlante` e' l'altro modo, quello dei cartoni: una griglia di bocche gia'
+   * disegnate, e a ogni istante se ne mostra **una**. Non respira — salta da
+   * una casella all'altra — ma le bocche le disegna chi vuole, e possono essere
+   * qualunque cosa: labbra, becchi, un muso.
+   *
+   * I due sistemi condividono tutto il resto: la stessa misura dello spettro,
+   * la stessa taratura sulla voce, la stessa tabella dei sette suoni. Cambia
+   * solo cosa si fa del risultato — una forma da interpolare, o una casella da
+   * scegliere.
+   */
+  boccaStile: 'disegnata' | 'atlante'
+
+  /** L'atlante, quando `boccaStile` e' `atlante`. Nullo: non ne e' stato dato uno. */
+  atlanteBocca: AtlanteBocca | null
+
+  /**
+   * Quanto trema il personaggio, a cinque volumi diversi.
+   *
+   * Cinque numeri, uno ogni quarto di scala — volume 0, 0.25, 0.5, 0.75, 1 —
+   * e in mezzo si interpola dritto. Il valore e' lo spostamento nella griglia
+   * del disegno, dove il viso e' largo ottantaquattro: uno e mezzo si nota
+   * appena, quattro e' una vibrazione forte.
+   *
+   * Era una formula — il volume al quadrato — e una formula risponde a una sola
+   * domanda per volta: quanto. Con cinque punti si dice anche **quando**, che
+   * e' l'altra meta': si puo' tenere fermo fino a meta' scala e far partire
+   * tutto sopra, oppure il contrario.
+   *
+   * E' una preferenza di **chi guarda**, non di chi parla: il tremore lo
+   * disegna il computer che lo mostra, quindi questa curva vale per tutti i
+   * personaggi che si vedono e non viaggia da nessuna parte.
+   */
+  tremoreCorpo: number[]
+
+  /**
+   * Quanto sono aperti gli occhi del personaggio, a cinque volumi diversi.
+   *
+   * Stessa forma della curva del tremore — cinque numeri, uno ogni quarto di
+   * scala, e in mezzo si tira dritto — ma qui il valore non e' uno spostamento:
+   * e' il **raggio verticale** dell'occhio nella griglia del disegno, dove il
+   * viso e' largo ottantaquattro. Otto e mezzo e' l'occhio socchiuso di chi
+   * ascolta, sedici e' quello spalancato di chi grida, diciotto e' il muro
+   * (sopra c'e' la frangia).
+   *
+   * Era una formula — il volume elevato a due e mezzo — e come tutte le formule
+   * rispondeva a «quanto» e non a «quando». Chi vuole alzare la voce senza
+   * spalancare gli occhi tira giu' la destra della curva e ha finito; prima
+   * l'unico modo era non alzarla.
+   *
+   * Ogni suono poi la sposta del suo scarto, che si tara nel banco di prova:
+   * la curva dice cosa fa il **volume**, lo scarto cosa fa la **lettera**.
+   *
+   * E' una preferenza di chi guarda, come il tremore: gli occhi li disegna il
+   * computer che li mostra, quindi vale per tutti i personaggi che si vedono e
+   * non viaggia da nessuna parte.
+   */
+  aperturaOcchi: number[]
+
+  /**
+   * I suoni della propria voce, e la bocca che ognuno deve fare.
+   *
+   * Per ciascuno l'**impronta** — i tre rapporti misurati dicendolo nel banco
+   * di prova — e la **bocca**, che si disegna a mano. Parlando si misura e si
+   * fonde fra i suoni piu' vicini: vedi `lib/bocche.ts`.
+   *
+   * `null` vuol dire «usa quelli di serie», che hanno impronte ricavate dalle
+   * formanti di una voce maschile adulta — una media, e come tutte le medie non
+   * e' nessuno.
+   *
+   * Sta nelle impostazioni e non sul server perche' e' una taratura di **questo
+   * microfono in questa stanza**: cambiando cuffie cambia, ed e' giusto che
+   * cambi solo qui.
+   */
+  vociTarate: {
+    chiave: string
+    dice: string
+    /**
+     * I rapporti misurati su questa voce, uno per asse.
+     *
+     * Lungo quanto gli assi di `lib/bocche.ts`, che sono quattro. Le tarature
+     * salvate quando erano tre restano leggibili — il tipo e' `number[]` — e
+     * chi le legge le riconosce dalla lunghezza e ricade sui valori di serie.
+     */
+    impronta: number[]
+    /** Quanto quel suono ballava durante le prese: il margine di errore. */
+    scarto?: number[]
+    /**
+     * Una impronta per ogni modo in cui il suono e' stato detto.
+     *
+     * La stessa lettera detta piano, normale e forte cade in tre posti
+     * diversi, e la media dei tre e' un posto in cui non e' mai stata detta.
+     * Tenendo le prese, la lettera diventa tre bersagli invece di uno.
+     */
+    prese?: number[][]
+    /** Profilo relativo a sedici bande per ciascuna presa. */
+    spettri?: number[][]
+    bocca: { larga: number; alta: number; verso: number; occhi: number }
+  }[] | null
+
+  /**
+   * La scheda delle browser source e' accesa: si vede chi c'e', e i link valgono.
+   *
+   * Un interruttore e non una scheda sempre aperta perche' questa e' roba di
+   * chi fa dirette, che sono pochi e sanno di esserlo. A tutti gli altri la
+   * scheda direbbe soltanto che esiste una cosa che non useranno mai — e,
+   * peggio, farebbe comparire una richiesta di permesso ogni volta che
+   * qualcuno in stanza preme quel pulsante.
+   *
+   * Spenta, questo client non chiede niente a nessuno, non mostra l'elenco, e
+   * il link nel menu del tasto destro non compare nemmeno grigio. Vale solo
+   * qui: e' una preferenza di chi guarda, e non viaggia da nessuna parte.
+   */
+  browserSource: boolean
 
   /** Carica automaticamente dal server titolo e immagine del primo link. */
   mostraAnteprimeLink: boolean
@@ -505,12 +821,19 @@ export const IMPOSTAZIONI_INIZIALI: Impostazioni = {
 
   suoni: true,
   volumeSuoni: 0.6,
+  volumePulsantiera: 0.8,
 
   riascolto: true,
   secondiRiascolto: 30,
   posizioneStriscia: 'sotto',
 
   modoAudio: 'voce',
+  cancellazioneEco: 'auto',
+  premiPerParlare: false,
+  // Control sinistro: e' il tasto che usa mezzo mondo per questa cosa, sta
+  // sotto al mignolo senza spostare la mano, e da solo non scrive niente.
+  tastoPremiPerParlare: 'ControlLeft',
+  codaPremiPerParlare: 250,
   presetSchermo: 'codice',
   presetCamera: 'alta',
   codecPreferito: 'auto',
@@ -522,9 +845,40 @@ export const IMPOSTAZIONI_INIZIALI: Impostazioni = {
   scorciatoiaSordina: 'CommandOrControl+Shift+D',
 
   mostraStatistiche: true,
+  cartelleSpazi: [],
+
+  scalaTesto: 100,
+  zoomInterfaccia: 100,
+  densitaVisiva: 'normale',
+  sottolineaLink: false,
+  contrastoElevato: false,
+  daltonismo: 'nessuno',
+  saturazione: 100,
+  gamma: 100,
+
+  avvisiDiretti: true,
   microfonoAllIngresso: true,
   disattivaMediaCambioCanale: false,
   specchiaCamera: true,
+  // La foto ferma resta quella di serie: il personaggio e' una cosa che si
+  // sceglie, non una che ti trovi addosso al primo avvio.
+  aspettoSenzaCamera: 'immagine',
+  boccaStile: 'disegnata',
+  atlanteBocca: null,
+  // La curva di serie e' quella che c'era prima scritta come formula: il
+  // volume al quadrato, per uno e mezzo. Chi non tocca niente non vede
+  // cambiare niente.
+  tremoreCorpo: [0, 0.1, 0.38, 0.84, 1.5],
+  // E questa e' l'altra formula di prima messa in punti: `riposo + voce^2.5 *
+  // (spalancato - riposo)`, letta a zero, un quarto, meta', tre quarti e voce
+  // piena. Gli occhi restano socchiusi quasi fino in fondo e si aprono negli
+  // ultimi due quinti, che e' esattamente quando si sta gridando.
+  aperturaOcchi: [8.5, 8.75, 9.85, 12.15, 16],
+  // Nessuna taratura di serie: si parte dalla media e si migliora dicendo
+  // cinque vocali, quando e se se ne ha voglia.
+  vociTarate: null,
+  // Spenta: chi non fa dirette non deve accorgersi che esiste.
+  browserSource: false,
   mostraAnteprimeLink: true,
   avvisiPersone: [],
   avvioAutomatico: false,
@@ -640,6 +994,19 @@ export interface Utente {
   avatar: string | null
   /** Lo stato scelto a mano. Sul proprio profilo puo essere `invisibile`; su quello altrui mai. */
   stato: StatoUtente
+  /**
+   * Quando lo stato scelto smette di valere, in millisecondi. Nullo: mai.
+   *
+   * E' la risposta al «non disturbare» rimasto addosso per due giorni. Scaduto,
+   * il server rimette `online` da solo — anche se il server nel frattempo e'
+   * stato spento, perche' la scadenza e' una data sul disco e non un timer in
+   * memoria.
+   *
+   * Arriva solo sul proprio profilo: agli altri lo stato arriva gia' risolto, e
+   * sapere per quanto ancora qualcuno sara' invisibile sarebbe esattamente cio'
+   * che l'invisibilita' non deve dire.
+   */
+  statoFino?: number | null
   tipo?: 'umano' | 'bot'
 }
 
@@ -660,6 +1027,89 @@ export interface Sessione {
  * dice se il server sa spedire — dove non sa, il pannello non offre niente
  * invece di offrire un pulsante che poi fallisce.
  */
+/**
+ * Cosa serve per disegnare il riquadro di un messaggio diretto.
+ *
+ * `avatar` e' la foto gia' ridotta a data URL, quella che il client ha in mano
+ * per gli elenchi: la finestra del riquadro non fa richieste di rete, quindi o
+ * arriva la foto o restano le iniziali.
+ */
+/**
+ * Una cartella di spazi nella barra in cima.
+ *
+ * ## Perche' gli id e non gli spazi
+ *
+ * Dentro ci sono i **numeri** degli spazi e non gli spazi: l'elenco vero
+ * arriva dal server a ogni collegamento, e una copia tenuta qui invecchierebbe
+ * al primo spazio rinominato. Un numero che non corrisponde piu' a niente si
+ * butta via disegnando la barra, e non c'e' niente da mantenere allineato.
+ *
+ * ## Perche' `aperta` sta qui dentro
+ *
+ * Perche' e' la cosa che si vuole ritrovare. Chi tiene aperta la cartella del
+ * lavoro la tiene aperta anche domani mattina: chiuderla a ogni avvio vorrebbe
+ * dire riaprirla a ogni avvio, e allora tanto varrebbe non averla.
+ */
+export interface CartellaSpazi {
+  id: string
+  /** Come si chiama. Vuoto: la barra la chiama «Cartella». */
+  nome: string
+  /** Il colore del fondo quando e' aperta, in esadecimale. */
+  colore: string
+  /** Gli spazi dentro, nell'ordine in cui si vedono. */
+  spazi: number[]
+  aperta: boolean
+}
+
+/**
+ * Una griglia di bocche gia' disegnate, come quelle degli sprite dei giochi.
+ *
+ * ## Perche' una griglia e non tante immagini
+ *
+ * Perche' e' una cosa sola da scegliere, da salvare e da mostrare. Dieci file
+ * separati vorrebbero dire dieci scelte nel selettore, dieci data URL nelle
+ * impostazioni e dieci immagini da tenere allineate fra loro; una griglia e'
+ * un'immagine, e la casella si ritaglia spostando l'immagine dentro a una
+ * finestrella — la stessa tecnica degli atlas di Unity, e nel browser costa
+ * due attributi.
+ *
+ * ## Cosa serve sapere di un'immagine per ritagliarla
+ *
+ * Quante colonne e quante righe. Nient'altro: le caselle si assumono tutte
+ * della stessa misura, che e' come sono fatti gli atlanti, e le proporzioni
+ * della singola casella si ricavano dividendo.
+ */
+export interface AtlanteBocca {
+  /**
+   * L'immagine intera, come data URL.
+   *
+   * Dentro alle impostazioni e non su disco: le impostazioni sono l'unica cosa
+   * che segue l'applicazione ovunque — nell'app installata, nel browser e
+   * nella finestra per OBS — e un percorso a un file lo capirebbe solo la
+   * prima. Viene rimpicciolita all'importazione: vedi `lib/atlante.ts`.
+   */
+  immagine: string
+  colonne: number
+  righe: number
+  /**
+   * Quale casella per quale suono: `{ a: 3, i: 7, zitto: 9 }`.
+   *
+   * Le chiavi sono quelle della tabella dei suoni piu' `zitto`, e le caselle
+   * si contano da zero, per righe. Cio' che manca ricade su `zitto`: un
+   * atlante assegnato a meta' fa una bocca chiusa dove non e' stato deciso
+   * niente, che si vede ed e' cio' che serve per accorgersene.
+   */
+  celle: Record<string, number>
+}
+
+export interface AvvisoDiretto {
+  nome: string
+  testo: string
+  avatar?: string | null
+  /** Su quale conversazione portare, premendolo. */
+  conversazione?: number | null
+}
+
 export interface StatoEmail {
   indirizzo: string | null
   confermato: boolean
@@ -794,6 +1244,15 @@ export interface Canale {
   restanoMs: number | null
   /** Solo per quelli di testo. */
   nonLetti: number
+  /**
+   * L'ultimo messaggio segnato come letto qui dentro. Zero: mai aperto.
+   *
+   * Serve alla riga che dice dove ci si era fermati. Non si puo' ricavare da
+   * `nonLetti`: quel numero dice quanti sono, non da quale cominciano, e
+   * contarli all'indietro darebbe la risposta sbagliata appena qualcuno
+   * cancella un messaggio in mezzo.
+   */
+  ultimoLetto?: number
   /** Solo per i vocali: chi c'e' dentro adesso. */
   presenti: Presente[]
   /**
@@ -826,6 +1285,47 @@ export interface Spazio {
   permessiMiei: Permesso[]
   categorie: Categoria[]
   canali: Canale[]
+}
+
+/**
+ * Un suono della pulsantiera, cioe' un pulsante che sentono tutti.
+ *
+ * Vive sullo spazio e non sul canale: e' un pezzo di cultura del posto, e
+ * cambiare stanza non deve farlo sparire. I byte non sono qui — si scaricano
+ * dalla rotta del suono, una volta sola, e restano in memoria finche' l'app e'
+ * aperta.
+ */
+export interface SuonoSpazio {
+  id: number
+  nome: string
+  /** L'emoji sul pulsante, se chi l'ha caricato ne ha scelta una. */
+  emoji: string | null
+  durataMs: number
+  creato: number
+  creatoDa: number | null
+  /** Il nome di chi l'ha messo, per il titolo del pulsante. */
+  autore: string | null
+}
+
+/** Quanti suoni ci stanno ancora, e quanto grossi. Li detta il server. */
+export interface LimitiSuoni {
+  perSpazio: number
+  perPersona: number
+  dimensioneMax: number
+  secondiMax: number
+  /** Quanti ne ha caricati chi sta guardando. */
+  miei: number
+  /**
+   * Se chi sta guardando puo' aggiungere, rinominare e togliere.
+   *
+   * Lo dice il server e non lo si deduce dal ruolo: la regola sta in
+   * `TALK_SUONI_CHI_CARICA`, e un client che se la ricalcolasse mostrerebbe un
+   * pulsante che poi si prende un 403 — o, peggio, lo nasconderebbe a chi il
+   * diritto ce l'ha.
+   */
+  puoCaricare?: boolean
+  /** Vero quando la pulsantiera la compone chi amministra il server. */
+  soloAdmin?: boolean
 }
 
 /** Una persona come compare negli elenchi: amici, iscritti, membri. */
@@ -936,6 +1436,39 @@ export interface ProviderMusica {
   etichetta: string
   configurato: boolean
   limiti: Record<string, string> | null
+  /**
+   * Chi suona: questo computer, o un servizio dall'altra parte.
+   *
+   * Con Spotify si comanda il player che quella persona ha gia' aperto, e qui
+   * dentro non passa un byte di musica. Con la biblioteca del server suona un
+   * `<audio>` in questa finestra, con lo stesso orologio di GuardaInsieme.
+   * Cambia tutto cio' che il pannello fa dopo, quindi arriva dal server invece
+   * di essere un elenco di nomi noti scritto qui — che e' il modo in cui il
+   * terzo provider diventa una caccia al tesoro.
+   */
+  riproduzioneLocale: boolean
+  /** Se c'e' un account personale da collegare prima di poter ascoltare. */
+  richiedeCollegamento: boolean
+}
+
+/** Lo stato della biblioteca del server: quanto c'e', e se sta rileggendo. */
+export interface StatoBiblioteca {
+  brani: number
+  durataMs: number
+  inCorso: boolean
+  ultima: number | null
+  trovati: number
+  errore: string | null
+  cartella: string | null
+}
+
+/** Il permesso di scaricare un brano: vale per quello, per due ore. */
+export interface BigliettoBrano {
+  chiave: string
+  durataMs: number | null
+  titolo: string
+  artista: string
+  haCopertina: boolean
 }
 
 export interface CollegamentoProvider {
@@ -984,6 +1517,13 @@ export interface Messaggio {
   rispondeA: number | null
   /** Il posto resta, il contenuto no: cosi' le risposte che lo citano reggono. */
   eliminato: boolean
+  /**
+   * Quando e' stato fissato in cima al canale. Zero: non e' fissato.
+   *
+   * Un istante e non un si'/no: e' anche l'ordine con cui i fissati si
+   * elencano, i piu' recenti per primi, che e' l'ordine in cui li si cerca.
+   */
+  fissato: number
   allegati: Allegato[]
   reazioni: Reazione[]
   origine: 'umano' | 'ai' | 'ai-immagine'
@@ -1059,6 +1599,39 @@ export type Evento =
    * come `offline` e non arriva mai fin qui.
    */
   | { tipo: 'stato-utente'; utente: number; stato: StatoUtente }
+  /**
+   * Qualcuno sta scrivendo in un canale, adesso.
+   *
+   * Non ha un evento gemello che dice «ha smesso», ed e' voluto: quello non
+   * arriverebbe mai quando serve davvero — chi chiude il portatile a meta'
+   * frase non manda niente. Chi lo riceve lo tiene per qualche secondo e poi
+   * lo lascia scadere da solo, che e' l'unico modo di non restare con scritto
+   * «sta scrivendo» sotto a una conversazione ferma da un'ora.
+   */
+  | {
+      tipo: 'scrive'
+      spazio: number
+      conversazione?: number | null
+      diretto?: boolean
+      canale: number
+      utente: number
+      nome: string
+    }
+  /**
+   * Un messaggio e' stato fissato o liberato.
+   *
+   * Porta il messaggio intero e non solo il suo id: chi ha la chat aperta deve
+   * poter aggiornare la spilla senza chiedere niente, e chi ha aperto l'elenco
+   * dei fissati deve poterlo rifare senza una seconda richiesta.
+   */
+  | {
+      tipo: 'messaggio-fissato'
+      spazio: number
+      conversazione?: number | null
+      diretto?: boolean
+      canale: number
+      messaggio: Messaggio
+    }
   | {
       tipo: 'ricevute'
       spazio: number

@@ -1,38 +1,66 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ModoAudioSistema, Sorgente } from '@shared/tipi'
+import type { ModoAudioSistema, Sorgente, Stereo } from '@shared/tipi'
 import { PRESET_SCHERMO, type PresetSchermo } from '@shared/qualita'
 import { ponte } from '../ponte'
 import { usaDispositivi } from '../lib/usaDispositivi'
 import { missaggioFraLeUscite, vociNellaCondivisione } from '../lib/loopbackSporco'
-import { Avviso, Bottone } from '../ui'
-import { Altoparlante, Giu, Lente, SchermoCondividi, Spunta } from '../icone'
+import { Avviso, Bottone, Didascalia, Numero } from '../ui'
+import { Altoparlante, Giu, Lente, SchermoCondividi, Spunta, Video } from '../icone'
+import { frase, usaT } from '../lib/usaLingua'
 
 type Categoria = 'schermi' | 'applicazioni' | 'dispositivi'
 export type ModalitaSceltaSorgente = 'nuova' | 'cambia-video' | 'cambia-audio'
 
 const CATEGORIE: [Categoria, string][] = [
-  ['schermi', 'Schermi'],
-  ['applicazioni', 'Applicazioni'],
-  ['dispositivi', 'Dispositivi']
+  ['schermi', frase('Screens')],
+  ['applicazioni', frase('Applications')],
+  ['dispositivi', frase('Devices')]
+]
+
+/**
+ * Le tre disposizioni possibili dei due occhi.
+ *
+ * Lo si dichiara perche' non si vede: un fotogramma side-by-side e due
+ * finestre affiancate sono la stessa immagine, e nessun programma puo'
+ * distinguerle. Da qui esce l'attributo che leggono gli altri.
+ */
+const STEREO: [Stereo, string, string][] = [
+  [
+    'no',
+    frase('Normal'),
+    frase(frase('A video like any other. It is the right answer for a screen, a window or a webcam.'))
+  ],
+  [
+    'sbs',
+    frase('Side by side'),
+    frase('The two eyes next to each other inside the same frame — which is how a headset almost always outputs. Anyone watching on a monitor will see just one, full screen, instead of the double.')
+  ],
+  [
+    'ou',
+    frase('Over and under'),
+    frase('The two eyes stacked: left on top, right below. Less common than side-by-side, some capture cards and some games use it.')
+  ]
 ]
 
 const AUDIO: [ModoAudioSistema, string, string][] = [
-  ['niente', 'Nessuno', 'Va solo il video: quello che suona dal tuo computer resta a te.'],
-  ['condiviso', 'Insieme al video', 'Lo sentono loro e continui a sentirlo anche tu.'],
+  ['niente', frase('None'), frase('Only the video goes: whatever plays on your computer stays with you.')],
+  ['condiviso', frase('Along with the video'), frase('They hear it and you keep hearing it too.')],
   [
     'soloRemoto',
-    'Solo a loro',
+    frase('To them only'),
     // Il prezzo di questa voce, scritto dove si sceglie e non dopo: e' l'unica
     // che passa ancora dal loopback di tutto il sistema, perche' e' l'unico che
     // sa anche mutare il suono qui. Vedi `lib/audioProcesso.ts`.
-    "Lo sentono loro, da te resta muto. Prende pero' tutto l'audio del computer, PulseTalk compreso."
+    frase(
+      frase('They hear it, on your side it stays muted. It does take all of the computer’s audio, PulseTalk included.')
+    )
   ]
 ]
 
 const BITRATE_AUDIO: [number, string, string][] = [
-  [510_000, 'Massima', '510 kbit/s stereo. Musica, senza compromessi.'],
-  [256_000, 'Alta', '256 kbit/s. Quasi indistinguibile, meta\' della banda.'],
-  [128_000, 'Leggera', '128 kbit/s. Per linee lente.']
+  [510_000, frase('Highest'), frase('510 kbit/s stereo. Music, no compromises.')],
+  [256_000, frase('Higher'), frase(frase('256 kbit/s. Near indistinguishable, half the bandwidth.'))],
+  [128_000, frase('Lightest'), frase('128 kbit/s. For slow lines.')]
 ]
 
 /**
@@ -69,10 +97,12 @@ export default function SceltaSorgente({
     audio: ModoAudioSistema,
     soloAudio: boolean,
     bitrateAudio: number,
-    permettiInterazione: boolean
+    permettiInterazione: boolean,
+    stereo: Stereo
   ) => void
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [sorgenti, setSorgenti] = useState<Sorgente[] | null>(null)
   const [scelta, setScelta] = useState<string | null>(null)
   const [presetId, setPresetId] = useState(presetIniziale)
@@ -98,6 +128,17 @@ export default function SceltaSorgente({
    */
   const [permettiInterazione, setPermettiInterazione] = useState(true)
 
+  /**
+   * Due occhi dentro allo stesso fotogramma: la condivisione di un visore.
+   *
+   * Spento quasi sempre, e non si puo' indovinare: un fotogramma side-by-side e
+   * due finestre affiancate hanno la stessa forma, quindi lo deve dire chi
+   * condivide. Serve a chi guarda da un monitor — che vedra' un occhio solo
+   * invece del doppione — e alla pagina per il visore, che senza questa riga
+   * non saprebbe dove tagliare.
+   */
+  const [stereo, setStereo] = useState<Stereo>('no')
+
   const { per, tutti } = usaDispositivi()
   /**
    * L'uscita da cui il loopback prende e' un missaggio, se lo e'.
@@ -111,7 +152,7 @@ export default function SceltaSorgente({
   const missaggio = missaggioFraLeUscite(tutti)
   const dispositivi: Sorgente[] = per('videoinput').map((d) => ({
     id: d.deviceId,
-    nome: d.label || 'Dispositivo senza nome',
+    nome: d.label || t('Unnamed device'),
     tipo: 'dispositivo' as const,
     anteprima: '',
     icona: null,
@@ -144,7 +185,7 @@ export default function SceltaSorgente({
       ? null
       : (sorgenti?.find((s) => s.id === scelta) ?? dispositivi.find((d) => d.id === scelta) ?? null)
     if (!nelBrowser && !sorgente) return
-    conferma(sorgente, preset, audio, soloAudio, bitrateAudio, permettiInterazione)
+    conferma(sorgente, preset, audio, soloAudio, bitrateAudio, permettiInterazione, stereo)
   }
 
   const elenco = diCategoria(categoria)
@@ -183,10 +224,10 @@ export default function SceltaSorgente({
         <header className="flex shrink-0 items-center gap-5 border-b border-bordo px-5">
           <h2 className="py-4 font-semibold">
             {modalita === 'nuova'
-              ? 'Condividi'
+              ? t('Share')
               : modalita === 'cambia-audio'
-                ? 'Cambia sorgente audio'
-                : 'Cambia finestra o schermo'}
+                ? t('Change the audio source')
+                : t('Change window or screen')}
           </h2>
 
           {!nelBrowser && (
@@ -201,10 +242,10 @@ export default function SceltaSorgente({
                       : 'border-transparent text-testo-3 hover:text-testo-2'
                   }`}
                 >
-                  {nome}
-                  <span className="numeri ml-1.5 text-[11px] text-testo-3">
+                  {t(nome)}
+                  <Numero className="ml-1.5">
                     {diCategoria(id).length}
-                  </span>
+                  </Numero>
                 </button>
               ))}
             </nav>
@@ -216,18 +257,18 @@ export default function SceltaSorgente({
           {nelBrowser ? (
             <Avviso tono="neutro">
               {ponte.android
-                ? 'Android mostrera\' la conferma di sistema dopo aver premuto Condividi. Viene trasmesso il video dello schermo; l\'audio delle altre app non e\' incluso.'
-                : 'Nel browser la scelta di cosa mostrare la fa Chrome, un istante dopo aver premuto Condividi. L\'audio di sistema c\'e\' solo se lo spunti nella sua finestra, e su Windows solo condividendo uno schermo intero.'}
+                ? t('Android will show its own confirmation after you press Share. The screen video is sent; the audio of other apps is not included.')
+                : t('In the browser, Chrome decides what to show, a moment after you press Share. System audio is only there if you tick it in its window, and on Windows only when sharing a whole screen.')}
             </Avviso>
           ) : sorgenti === null ? (
-            <p className="respiro text-testo-3">guardo cosa c&apos;e&apos; aperto…</p>
+            <p className="respiro text-testo-3">{t('looking at what is open…')}</p>
           ) : elenco.length === 0 ? (
             <Avviso tono="neutro">
               {categoria === 'dispositivi'
-                ? 'Nessuna camera o scheda di acquisizione collegata. Qui compaiono le schede di cattura e le webcam, per mostrare una console o una fotocamera esterna come fosse uno schermo.'
+                ? t('No camera or capture card connected. Capture cards and webcams show up here, so you can show a console or an external camera as if it were a screen.')
                 : categoria === 'schermi'
-                  ? 'Windows non ha restituito nessuno schermo.'
-                  : 'Nessuna finestra aperta da condividere.'}
+                  ? t('Windows returned no screens.')
+                  : t('No open window to share.')}
             </Avviso>
           ) : (
             <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
@@ -260,25 +301,19 @@ export default function SceltaSorgente({
           !(ponte.audioPerApplicazione && audio === 'condiviso') && (
             <div className="shrink-0 border-t border-bordo px-5 pt-3">
               <Avviso tono="attenzione">
-                PulseTalk sta suonando sull&apos;uscita predefinita di Windows, che e&apos;
-                esattamente quella che questa condivisione cattura: dentro ci finiranno anche{' '}
-                <strong>le voci di chi e&apos; in chiamata</strong>, e chi guarda si sentira&apos;
-                rimandare indietro la propria, e tutti sentiranno ognuno due volte. Questa
-                cattura prende il flusso che va all&apos;uscita predefinita &mdash; le cuffie
-                non c&apos;entrano, non e&apos; un&apos;eco che passa dall&apos;aria.
+                {t('PulseTalk is playing on the Windows default output, which is exactly what this share captures: the voices of everyone in the call will end up in it, whoever is watching will hear their own come back, and everyone will hear each other twice. This capture takes the stream going to the default output — headphones have nothing to do with it, it is not an echo travelling through the air.'
+                )}
                 {ponte.audioPerApplicazione ? (
                   <>
                     {' '}
-                    Con <strong>&laquo;Insieme al video&raquo;</strong> non succede: li&apos;
-                    l&apos;audio si prende dall&apos;applicazione condivisa, e PulseTalk resta
-                    fuori.
+                    {t('With «Together with the video» this does not happen: there the audio is taken from the shared application, and PulseTalk stays out of it.')}
                   </>
                 ) : (
                   <>
                     {' '}
-                    Per evitarlo, fa&apos; suonare PulseTalk su un&apos;uscita{' '}
-                    <strong>diversa da quella predefinita di Windows</strong>, da Impostazioni
-                    &rsaquo; Audio. Oppure metti qui l&apos;audio su &laquo;Nessuno&raquo;.
+                    {t('To avoid it, make PulseTalk play on an output')}{' '}
+                    <strong>{t('different from the Windows default')}</strong>
+                    {t(', from Settings › Audio. Or set the audio here to «None».')}
                   </>
                 )}
               </Avviso>
@@ -293,12 +328,8 @@ export default function SceltaSorgente({
           !(ponte.audioPerApplicazione && audio === 'condiviso') && (
           <div className="shrink-0 border-t border-bordo px-5 pt-3">
             <Avviso tono="attenzione">
-              L&apos;uscita audio predefinita e&apos; <strong>{missaggio}</strong>, che e&apos; un
-              missaggio: nella condivisione finira&apos; anche il tuo microfono, e chi ascolta ti
-              sentira&apos; due volte. Scegli una vera uscita in Windows, oppure metti
-              l&apos;audio su &laquo;Nessuno&raquo; e lascia parlare solo il microfono. Lo stesso
-              succede con &laquo;Ascolta questo dispositivo&raquo; acceso sul microfono o con il
-              monitoraggio della scheda audio: quelli da qui non si vedono.
+              {t('The default audio output is')} <strong>{missaggio}</strong>
+              {t(', which is a mix: your microphone will end up in the share too, and whoever listens will hear you twice. Pick a real output in Windows, or set the audio to «None» and let only the microphone speak. The same happens with «Listen to this device» switched on for the microphone, or with the sound card’s monitoring: those cannot be seen from here.')}
             </Avviso>
           </div>
         )}
@@ -314,107 +345,130 @@ export default function SceltaSorgente({
             <Avviso tono="neutro">
               {sceltaCorrente.tipo === 'finestra' ? (
                 <>
-                  Andra&apos; <strong>solo l&apos;audio di {sceltaCorrente.nome}</strong>: le
-                  notifiche, gli altri programmi e le voci di questa chiamata restano fuori.
+                  <strong>{t('Only the audio from {cosa} will go out.', { cosa: sceltaCorrente.nome })}</strong>{' '}
+                  {t('Notifications, other programs and the voices in this call stay out of it.')}
                 </>
               ) : (
                 <>
-                  Andra&apos; l&apos;audio del computer <strong>tranne quello di PulseTalk</strong>
-                  : le voci di chi e&apos; in chiamata non entrano nella condivisione, e nessuno
-                  si sentira&apos; tornare indietro.
+                  <strong>{t("The computer's audio will go out, except PulseTalk's own.")}</strong>{' '}
+                  {t('The voices of people in the call do not enter the share, and nobody will hear themselves come back.'
+                  )}
                 </>
               )}
             </Avviso>
           </div>
         )}
 
-        {/* I settaggi: una riga sola, tendine e interruttori. Il dettaglio sta
-            dentro, e nel titolo che compare passandoci sopra.
+        {/* I settaggi: tendine e interruttori a sinistra, i due pulsanti a
+            destra. Il dettaglio sta dentro, e nel titolo che compare
+            passandoci sopra.
 
-            `flex-wrap` e' rimasto, ma come rete e non come comportamento: sul
-            telefono, dove il pannello e' largo quanto lo schermo, andare a
-            capo e' l'unica cosa sensata. Sul desktop non deve succedere mai, e
-            a tenerlo su una riga sola sono due cose insieme — il pannello piu'
-            largo qui sopra, e le etichette delle tendine che spariscono sotto
-            ai 1280 pixel di finestra. */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-bordo px-5 py-3">
-          {!soloAudio && (
-            <Tendina
-              icona={<Lente />}
-              etichetta="Qualita'"
-              valore={preset.nome}
-              titolo={preset.spiegazione}
-              voci={PRESET_SCHERMO.map((p) => ({
-                id: p.id,
-                nome: p.nome,
-                sotto: p.spiegazione,
-                scelto: p.id === presetId
-              }))}
-              scegli={setPresetId}
-            />
-          )}
+            **Due gruppi e non una lista sola**, ed e' la differenza fra una
+            riga e due. Con tutto dentro allo stesso `flex-wrap`, i pulsanti
+            erano l'ultimo elemento della fila: bastava una tendina larga
+            perche' Annulla e Condividi finissero a capo da soli sotto a un
+            pannello mezzo vuoto — che e' esattamente cio' che succedeva. Adesso
+            i pulsanti stanno in una scatola `shrink-0` fuori dal ritmo della
+            fila, e a capo — quando lo schermo e' troppo stretto — vanno le
+            tendine, dentro al loro gruppo, dove andare a capo non sposta
+            niente. */}
+        <div className="flex shrink-0 items-center gap-3 border-t border-bordo px-5 py-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {!soloAudio && (
+              <TendinaSorgente
+                icona={<Lente />}
+                etichetta={t('Quality')}
+                valore={preset.nome}
+                titolo={preset.spiegazione}
+                voci={PRESET_SCHERMO.map((p) => ({
+                  id: p.id,
+                  nome: p.nome,
+                  sotto: p.spiegazione,
+                  scelto: p.id === presetId
+                }))}
+                scegli={setPresetId}
+              />
+            )}
 
-          {ponte.audioDiSistema && !soloAudio && (
-            <Tendina
-              icona={<Altoparlante />}
-              etichetta="Audio di sistema"
-              valore={AUDIO.find(([id]) => id === audio)?.[1] ?? ''}
-              titolo={AUDIO.find(([id]) => id === audio)?.[2] ?? ''}
-              voci={AUDIO.map(([id, nome, sotto]) => ({
-                id,
-                nome,
-                sotto,
-                scelto: id === audio
-              }))}
-              scegli={(id) => setAudio(id as ModoAudioSistema)}
-            />
-          )}
+            {ponte.audioDiSistema && !soloAudio && (
+              <TendinaSorgente
+                icona={<Altoparlante />}
+                etichetta={t('System audio')}
+                valore={t(AUDIO.find(([id]) => id === audio)?.[1] ?? '')}
+                titolo={t(AUDIO.find(([id]) => id === audio)?.[2] ?? '')}
+                voci={AUDIO.map(([id, nome, sotto]) => ({
+                  id,
+                  nome: t(nome),
+                  sotto: t(sotto),
+                  scelto: id === audio
+                }))}
+                scegli={(id) => setAudio(id as ModoAudioSistema)}
+              />
+            )}
 
-          {soloAudio && (
-            <Tendina
-              icona={<Altoparlante />}
-              etichetta="Qualita' audio"
-              valore={BITRATE_AUDIO.find(([v]) => v === bitrateAudio)?.[1] ?? ''}
-              titolo={BITRATE_AUDIO.find(([v]) => v === bitrateAudio)?.[2] ?? ''}
-              voci={BITRATE_AUDIO.map(([v, nome, sotto]) => ({
-                id: String(v),
-                nome,
-                sotto,
-                scelto: v === bitrateAudio
-              }))}
-              scegli={(id) => setBitrateAudio(Number(id))}
-            />
-          )}
+            {soloAudio && (
+              <TendinaSorgente
+                icona={<Altoparlante />}
+                etichetta={t('Audio quality')}
+                valore={t(BITRATE_AUDIO.find(([v]) => v === bitrateAudio)?.[1] ?? '')}
+                titolo={t(BITRATE_AUDIO.find(([v]) => v === bitrateAudio)?.[2] ?? '')}
+                voci={BITRATE_AUDIO.map(([v, nome, sotto]) => ({
+                  id: String(v),
+                  nome: t(nome),
+                  sotto: t(sotto),
+                  scelto: v === bitrateAudio
+                }))}
+                scegli={(id) => setBitrateAudio(Number(id))}
+              />
+            )}
 
-          {ponte.audioDiSistema && modalita === 'nuova' && (
-            <Interruttore
-              acceso={soloAudio}
-              premi={() => setSoloAudio((v) => !v)}
-              icona={<Altoparlante />}
-              etichetta="Solo audio"
-              titolo="Condividi solo l'audio, senza immagine. Per la musica: niente riquadro da guardare dall'altra parte, e tutta la banda va al suono invece che a una finestra ferma."
-            />
-          )}
+            {ponte.audioDiSistema && modalita === 'nuova' && (
+              <Interruttore
+                acceso={soloAudio}
+                premi={() => setSoloAudio((v) => !v)}
+                icona={<Altoparlante />}
+                etichetta={t('Audio only')}
+                titolo={t('Share the audio only, no picture. For music: nothing to look at on the other side, and the whole bandwidth goes to the sound instead of a still window.')}
+              />
+            )}
 
-          {!soloAudio && modalita === 'nuova' && (
-            <Interruttore
-              acceso={permettiInterazione}
-              premi={() => setPermettiInterazione((v) => !v)}
-              icona={<SchermoCondividi />}
-              etichetta="Possono indicare"
-              titolo="Chi guarda puo' segnare un punto sulla tua condivisione, e te lo vedi comparire sul monitor vero. Togliendola, resta una cosa da guardare e basta."
-            />
-          )}
+            {!soloAudio && (
+              <TendinaSorgente
+                icona={<Video />}
+                etichetta="3D"
+                valore={t(STEREO.find(([id]) => id === stereo)?.[1] ?? '')}
+                titolo={t(STEREO.find(([id]) => id === stereo)?.[2] ?? '')}
+                voci={STEREO.map(([id, nome, sotto]) => ({
+                  id,
+                  nome: t(nome),
+                  sotto: t(sotto),
+                  scelto: id === stereo
+                }))}
+                scegli={(id) => setStereo(id as Stereo)}
+              />
+            )}
 
-          <div className="ml-auto flex items-center gap-2">
+            {!soloAudio && modalita === 'nuova' && (
+              <Interruttore
+                acceso={permettiInterazione}
+                premi={() => setPermettiInterazione((v) => !v)}
+                icona={<SchermoCondividi />}
+                etichetta={t('They can point')}
+                titolo={t('Whoever is watching can mark a spot on your share, and you see it appear on the real monitor. Turn it off and it goes back to being something to look at, nothing more.')}
+              />
+            )}
+
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
             <Bottone tono="fantasma" onClick={chiudi}>
-              Annulla
+              {t('Cancel')}
             </Bottone>
             <Bottone
               onClick={parti}
               disabled={(!nelBrowser && !scelta) || (nelBrowser && !catturaWebDisponibile)}
             >
-              {modalita === 'nuova' ? 'Condividi' : 'Cambia'}
+              {modalita === 'nuova' ? t('Share') : t('Change')}
             </Bottone>
           </div>
         </div>
@@ -434,13 +488,14 @@ function Riquadro({
   scelto: boolean
   scegli: (id: string) => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const misura =
     sorgente.larghezza && sorgente.altezza ? `${sorgente.larghezza}×${sorgente.altezza}` : null
 
   return (
     <button
       onClick={() => scegli(sorgente.id)}
-      title={misura ? `${sorgente.nome} — ${misura} pixel veri` : sorgente.nome}
+      title={misura ? t('{nome} — {misura} real pixels', { nome: sorgente.nome, misura }) : sorgente.nome}
       className={`overflow-hidden rounded-xl border text-left transition-colors ${
         scelto ? 'border-vivo ring-1 ring-vivo' : 'border-bordo hover:border-fondo-3'
       }`}
@@ -462,7 +517,7 @@ function Riquadro({
         {sorgente.icona && <img src={sorgente.icona} alt="" className="h-4 w-4 shrink-0" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs">{sorgente.nome}</span>
-          {misura && <span className="numeri block text-[10px] text-testo-3">{misura}</span>}
+          {misura && <Numero misura={10} className="block">{misura}</Numero>}
         </span>
         {scelto && <Spunta className="h-4 w-4 shrink-0 text-vivo" />}
       </span>
@@ -476,7 +531,7 @@ function Riquadro({
  * Verso l'alto perche' vive in fondo alla finestra: aperta verso il basso
  * finirebbe fuori dal pannello.
  */
-function Tendina({
+function TendinaSorgente({
   icona,
   etichetta,
   valore,
@@ -540,7 +595,7 @@ function Tendina({
               </span>
               <span className="min-w-0">
                 <span className="block text-sm text-testo">{v.nome}</span>
-                <span className="block text-[11px] leading-snug text-testo-3">{v.sotto}</span>
+                <Didascalia className="block leading-snug">{v.sotto}</Didascalia>
               </span>
             </button>
           ))}

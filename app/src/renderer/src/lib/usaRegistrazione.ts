@@ -9,6 +9,14 @@ import {
   sapRegistrare,
   type Registrazione
 } from './registrazione'
+import {
+  aChiChiedere,
+  chiManca,
+  deveFermarsi,
+  leggiRisposte,
+  type Presenza
+} from './regoleRegistrazione'
+import { frase, traduciOra } from './usaLingua'
 
 /**
  * Chi acconsente a essere registrato, chi sta registrando, e la registrazione.
@@ -394,12 +402,24 @@ export function usaRegistrazione(
    * `avvia` scrive il si' negli attributi un istante dopo. Vedersi elencare
    * fra quelli che mancano mentre si sta per registrare sarebbe solo confusione.
    */
-  const mancano = useCallback((): string[] => {
+  /**
+   * I remoti, ridotti a cio' che serve a decidere.
+   *
+   * Il ponte fra LiveKit e `regoleRegistrazione.ts`: di la' le regole non
+   * sanno che LiveKit esista, e per questo si possono provare senza una stanza
+   * vera. Tradurre qui costa una riga per campo, e vale il prezzo.
+   */
+  const presenze = useCallback((): Presenza[] => {
     if (!stanza) return []
-    return [...stanza.remoteParticipants.values()]
-      .filter((p) => p.attributes?.[CONSENSO] !== 'si')
-      .map((p) => p.name || p.identity)
+    return [...stanza.remoteParticipants.values()].map((p) => ({
+      identita: p.identity,
+      nome: p.name,
+      consenso: p.attributes?.[CONSENSO],
+      risposta: leggi<Risposta>(p.attributes?.[RISPOSTA])
+    }))
   }, [stanza])
+
+  const mancano = useCallback((): string[] => chiManca(presenze()), [presenze])
 
   /**
    * A CHI va chiesto il permesso, e dipende da cosa si sta registrando.
@@ -426,22 +446,14 @@ export function usaRegistrazione(
   const daChiedere = useCallback(
     (scelto: Bersaglio): string[] => {
       if (!stanza) return []
-      const remoti = [...stanza.remoteParticipants.values()]
-      const io = stanza.localParticipant.identity
-
-      const perIlBersaglio =
-        scelto.cosa === 'chiamata' || scelto.contenutoDi === null
-          ? remoti.map((p) => p.identity)
-          : scelto.contenutoDi === io
-            ? []
-            : remoti.filter((p) => p.identity === scelto.contenutoDi).map((p) => p.identity)
-
-      const perLaRegola =
-        regola === 'consenso-di-tutti' ? remoti.map((p) => p.identity) : []
-
-      return [...new Set([...perIlBersaglio, ...perLaRegola])]
+      return aChiChiedere(
+        scelto,
+        stanza.localParticipant.identity,
+        presenze(),
+        regola
+      )
     },
-    [stanza, regola]
+    [stanza, presenze, regola]
   )
 
   /** Scrive la domanda negli attributi, o la cancella passando `null`. */
@@ -768,30 +780,19 @@ export function usaRegistrazione(
   useEffect(() => {
     if (!attesa || !stanza) return
 
-    const presenti = new Map(
-      [...stanza.remoteParticipants.values()].map((p) => [p.identity, p])
-    )
-    const daSentire = attesa.chi.filter((id) => presenti.has(id))
+    const esito = leggiRisposte(attesa.n, attesa.chi, presenze())
 
-    let unNo: string | null = null
-    let quantiSi = 0
-    for (const id of daSentire) {
-      const r = leggi<Risposta>(presenti.get(id)?.attributes?.[RISPOSTA])
-      if (r?.n !== attesa.n) continue
-      if (r.si) quantiSi++
-      else unNo = presenti.get(id)?.name || id
-    }
-
-    if (unNo) {
+    if (esito.esito === 'rifiutata') {
       setAttesa(null)
       chiedi(null)
-      setRifiuto(`${unNo} non vuole essere registrato.`)
+      setRifiuto(traduciOra('{chi} does not want to be recorded.', { chi: esito.chi }))
       if (attesa.scelto.nostra) attesa.scelto.video.stop()
       return
     }
 
-    if (quantiSi < daSentire.length) return
+    if (esito.esito === 'aspetta') return
 
+    const daSentire = esito.chi
     setAttesa(null)
     chiedi(null)
     // Chi ha detto di si', e a quale domanda: e' quello che permette di
@@ -809,39 +810,30 @@ export function usaRegistrazione(
    * quando risponde a una finestra. Il file gia' scritto si salva, come in
    * ogni altro modo di finire: sono minuti in cui il permesso c'era.
    */
-  useEffect(() => {
-    if (!mia || !stanza) return
-    const chiesti = permessi.current
-    if (chiesti.length === 0) return
-
-    for (const id of chiesti) {
-      const p = stanza.remoteParticipants.get(id)
-      if (!p) continue
-      const r = leggi<Risposta>(p.attributes?.[RISPOSTA])
-      if (r && r.n === numeroDomanda.current && !r.si) {
-        ferma()
-        return
-      }
-    }
-  }, [mia, stanza, acconsentono, ferma])
-
-  /**
-   * Su «consenso di tutti», entra qualcuno che non ha risposto: si ferma.
+  /*
+   * Le due meta' di questa regola sono una decisione sola.
    *
-   * E' la meta' che rende la regola una regola. Chiedere il consenso solo
-   * all'inizio vorrebbe dire che chi arriva al minuto due viene registrato
-   * senza che nessuno gli abbia chiesto niente - e chi arriva dopo e' il caso
-   * normale, non l'eccezione. Vale anche per chi ci ripensa: togliere il
-   * consenso ferma tutto invece di togliere solo la propria voce.
+   * L'altra e' la regola del server: su «consenso di tutti», entra qualcuno
+   * che non ha risposto e si ferma. Chiedere il consenso solo all'inizio
+   * vorrebbe dire che chi arriva al minuto due viene registrato senza che
+   * nessuno gli abbia chiesto niente — e chi arriva dopo e' il caso normale,
+   * non l'eccezione.
    *
-   * Il file gia' scritto si salva, come in ogni altro modo di finire: sono
-   * minuti in cui tutti avevano detto di si'.
+   * Erano due effetti con due conti scritti a mano, uno per parte. Adesso
+   * chiedono tutt'e due a `deveFermarsi`, che sta in `regoleRegistrazione.ts`
+   * e si prova senza una stanza: qui restano gli argomenti da passargli e cosa
+   * fare della risposta.
    */
   useEffect(() => {
-    if (!mia || regola !== 'consenso-di-tutti') return
-    if (mancano().length === 0) return
-    ferma()
-  }, [mia, regola, mancano, acconsentono, ferma])
+    if (!mia) return
+    const esito = deveFermarsi({
+      regola,
+      presenti: presenze(),
+      permessi: permessi.current,
+      domanda: numeroDomanda.current
+    })
+    if (esito.ferma) ferma()
+  }, [mia, regola, presenze, acconsentono, ferma])
 
   // Uscendo dalla stanza con una registrazione aperta il file va salvato lo
   // stesso: e' roba gia' scritta, e buttarla via perche' si e' chiuso male
@@ -875,15 +867,17 @@ export function usaRegistrazione(
     regola,
     bloccato:
       regola === 'vietata'
-        ? 'Su questo server le registrazioni sono vietate.'
+        ? frase('Recording is forbidden on this server.')
         : senzaConsenso.length > 0
-          ? `Qui si registra solo con il consenso di tutti: manca ${
-              senzaConsenso.length === 1
-                ? senzaConsenso[0]
-                : `${senzaConsenso.length} persone (${senzaConsenso.slice(0, 3).join(', ')}${
-                    senzaConsenso.length > 3 ? '…' : ''
-                  })`
-            }.`
+          ? traduciOra('Here you only record with everyone’s consent: missing {chi}.', {
+              chi:
+                senzaConsenso.length === 1
+                  ? senzaConsenso[0]
+                  : traduciOra('{quanti} people ({nomi})', {
+                      quanti: senzaConsenso.length,
+                      nomi: senzaConsenso.slice(0, 3).join(', ') + (senzaConsenso.length > 3 ? '…' : '')
+                    })
+            })
           : null,
     consensoMio,
     rispondi,

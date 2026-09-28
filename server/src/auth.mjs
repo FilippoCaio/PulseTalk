@@ -5,6 +5,7 @@
 // due cose sa gia' amministrare l'altra.
 
 import { ruoloBasta } from './config.mjs';
+import { frase, riempi } from './frasi.mjs';
 
 function tokenDa(richiesta) {
   const h = richiesta.headers.authorization;
@@ -31,11 +32,11 @@ export function agganciaAutenticazione(app, { db, config }) {
 export function richiedeRuolo(ruoloMinimo) {
   return async function controllo(richiesta, risposta) {
     if (!richiesta.utente) {
-      return risposta.code(401).send({ errore: 'serve un token valido' });
+      return risposta.code(401).send({ errore: frase('a valid token is needed') });
     }
     if (!ruoloBasta(richiesta.utente.ruolo, ruoloMinimo)) {
       return risposta.code(403).send({
-        errore: `serve il ruolo "${ruoloMinimo}", il tuo e' "${richiesta.utente.ruolo}"`,
+        errore: riempi('the "{richiesto}" role is needed, yours is "{tuo}"', { richiesto: ruoloMinimo, tuo: richiesta.utente.ruolo }),
       });
     }
   };

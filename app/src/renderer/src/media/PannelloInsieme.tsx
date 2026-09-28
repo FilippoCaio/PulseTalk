@@ -6,6 +6,7 @@ import { Avviso, Bottone } from '../ui'
 import { Nota, Video } from '../icone'
 import GuardaInsieme from './GuardaInsieme'
 import SessioneMusica from './SessioneMusica'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Il pannello delle cose da fare insieme, con dentro due schede.
@@ -34,6 +35,7 @@ export default function PannelloInsieme({
   puoCondividere: boolean
   chiudi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const video = media.sessioni.find((s) => s.tipo === 'youtube') ?? null
   const musica = media.sessioni.find((s) => s.tipo === 'musica') ?? null
 
@@ -51,8 +53,8 @@ export default function PannelloInsieme({
       <div className="flex shrink-0 border-b border-bordo">
         {(
           [
-            ['youtube', 'Guarda insieme', Video, !!video],
-            ['musica', 'Ascolta insieme', Nota, !!musica]
+            ['youtube', t('Watch together'), Video, !!video],
+            ['musica', t('Listen together'), Nota, !!musica]
           ] as const
         ).map(([id, nome, Icona, accesa]) => (
           <button
@@ -79,21 +81,19 @@ export default function PannelloInsieme({
             {scheda === 'youtube' ? (
               <>
                 <Video className="h-8 w-8 text-testo-3" />
-                <p className="text-sm text-testo-2">Guardate un video di YouTube insieme.</p>
+                <p className="text-sm text-testo-2">{t('Watch a YouTube video together.')}</p>
                 <p className="text-xs leading-relaxed text-testo-3">
-                  Il video non viene ritrasmesso da nessuno: ognuno lo scarica per conto suo, con la
-                  propria linea e la propria qualita'. PulseTalk tiene solo il punto in cui siete —
-                  play, pausa e salti arrivano a tutti.
+                  {t('Nobody relays the video: everyone downloads it themselves, on their own line and at their own quality. PulseTalk only holds the point you are all at — play, pause and skips reach everyone.'
+                  )}
                 </p>
               </>
             ) : (
               <>
                 <Nota className="h-8 w-8 text-testo-3" />
-                <p className="text-sm text-testo-2">Una coda musicale condivisa.</p>
+                <p className="text-sm text-testo-2">{t('A shared music queue.')}</p>
                 <p className="text-xs leading-relaxed text-testo-3">
-                  La coda e' di PulseTalk e la riempite in tanti. A suonare e' il vostro Spotify, uno
-                  per uno, attraverso l'API ufficiale: serve collegare l'account, e i comandi di
-                  riproduzione richiedono Premium.
+                  {t('The queue belongs to PulseTalk and many of you fill it. What plays is your own Spotify, one by one, through the official API: the account has to be connected, and the playback controls need Premium.'
+                  )}
                 </p>
               </>
             )}
@@ -103,11 +103,11 @@ export default function PannelloInsieme({
                 tono="vivo"
                 onClick={() => void media.apri(scheda, scheda === 'musica' ? 'spotify' : undefined)}
               >
-                Apri la sessione
+                {t('Open the session')}
               </Bottone>
             ) : (
               <p className="text-xs text-testo-3">
-                Aprirla e' di chi ha il permesso di condividere in questo canale.
+                {t('Opening one is for whoever may share in this channel.')}
               </p>
             )}
           </div>
@@ -135,7 +135,7 @@ export default function PannelloInsieme({
         onClick={chiudi}
         className="shrink-0 border-t border-bordo px-3 py-2 text-xs text-testo-3 hover:text-testo"
       >
-        Nascondi questo pannello
+        {t('Hide this panel')}
       </button>
     </div>
   )

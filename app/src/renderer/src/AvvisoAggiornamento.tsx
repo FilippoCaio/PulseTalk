@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { StatoAggiornamento } from '@shared/tipi'
-import { Bottone, BottoneIcona } from './ui'
+import { Bottone, BottoneIcona, Numero } from './ui'
 import { Chiudi, Giu } from './icone'
+import { usaT } from './lib/usaLingua'
 
 /**
  * «C'e' una versione nuova», detto all'avvio e senza mettersi in mezzo.
@@ -34,6 +35,7 @@ export default function AvvisoAggiornamento({
   scarica: () => void
   installa: () => void
 }): React.JSX.Element | null {
+  const { t } = usaT()
   const [chiusaPer, setChiusaPer] = useState<string | null>(null)
 
   const fase = stato?.fase
@@ -72,11 +74,11 @@ export default function AvvisoAggiornamento({
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm text-testo">
             {fase === 'pronto'
-              ? `PulseTalk ${versione} e' pronta.`
+              ? t('PulseTalk {versione} is ready.', { versione })
               : fase === 'scarico'
-                ? `Scarico PulseTalk ${versione}…`
-                : `C'e' PulseTalk ${versione}.`}
-            <span className="text-testo-3"> Tu hai la {stato.versione}.</span>
+                ? t('Downloading PulseTalk {versione}…', { versione })
+                : t('PulseTalk {versione} is out.', { versione })}
+            <span className="text-testo-3"> {t('You have {versione}.', { versione: stato.versione })}</span>
           </p>
 
           {fase === 'disponibile' && stato.note && (
@@ -95,7 +97,7 @@ export default function AvvisoAggiornamento({
                   style={{ width: `${stato.percento ?? 0}%` }}
                 />
               </div>
-              <p className="numeri text-[11px] text-testo-3">{stato.percento ?? 0}%</p>
+              <Numero come="p">{stato.percento ?? 0}%</Numero>
             </div>
           )}
 
@@ -104,8 +106,8 @@ export default function AvvisoAggiornamento({
               funziona, non che sta in una chiamata. */}
           {bloccato && (
             <p className="text-xs text-attenzione">
-              Si installa riavviando, e il riavvio chiude la chiamata: esci dalla stanza vocale e
-              questo pulsante si accende.
+              {t('It installs by restarting, and the restart ends the call: leave the voice room and this button lights up.'
+              )}
             </p>
           )}
         </div>
@@ -113,17 +115,17 @@ export default function AvvisoAggiornamento({
         <div className="flex shrink-0 items-center gap-2">
           {fase === 'disponibile' && (
             <Bottone className="h-8 px-3 text-xs" onClick={scarica}>
-              Scarica
+              {t('Download')}
             </Bottone>
           )}
           {fase === 'pronto' && (
             <Bottone className="h-8 px-3 text-xs" disabled={bloccato} onClick={installa}>
-              Riavvia per usare la nuova versione
+              {t('Restart to use the new version')}
             </Bottone>
           )}
           <BottoneIcona
             tono="fantasma"
-            title="Chiudi l'avviso"
+            title={t('Dismiss the notice')}
             className="h-7 w-7"
             onClick={() => setChiusaPer(versione)}
           >
@@ -180,32 +182,35 @@ export function BloccoAggiornamento({
   scarica: () => void
   installa: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const fase = stato?.fase
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
       <div className="w-full max-w-md space-y-3">
         <h1 className="text-lg font-medium text-testo">
-          {troppoNuovo ? 'Questo server e\' indietro' : `Serve PulseTalk ${target}`}
+          {troppoNuovo ? t('This server is behind') : t('PulseTalk {versione} is needed', { versione: target })}
         </h1>
 
         <p className="text-sm text-testo-2">
-          {motivo ??
-            `Questo server non accetta la versione ${stato?.versione ?? 'installata'}.`}
+          {motivo
+            ? t(motivo)
+            : stato?.versione
+              ? t('This server does not accept version {versione}.', { versione: stato.versione })
+              : t('This server does not accept the installed version.')}
         </p>
 
         {troppoNuovo ? (
           <p className="text-sm text-testo-3">
-            Non c&apos;e&apos; niente da aggiornare da questa parte: e&apos; il server che deve
-            salire di versione. Con il pulsante in alto a sinistra si passa a un altro server.
+            {t('There is nothing to update on this side: it is the server that has to move up a version. The button at the top left switches to another server.'
+            )}
           </p>
         ) : fase === 'nonSupportato' ? (
           <p className="text-sm text-testo-3">
-            Questa e&apos; la copia portabile: non si aggiorna da sola. Scarica la {target} e
-            sostituisci il file, oppure installa PulseTalk.
+            {t('This is the portable copy: it does not update by itself. Download {versione} and replace the file, or install PulseTalk.', { versione: target })}
           </p>
         ) : fase === 'errore' ? (
-          <p className="text-sm text-male">{stato?.errore}</p>
+          <p className="text-sm text-male">{stato?.errore ? t(stato.errore, stato.erroreValori) : null}</p>
         ) : fase === 'scarico' ? (
           <div className="space-y-1">
             <div className="h-1.5 overflow-hidden rounded-full bg-fondo-3">
@@ -214,14 +219,14 @@ export function BloccoAggiornamento({
                 style={{ width: `${stato?.percento ?? 0}%` }}
               />
             </div>
-            <p className="numeri text-xs text-testo-3">Scarico… {stato?.percento ?? 0}%</p>
+            <p className="numeri text-xs text-testo-3">{t('Downloading…')} {stato?.percento ?? 0}%</p>
           </div>
         ) : fase === 'pronto' ? (
-          <Bottone onClick={installa}>Riavvia per usare la nuova versione</Bottone>
+          <Bottone onClick={installa}>{t('Restart to use the new version')}</Bottone>
         ) : fase === 'disponibile' ? (
-          <Bottone onClick={scarica}>Scarica la {stato?.disponibile}</Bottone>
+          <Bottone onClick={scarica}>{t('Download {versione}', { versione: stato?.disponibile ?? '' })}</Bottone>
         ) : (
-          <p className="respiro text-sm text-testo-3">controllo…</p>
+          <p className="respiro text-sm text-testo-3">{t('checking…')}</p>
         )}
       </div>
     </div>

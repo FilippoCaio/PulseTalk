@@ -65,6 +65,35 @@ import type { PointerEvent as PointerEventReact } from 'react'
  *
  * Le due convivono senza pestarsi: quella la' guarda una firma che non
  * contiene l'ordine dei riquadri, quindi un riordino non la sveglia.
+ *
+ * ## Due nodi e non uno: la cella resta, il riquadro va
+ *
+ * L'involucro con `data-riquadro` e' la **cella**, e non si muove mai: e' lui
+ * che tiene il posto nella griglia. Dentro ci sta `data-trascina`, ed e' quello
+ * che segue il dito. Prima erano lo stesso elemento, e finche' l'unica cosa da
+ * disegnare era il riquadro andava bene.
+ *
+ * Non va piu' bene da quando nel buco lasciato dietro va disegnato qualcosa:
+ * un figlio dell'involucro trascinato se ne andrebbe col padre, e non c'e'
+ * `transform` inversa che tenga perche' l'involucro ritaglia. Separati, il
+ * segno del posto vuoto sta nella cella - ferma - e il riquadro vola sopra.
+ *
+ * Il solo punto in cui la distinzione conta e' la misura per la FLIP: il
+ * "prima" del trascinato e' dove sta il **figlio**, cioe' sotto al dito, non
+ * dove sta la sua cella.
+ *
+ * ## Il recinto
+ *
+ * Il riquadro non esce dalla scatola che lo contiene. La scatola e' il primo
+ * antenato che ritaglia - la griglia che scorre, la striscia che scorre - e il
+ * conto si fa una volta all'inizio del trascinamento: da li' in poi lo
+ * spostamento si limita perche' i quattro lati del riquadro restino dentro.
+ *
+ * Senza, portandolo a un estremo il riquadro sporgeva, il contenitore se ne
+ * accorgeva e tirava fuori le barre di scorrimento - due barre che compaiono a
+ * meta' trascinamento restringono l'area utile, e la griglia si ricalcola
+ * sotto al dito. Il limite e' anche cio' che rende sempre vero il segno del
+ * posto vuoto: cio' che si vede muoversi e' sempre tutto li'.
  */
 
 /** Quanto muoversi prima che sia un trascinamento e non un clic. */
@@ -76,6 +105,63 @@ const CURVA = 'cubic-bezier(0.28, 0.75, 0, 1)'
 
 /** I comandi dentro al riquadro: premendo loro non si trascina niente. */
 const COMANDI = 'input, button, select, textarea, a, [role="menu"], [role="menuitem"]'
+
+/** Il figlio che segue il dito, dentro alla cella che resta ferma. */
+const MOBILE = ':scope > [data-trascina]'
+
+/**
+ * Il valore riportato fra due estremi.
+ *
+ * Con gli estremi incrociati - il riquadro e' piu' grande della scatola che lo
+ * contiene, e non ci sta comunque - si tiene il mezzo: sporgere di poco da
+ * tutt'e due i lati e' l'unica risposta che non incolla il riquadro a un bordo.
+ */
+function dentro(valore: number, minimo: number, massimo: number): number {
+  if (minimo > massimo) return (minimo + massimo) / 2
+  return Math.min(Math.max(valore, minimo), massimo)
+}
+
+/** I quattro lati, in coordinate di finestra. */
+interface Recinto {
+  sinistra: number
+  cima: number
+  destra: number
+  fondo: number
+}
+
+/**
+ * La scatola oltre la quale il riquadro non deve andare.
+ *
+ * E' il primo antenato che ritaglia, cioe' con un `overflow` diverso da
+ * `visible`: la stessa cosa che decide dove finisce la griglia. Si misura la
+ * sua area **interna** - `clientWidth` e `clientLeft`, non il rettangolo di
+ * fuori - perche' il bordo e il posto riservato alla barra di scorrimento non
+ * sono spazio in cui un riquadro possa stare.
+ */
+function recintoDi(elemento: HTMLElement): Recinto {
+  let genitore = elemento.parentElement
+  while (genitore) {
+    const stile = getComputedStyle(genitore)
+    if (stile.overflowY !== 'visible' || stile.overflowX !== 'visible') {
+      const scatola = genitore.getBoundingClientRect()
+      const sinistra = scatola.left + genitore.clientLeft
+      const cima = scatola.top + genitore.clientTop
+      return {
+        sinistra,
+        cima,
+        destra: sinistra + genitore.clientWidth,
+        fondo: cima + genitore.clientHeight
+      }
+    }
+    genitore = genitore.parentElement
+  }
+  return {
+    sinistra: 0,
+    cima: 0,
+    destra: window.innerWidth,
+    fondo: window.innerHeight
+  }
+}
 
 export interface Trascinamento {
   /** L'id che si sta trascinando adesso, o nulla. */
@@ -111,12 +197,18 @@ export function usaTrascinamento({
    */
   const presa = useRef<{
     id: string
+    /** La cella: tiene il posto nella griglia e non si muove. */
     elemento: HTMLElement
+    /** Il riquadro dentro alla cella: e' lui che segue il dito. */
+    mobile: HTMLElement
     /** Dov'era il dito quando ha premuto. */
     daX: number
     daY: number
     /** Vero da quando si e' superata la soglia: prima e' ancora un clic. */
     parte: boolean
+    /** Dov'era il riquadro prima di muoversi, e fin dove puo' arrivare. */
+    base: DOMRect | null
+    recinto: Recinto | null
     puntatore: number
   } | null>(null)
 
@@ -137,11 +229,17 @@ export function usaTrascinamento({
     return [...dentro.querySelectorAll<HTMLElement>('[data-riquadro]')]
   }
 
-  const misura = (elemento: HTMLElement): Map<string, DOMRect> => {
+  /**
+   * Dove sta adesso ogni riquadro.
+   *
+   * Tutti dalla loro cella, tranne il trascinato: quello si misura dal figlio
+   * che sta sotto al dito, che e' il solo posto da cui la FLIP possa partire.
+   */
+  const misura = (elemento: HTMLElement, mobile: HTMLElement): Map<string, DOMRect> => {
     const mappa = new Map<string, DOMRect>()
     for (const f of fratelli(elemento)) {
       const id = f.dataset.riquadro
-      if (id) mappa.set(id, f.getBoundingClientRect())
+      if (id) mappa.set(id, (f === elemento ? mobile : f).getBoundingClientRect())
     }
     return mappa
   }
@@ -176,10 +274,10 @@ export function usaTrascinamento({
     // azzerargli lo stile adesso vorrebbe dire interrompere l'animazione a
     // meta' e farlo comparire di scatto nella sua cella.
     if (!pulisci) return
-    p.elemento.style.transition = ''
-    p.elemento.style.transform = ''
+    p.mobile.style.transition = ''
+    p.mobile.style.transform = ''
+    p.mobile.style.willChange = ''
     p.elemento.style.zIndex = ''
-    p.elemento.style.willChange = ''
   }, [])
 
   useLayoutEffect(() => {
@@ -246,33 +344,56 @@ export function usaTrascinamento({
         presa.current = {
           id,
           elemento,
+          mobile: elemento.querySelector<HTMLElement>(MOBILE) ?? elemento,
           daX: evento.clientX,
           daY: evento.clientY,
           parte: false,
+          base: null,
+          recinto: null,
           puntatore: evento.pointerId
         }
 
         const muovi = (e: PointerEvent): void => {
           const p = presa.current
           if (!p || e.pointerId !== p.puntatore) return
-          const dx = e.clientX - p.daX
-          const dy = e.clientY - p.daY
 
           if (!p.parte) {
-            if (Math.hypot(dx, dy) < SOGLIA_PX) return
+            if (Math.hypot(e.clientX - p.daX, e.clientY - p.daY) < SOGLIA_PX) return
             p.parte = true
+            // Misurato adesso, che e' l'ultimo istante in cui il riquadro sta
+            // ancora fermo nella sua cella: da qui in poi porta addosso una
+            // `transform`, e la misura direbbe dov'e' arrivato invece che da
+            // dove e' partito.
+            p.base = p.mobile.getBoundingClientRect()
+            p.recinto = recintoDi(p.elemento)
             setTrascinato(p.id)
             p.elemento.setPointerCapture?.(p.puntatore)
             // Niente transizione mentre segue il dito: una transizione qui
             // vorrebbe dire un riquadro che insegue il cursore con mezzo
             // secondo di ritardo.
-            p.elemento.style.transition = 'none'
+            p.mobile.style.transition = 'none'
+            p.mobile.style.willChange = 'transform'
+            // Lo strato sta sulla cella e non sul figlio: e' la cella che la
+            // FLIP fa volare al rilascio, e da sopra a tutte le altre.
             p.elemento.style.zIndex = '30'
-            p.elemento.style.willChange = 'transform'
           }
 
-          p.elemento.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
-          setBersaglio(piuVicino(p.elemento, e.clientX, e.clientY))
+          const { base: b, recinto: r } = p
+          if (!b || !r) return
+          const dx = dentro(e.clientX - p.daX, r.sinistra - b.left, r.destra - b.right)
+          const dy = dentro(e.clientY - p.daY, r.cima - b.top, r.fondo - b.bottom)
+
+          p.mobile.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
+          // Il dito puo' uscire dal recinto anche se il riquadro no. Chiedere
+          // «chi e' piu' vicino» da fuori vorrebbe dire scegliere il bersaglio
+          // guardando un punto in cui il riquadro non puo' arrivare.
+          setBersaglio(
+            piuVicino(
+              p.elemento,
+              dentro(e.clientX, r.sinistra, r.destra),
+              dentro(e.clientY, r.cima, r.fondo)
+            )
+          )
         }
 
         const lascia = (e: PointerEvent): void => {
@@ -284,18 +405,23 @@ export function usaTrascinamento({
 
           if (!p.parte) return finisci()
 
-          const a = piuVicino(p.elemento, e.clientX, e.clientY)
+          const r = p.recinto
+          const a = piuVicino(
+            p.elemento,
+            r ? dentro(e.clientX, r.sinistra, r.destra) : e.clientX,
+            r ? dentro(e.clientY, r.cima, r.fondo) : e.clientY
+          )
 
           // Le posizioni si misurano ADESSO, con il riquadro ancora sotto al
           // dito: e' da li' che deve partire l'animazione, non dalla cella che
           // aveva lasciato.
-          prima.current = misura(p.elemento)
+          prima.current = misura(p.elemento, p.mobile)
 
           if (a && a !== p.id) {
             // La traslazione va tolta prima del riordino, altrimenti resta
             // addosso al riquadro e si somma a quella del FLIP.
-            p.elemento.style.transition = ''
-            p.elemento.style.transform = ''
+            p.mobile.style.transition = ''
+            p.mobile.style.transform = ''
             p.elemento.style.zIndex = ''
             scambia(p.id, a)
             finisci()
@@ -308,13 +434,14 @@ export function usaTrascinamento({
           // rilasciarlo a meta' strada e vederlo scattare nella cella sarebbe
           // il difetto che si stava togliendo.
           prima.current = null
-          const nodo = p.elemento
+          const nodo = p.mobile
+          const cella = p.elemento
           nodo.style.transition = `transform ${DURATA_MS}ms ${CURVA}`
           nodo.style.transform = ''
           window.setTimeout(() => {
             nodo.style.transition = ''
-            nodo.style.zIndex = ''
             nodo.style.willChange = ''
+            cella.style.zIndex = ''
           }, DURATA_MS + 40)
           finisci(false)
         }

@@ -2,6 +2,7 @@ import type { Canale } from '@shared/tipi'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { Bottone } from '../ui'
 import { Altoparlante, Camera, MicrofonoSpento, SchermoCondividi } from '../icone'
+import { usaT } from '../lib/usaLingua'
 
 /**
  * Un canale vocale guardato da fuori.
@@ -38,6 +39,7 @@ export default function AtrioVocale({
   profili?: Map<number, { nome: string; avatar: string | null }>
   entra: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const dentro = canale.presenti ?? []
 
   return (
@@ -56,7 +58,7 @@ export default function AtrioVocale({
       </div>
 
       {dentro.length === 0 ? (
-        <p className="text-sm text-testo-2">Non c&apos;e&apos; nessuno qui dentro.</p>
+        <p className="text-sm text-testo-2">{t('There is nobody in here.')}</p>
       ) : (
         <div className="flex max-w-2xl flex-wrap items-start justify-center gap-4">
           {dentro.map((chi) => {
@@ -101,12 +103,12 @@ export default function AtrioVocale({
       )}
 
       <Bottone tono="vivo" onClick={entra} className="px-6 py-2.5">
-        {dentro.length === 0 ? 'Entra nel canale' : 'Entra con loro'}
+        {dentro.length === 0 ? t('Join the channel') : t('Join them')}
       </Bottone>
 
       {canale.soloAscolto && (
         <p className="max-w-sm text-xs leading-relaxed text-testo-3">
-          Qui parlano solo gli amministratori: entrando si ascolta.
+          {t('Only admins speak here: you come in to listen.')}
         </p>
       )}
     </div>

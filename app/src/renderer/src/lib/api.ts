@@ -1,6 +1,7 @@
 import type {
   Allegato,
   Amicizie,
+  BigliettoBrano,
   BranoTrovato,
   Canale,
   Categoria,
@@ -25,8 +26,11 @@ import type {
   Ruolo,
   SessioneMedia,
   Sessione,
+  StatoBiblioteca,
   StatoEmail,
   Spazio,
+  SuonoSpazio,
+  LimitiSuoni,
   Utente,
   VoceCoda,
   StatoUtente
@@ -35,6 +39,7 @@ import type { Permesso } from '@shared/permessi'
 import type { Limiti } from '@shared/qualita'
 import { confrontaVersioni, versioneValida } from '@shared/versione'
 import { respira } from './banda'
+import { frase, traduciOra } from './usaLingua'
 
 /**
  * Oltre a questo, il file va a pezzi.
@@ -109,9 +114,21 @@ export interface CampoIstanza {
   gruppo: string | null
   etichetta: string
   aiuto: string
-  tipo: 'testo' | 'url' | 'scelta' | 'interruttore'
+  tipo: 'testo' | 'url' | 'scelta' | 'interruttore' | 'numero'
   valori: string[] | null
   esempio: string | null
+  /**
+   * Solo per `numero`, e nell'unita' in cui la gente pensa: 1 e 50 Mbit/s, non
+   * 1000000 e 50000000. `valore` invece resta sempre quello della variabile
+   * d'ambiente — a fare la divisione e' il modulo, un momento prima di
+   * mostrarlo.
+   */
+  min: number | null
+  max: number | null
+  passo: number | null
+  unita: string | null
+  /** Quante volte il numero del modulo sta in quello della variabile. */
+  fattore: number | null
   /** Non torna mai indietro in chiaro: al suo posto c'e' `coda`. */
   segreta: boolean
   impostata: boolean
@@ -174,6 +191,25 @@ export interface OreDiUno {
   secondi: number
 }
 
+/**
+ * Le ore passate in un canale, e in che stato era il microfono.
+ *
+ * I tre stati sommano a `secondi`, e servono a rispondere alla domanda che il
+ * totale non sa: quel tempo lo si e' passato parlando, zitti, o convinti di
+ * parlare mentre non usciva niente.
+ */
+export interface CanaleDiOre {
+  canale: number
+  /** Vuoto quando il canale e' stato cancellato: le ore restano, il nome no. */
+  nome: string | null
+  spazio: string | null
+  secondi: number
+  attivo: number
+  muto: number
+  basso: number
+  giorni: Record<string, number>
+}
+
 /** Le proprie ore: la settimana, i suoi sei giorni, e cosa ci si aspettava. */
 export interface SettimanaMia {
   /** Il lunedi' da cui parte. */
@@ -182,6 +218,12 @@ export interface SettimanaMia {
   giorni: string[]
   oreSettimana: number
   mie: OreDiUno
+  /**
+   * Dove sono andate quelle ore. Arriva solo su questa rotta e solo a chi le
+   * ha fatte: il pannello di chi amministra vede i totali e basta.
+   */
+  canali: CanaleDiOre[]
+  totali: { attivo: number; muto: number; basso: number }
 }
 
 /** Le ore di tutti, piu' l'elenco delle settimane gia' chiuse su disco. */
@@ -255,7 +297,7 @@ export interface SessioneAutoWriter {
 function dispositivo(): string {
   const elettrone = !!window.pulsetalk
   const piattaforma = navigator.platform || 'ignoto'
-  return `PulseTalk ${elettrone ? 'app' : 'web'} su ${piattaforma}`.slice(0, 80)
+  return `PulseTalk ${elettrone ? 'app' : 'web'} on ${piattaforma}`.slice(0, 80)
 }
 
 /**
@@ -275,6 +317,30 @@ export interface InvitoAperto {
   scade: number
   usi: number
   usiMax: number
+}
+
+/**
+ * Il messaggio d'errore di una risposta del server, nella lingua accesa.
+ *
+ * Il server scrive le sue frasi in inglese, che e' la lingua sorgente anche
+ * li': una frase fissa si traduce con il dizionario di sempre. Quando dentro
+ * c'e' un pezzo che cambia — il nome di un ruolo, un numero — il server manda
+ * accanto anche `chiave` e `valori`, cioe' la frase con i segnaposto e cio' che
+ * li riempie: e' l'unico modo di ritrovarla nel dizionario. Un server vecchio
+ * manda solo `errore`, e si mostra com'e'.
+ */
+function erroreDelServer(corpo: {
+  errore?: unknown
+  chiave?: unknown
+  valori?: unknown
+}): string | null {
+  const valori =
+    corpo.valori && typeof corpo.valori === 'object'
+      ? (corpo.valori as Record<string, string | number>)
+      : undefined
+  if (typeof corpo.chiave === 'string') return traduciOra(corpo.chiave, valori)
+  if (typeof corpo.errore === 'string') return traduciOra(corpo.errore)
+  return null
 }
 
 export class ErroreApi extends Error {
@@ -309,16 +375,16 @@ export async function provaServer(
   { timeoutMs = 8000 }: { timeoutMs?: number } = {}
 ): Promise<{ ok: true; indirizzo: string } | { ok: false; motivo: string }> {
   const indirizzo = String(grezzo ?? '').trim().replace(/\/+$/, '')
-  if (!indirizzo) return { ok: false, motivo: "Serve l'indirizzo del server." }
+  if (!indirizzo) return { ok: false, motivo: frase(frase('The server address is required.')) }
 
   let base: URL
   try {
     base = new URL(/^https?:\/\//i.test(indirizzo) ? indirizzo : `https://${indirizzo}`)
   } catch {
-    return { ok: false, motivo: `"${indirizzo}" non e' un indirizzo valido.` }
+    return { ok: false, motivo: traduciOra('"{indirizzo}" is not a valid address.', { indirizzo }) }
   }
   if (base.username || base.password) {
-    return { ok: false, motivo: "L'indirizzo non puo' contenere credenziali." }
+    return { ok: false, motivo: frase('The address cannot contain credentials.') }
   }
 
   try {
@@ -326,11 +392,11 @@ export async function provaServer(
       signal: AbortSignal.timeout(timeoutMs)
     })
     if (!risposta.ok) {
-      return { ok: false, motivo: `Risponde qualcosa, ma non e' PulseTalk (${risposta.status}).` }
+      return { ok: false, motivo: traduciOra('Something answers, but it is not PulseTalk ({stato}).', { stato: risposta.status }) }
     }
     const corpo = (await risposta.json()) as { ok?: boolean }
     if (corpo?.ok !== true) {
-      return { ok: false, motivo: "Risponde qualcosa, ma non e' PulseTalk." }
+      return { ok: false, motivo: frase('Something answers, but it is not PulseTalk.') }
     }
     return { ok: true, indirizzo: base.toString().replace(/\/+$/, '') }
   } catch (e) {
@@ -341,8 +407,9 @@ export async function provaServer(
     return {
       ok: false,
       motivo: scaduto
-        ? 'Il server non ha risposto in tempo. Controlla che sia acceso e raggiungibile da qui.'
-        : "Non risponde nessuno a quell'indirizzo. Controlla che sia scritto giusto — e che tu sia sulla rete giusta, se e' un indirizzo locale."
+        ? frase('The server did not answer in time. Check that it is on and reachable from here.')
+        : frase('Nobody answers at that address. Check that it is spelled right — and that you are on the right network, if it is a local address.'
+          )
     }
   }
 }
@@ -380,13 +447,16 @@ export class Api {
       })
     } catch (errore) {
       if (opzioni.signal?.aborted || (errore as Error).name === 'AbortError') {
-        throw new ErroreApi('richiesta annullata', 0)
+        throw new ErroreApi(frase('request cancelled'), 0)
       }
       // Un fetch che fallisce prima di avere una risposta e' quasi sempre la
       // stessa cosa: l'indirizzo e' sbagliato, o il NAS e' spento. Dirlo cosi'
       // e' piu' utile di riportare "Failed to fetch".
       throw new ErroreApi(
-        `Non riesco a raggiungere ${this.base}. Controlla l'indirizzo, o se il server e' acceso.`,
+        frase('I cannot reach {dove}. Check the address, or whether the server is on.').replace(
+          '{dove}',
+          this.base
+        ),
         0
       )
     }
@@ -400,16 +470,23 @@ export class Api {
       // un'app aggiornata e un server rimasto indietro e' esattamente cio' che
       // succede. "Il server ha risposto 404" manderebbe a cercare il guasto
       // dalla parte sbagliata.
-      if (risposta.status === 404 && (!corpo.errore || corpo.errore === 'rotta inesistente')) {
+      if (
+        risposta.status === 404 &&
+        (!corpo.errore || corpo.errore === 'route not found' || corpo.errore === 'rotta inesistente')
+      ) {
         throw new ErroreApi(
-          `Questo server non conosce ${percorso}. E' rimasto indietro rispetto all'app: ` +
-            `va ricostruito e riavviato (sul NAS, "docker compose up -d --build" nella ` +
-            `cartella di deploy).`,
+          traduciOra(
+            'This server does not know {percorso}. It has fallen behind the app: it needs rebuilding and restarting (on the NAS, "docker compose up -d --build" in the deploy folder).',
+            { percorso }
+          ),
           404
         )
       }
 
-      throw new ErroreApi(corpo.errore ?? `Il server ha risposto ${risposta.status}.`, risposta.status)
+      throw new ErroreApi(
+        erroreDelServer(corpo) ?? traduciOra('The server answered {stato}.', { stato: risposta.status }),
+        risposta.status
+      )
     }
 
     return risposta.status === 204 ? (undefined as T) : ((await risposta.json()) as T)
@@ -424,7 +501,10 @@ export class Api {
    */
   async compatibilitaClient(info: InformazioniClient): Promise<CompatibilitaClient> {
     if (!versioneValida(info.versione)) {
-      throw new ErroreApi(`La versione installata non e' una semver valida: ${info.versione}.`, 0)
+      throw new ErroreApi(
+        traduciOra('The installed version is not a valid semver: {versione}.', { versione: info.versione }),
+        0
+      )
     }
     const query = new URLSearchParams({
       versione: info.versione,
@@ -513,6 +593,15 @@ export class Api {
     nome?: string
     avatar?: string | null
     stato?: StatoUtente
+    /**
+     * Per quanti minuti vale lo stato appena scelto. `null` o `0`: finche' non
+     * lo si cambia.
+     *
+     * Minuti e non una data: il client e il server hanno due orologi, e su
+     * quello del client «fino alle 15:00» puo' voler dire un'ora fa. Una durata
+     * la misura chi la deve far scadere.
+     */
+    statoMinuti?: number | null
   }): Promise<{ utente: Utente }> {
     return this.chiama('/api/auth/profilo', { method: 'POST', body: JSON.stringify(modifiche) })
   }
@@ -762,6 +851,36 @@ export class Api {
     return this.chiama(`/api/canali/${canale}/entra`, { method: 'POST' })
   }
 
+  /**
+   * La chiave con cui si potra' aprire una finestra su di me, in questo canale.
+   *
+   * Si chiede per se' stessi e basta: non c'e' nessun parametro per dire «di
+   * chi», e non e' una svista. Una rotta che sapesse emettere la chiave di un
+   * altro sarebbe una rotta con cui si guarda dentro casa di qualcuno senza
+   * chiedere — il permesso lo da' la persona premendo, e premendo chiama
+   * questa.
+   */
+  creaBrowserSource(canale: number): Promise<{ chiave: string; scade: number }> {
+    return this.chiama(`/api/canali/${canale}/browser-source`, { method: 'POST' })
+  }
+
+  /**
+   * La stanzetta in cui si sussurra in due, e il gettone per entrarci.
+   *
+   * La chiamano tutti e due, ognuno passando l'altro, e ricevono lo stesso
+   * posto: il nome se lo ricava il server dai due id messi in ordine. Nessuno
+   * dei due deve dire all'altro dove andare.
+   */
+  apriSussurro(
+    canale: number,
+    con: number
+  ): Promise<{ gettone: string; sfuUrl: string; stanza: string }> {
+    return this.chiama(`/api/canali/${canale}/sussurro`, {
+      method: 'POST',
+      body: JSON.stringify({ con })
+    })
+  }
+
   caccia(canale: number, identita: string): Promise<{ cacciato: string }> {
     return this.chiama(`/api/canali/${canale}/caccia`, {
       method: 'POST',
@@ -849,6 +968,37 @@ export class Api {
       method: 'POST',
       body: JSON.stringify({ emoji })
     })
+  }
+
+  /**
+   * Dice che si sta scrivendo qui. Non aspetta risposta e non ne ha una utile.
+   *
+   * Gli errori si mangiano di proposito: se questa richiesta non arriva, agli
+   * altri manca una scritta che dura tre secondi. Farla comparire come un
+   * errore in mezzo alla chat sarebbe molto peggio del silenzio.
+   */
+  stoScrivendo(canale: number): void {
+    void this.chiama(`/api/canali/${canale}/scrivo`, { method: 'POST' }).catch(() => {})
+  }
+
+  /**
+   * Fissa o libera un messaggio.
+   *
+   * Non c'e' una rotta per «alterna»: chi preme sa gia' com'e' adesso, e un
+   * interruttore che decide da solo cosa fare in base a uno stato che il
+   * client non ha mandato e' il modo piu' sicuro di fissare due volte lo
+   * stesso messaggio premendo due volte su due apparecchi.
+   */
+  fissaMessaggio(messaggio: number, fissato: boolean): Promise<{ messaggio: Messaggio }> {
+    return this.chiama(`/api/messaggi/${messaggio}/fissa`, {
+      method: 'POST',
+      body: JSON.stringify({ fissato })
+    })
+  }
+
+  /** I messaggi fissati di un canale, dal piu' recente. */
+  fissati(canale: number): Promise<{ fissati: Messaggio[] }> {
+    return this.chiama(`/api/canali/${canale}/fissati`)
   }
 
   segnaLetto(canale: number, fino?: number): Promise<{ fino: number }> {
@@ -984,6 +1134,75 @@ export class Api {
     })
   }
 
+  // -- La pulsantiera dei suoni ----------------------------------------------
+
+  /**
+   * I suoni di uno spazio, con i tetti che il server e' disposto a reggere.
+   *
+   * I tetti arrivano insieme all'elenco perche' servono *prima* di scegliere
+   * un file: il pannello deve poter dire «ne hai gia' dodici su dodici» senza
+   * far caricare un megabyte per poi rifiutarlo.
+   */
+  async suoni(
+    spazio: number
+  ): Promise<{ suoni: SuonoSpazio[]; limiti: LimitiSuoni; moderatore: boolean }> {
+    return this.chiama(`/api/spazi/${spazio}/suoni`)
+  }
+
+  /**
+   * Aggiunge un suono a partire da un file gia' caricato come allegato.
+   *
+   * Due passi e non uno: i byte salgono per la strada degli allegati — quella
+   * che sa deduplicare e riprendere — e qui si manda solo il numero. Il
+   * secondo passo e' quello che decide se quel file diventa un pulsante.
+   */
+  async aggiungiSuono(
+    spazio: number,
+    dati: { allegato: number; nome: string; emoji?: string | null; durataMs?: number }
+  ): Promise<SuonoSpazio> {
+    return this.chiama(`/api/spazi/${spazio}/suoni`, {
+      method: 'POST',
+      body: JSON.stringify(dati)
+    })
+  }
+
+  /**
+   * Cambia nome ed emoji di un suono gia' caricato.
+   *
+   * `emoji` assente vuol dire «lasciala com'e'», `null` vuol dire «toglila»:
+   * sono due cose diverse, e senza la distinzione un modulo che manda solo il
+   * nome cancellerebbe l'emoji a ogni rinomina.
+   */
+  async modificaSuono(
+    spazio: number,
+    id: number,
+    dati: { nome?: string; emoji?: string | null }
+  ): Promise<SuonoSpazio> {
+    return this.chiama(`/api/spazi/${spazio}/suoni/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dati)
+    })
+  }
+
+  async eliminaSuono(spazio: number, id: number): Promise<void> {
+    await this.chiama(`/api/spazi/${spazio}/suoni/${id}`, { method: 'DELETE' })
+  }
+
+  /**
+   * I byte di un suono, per darli da decodificare a Web Audio.
+   *
+   * Con `fetch` a mano e non con `chiama`: quello si aspetta del JSON, e qui
+   * torna un mp3. Il token va messo a mano per lo stesso motivo per cui lo si
+   * mette per gli allegati — un `<audio src>` non manda intestazioni.
+   */
+  async scaricaSuono(spazio: number, id: number): Promise<ArrayBuffer> {
+    const risposta = await fetch(`${this.base}/api/spazi/${spazio}/suoni/${id}/file`, {
+      headers: this.token ? { authorization: `Bearer ${this.token}` } : {}
+    })
+    if (!risposta.ok) throw new ErroreApi(frase('sound unavailable'), risposta.status)
+    return risposta.arrayBuffer()
+  }
+
   /** L'indirizzo da cui si scarica, con il token dentro: serve a <img src>. */
   urlAllegato(id: number): string {
     return `${this.base}/api/allegati/${id}`
@@ -997,7 +1216,7 @@ export class Api {
     const risposta = await fetch(this.urlAllegato(id), {
       headers: this.token ? { authorization: `Bearer ${this.token}` } : {}
     })
-    if (!risposta.ok) throw new ErroreApi('allegato non disponibile', risposta.status)
+    if (!risposta.ok) throw new ErroreApi(frase('attachment unavailable'), risposta.status)
     return URL.createObjectURL(await risposta.blob())
   }
 
@@ -1130,6 +1349,8 @@ export class Api {
       ricercaWeb: boolean
       ricercaImmagini: boolean
     }
+    /** Se su questo server si contano le ore. Spento, «Le mie ore» non esiste. */
+    lavoro?: { attivo: boolean }
   }> {
     return this.chiama('/api/servizi')
   }
@@ -1197,7 +1418,7 @@ export class Api {
     const risposta = await fetch(`${this.base}/api/anteprime-link/immagini/${encodeURIComponent(id)}`, {
       headers: this.token ? { authorization: `Bearer ${this.token}` } : {}
     })
-    if (!risposta.ok) throw new ErroreApi('immagine anteprima non disponibile', risposta.status)
+    if (!risposta.ok) throw new ErroreApi(frase('preview image unavailable'), risposta.status)
     return URL.createObjectURL(await risposta.blob())
   }
 
@@ -1579,6 +1800,56 @@ export class Api {
     })
   }
 
+  // -- La biblioteca del server ----------------------------------------------
+
+  /**
+   * Il permesso di scaricare un brano.
+   *
+   * Serve perche' un `<audio src="...">` non manda intestazioni: l'header
+   * `Authorization` di tutte le altre chiamate li' non arriva. E il token
+   * della sessione dentro all'URL finirebbe nei log del server, esattamente
+   * come si e' evitato per il flusso degli eventi qui sopra. Il biglietto
+   * invece vale per un brano solo, per due ore.
+   */
+  bigliettoBrano(provider: string, riferimento: string): Promise<BigliettoBrano> {
+    return this.chiama(`/api/musica/${provider}/biglietto`, {
+      method: 'POST',
+      body: JSON.stringify({ riferimento })
+    })
+  }
+
+  /** L'indirizzo da mettere in un `<audio>`. Regge il Range, quindi si scorre. */
+  urlBrano(provider: string, biglietto: string): string {
+    return `${this.base}/api/musica/${provider}/file/${encodeURIComponent(biglietto)}`
+  }
+
+  /**
+   * La copertina del brano, come URL locale al documento.
+   *
+   * Scaricata invece di puntata: `img-src` nella CSP elenca gli host uno per
+   * uno apposta — un'immagine remota dentro a un messaggio non deve poter fare
+   * da segnale di lettura verso un server qualunque — e allargarlo per le
+   * copertine allargherebbe anche quello. Un `blob:` invece e' gia' permesso, e
+   * ci si arriva con lo stesso giro degli allegati.
+   */
+  async copertinaBrano(provider: string, biglietto: string): Promise<string> {
+    const risposta = await fetch(
+      `${this.base}/api/musica/${provider}/copertina/${encodeURIComponent(biglietto)}`,
+      { headers: this.token ? { authorization: `Bearer ${this.token}` } : {} }
+    )
+    if (!risposta.ok) throw new ErroreApi(frase('no cover'), risposta.status)
+    return URL.createObjectURL(await risposta.blob())
+  }
+
+  statoBiblioteca(provider: string): Promise<StatoBiblioteca> {
+    return this.chiama(`/api/musica/${provider}/stato`)
+  }
+
+  /** Rileggere la cartella. Solo admin, e non aspetta la fine. */
+  scansionaBiblioteca(provider: string): Promise<StatoBiblioteca & { avviata: boolean }> {
+    return this.chiama(`/api/musica/${provider}/scansiona`, { method: 'POST' })
+  }
+
   // -- Il flusso degli eventi ------------------------------------------------
 
   /**
@@ -1603,7 +1874,10 @@ export class Api {
         signal: controllo.signal
       })
       if (!risposta.ok || !risposta.body) {
-        throw new ErroreApi(`Il flusso degli eventi ha risposto ${risposta.status}.`, risposta.status)
+        throw new ErroreApi(
+          traduciOra('The event stream answered {stato}.', { stato: risposta.status }),
+          risposta.status
+        )
       }
 
       const lettore = risposta.body.getReader()
@@ -1669,15 +1943,15 @@ function validaCompatibilita(
   versioneRichiesta: string
 ): CompatibilitaClient {
   if (!grezzo || typeof grezzo !== 'object' || Array.isArray(grezzo)) {
-    throw new ErroreApi('Il server ha restituito una compatibilita client illeggibile.', 502)
+    throw new ErroreApi(frase('The server returned an unreadable client compatibility.'), 502)
   }
   const c = grezzo as Record<string, unknown>
   const versioni = [c.versioneClient, c.versioneMinima, c.versioneTarget]
   if (!versioni.every(versioneValida)) {
-    throw new ErroreApi('Il server ha restituito versioni client non valide.', 502)
+    throw new ErroreApi(frase('The server returned invalid client versions.'), 502)
   }
   if (c.versioneMassima !== null && !versioneValida(c.versioneMassima)) {
-    throw new ErroreApi('Il server ha restituito una versione massima non valida.', 502)
+    throw new ErroreApi(frase('The server returned an invalid maximum version.'), 502)
   }
   if (
     typeof c.compatibile !== 'boolean' ||
@@ -1686,7 +1960,7 @@ function validaCompatibilita(
     typeof c.feedUrl !== 'string' ||
     (c.motivo !== null && typeof c.motivo !== 'string')
   ) {
-    throw new ErroreApi('Il contratto di compatibilita del server e incompleto.', 502)
+    throw new ErroreApi(frase('The server’s compatibility contract is incomplete.'), 502)
   }
 
   const versioneClient = c.versioneClient as string
@@ -1699,7 +1973,7 @@ function validaCompatibilita(
     confrontaVersioni(versioneTarget, versioneMinima) < 0 ||
     (versioneMassima !== null && confrontaVersioni(versioneMassima, versioneTarget) < 0)
   ) {
-    throw new ErroreApi('Il server ha restituito vincoli di versione incoerenti.', 502)
+    throw new ErroreApi(frase('The server returned inconsistent version constraints.'), 502)
   }
 
   const troppoNuovo =
@@ -1710,17 +1984,17 @@ function validaCompatibilita(
     (azione === 'aggiorna' && c.obbligatorio && sottoTarget && !troppoNuovo) ||
     (azione === 'clientTroppoNuovo' && !c.compatibile && c.obbligatorio && troppoNuovo)
   if (!coerente) {
-    throw new ErroreApi('Il server ha restituito una decisione di aggiornamento incoerente.', 502)
+    throw new ErroreApi(frase('The server returned an inconsistent update decision.'), 502)
   }
 
   let feed: URL
   try {
     feed = new URL(c.feedUrl, `${base.replace(/\/+$/, '')}/`)
   } catch {
-    throw new ErroreApi('Il server ha restituito un feed di aggiornamento non valido.', 502)
+    throw new ErroreApi(frase('The server returned an invalid update feed.'), 502)
   }
   if (!['http:', 'https:'].includes(feed.protocol) || feed.username || feed.password) {
-    throw new ErroreApi('Il feed di aggiornamento deve essere http/https e senza credenziali.', 502)
+    throw new ErroreApi(frase('The update feed must be http/https and carry no credentials.'), 502)
   }
   feed.hash = ''
 
@@ -1733,6 +2007,11 @@ function validaCompatibilita(
     obbligatorio: c.obbligatorio as boolean,
     azione,
     feedUrl: feed.toString(),
-    motivo: c.motivo as string | null
+    // Il motivo e' una frase del server: si traduce qui come i suoi errori,
+    // con la chiave accanto quando dentro ci sono delle versioni.
+    motivo:
+      typeof c.motivo === 'string'
+        ? (erroreDelServer({ chiave: c.motivoChiave, valori: c.motivoValori, errore: c.motivo }) ?? c.motivo)
+        : null
   }
 }

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { usaT } from './lib/usaLingua'
 
 /**
  * La rete sotto all'interfaccia.
@@ -39,19 +40,33 @@ export default class Rete extends Component<
     const rapporto = [
       errore.message,
       '',
-      errore.stack ?? '(nessuna pila)',
+      errore.stack ?? '(no stack)',
       '',
-      dove ?? '(nessun componente)'
+      dove ?? '(no component)'
     ].join('\n')
 
-    return (
+    return <Guasto rapporto={rapporto} />
+  }
+}
+
+/**
+ * Cio' che si vede quando la rete ha preso qualcosa.
+ *
+ * Un componente a parte, e non il `render` della classe: `usaT` e' un hook, e
+ * in una classe non ci sta. La classe resta quello che deve essere - il
+ * confine d'errore, che in React esiste solo cosi' - e il disegno se ne va
+ * dove le regole degli hook valgono.
+ */
+function Guasto({ rapporto }: { rapporto: string }): React.JSX.Element {
+  const { t } = usaT()
+  return (
       <div className="flex h-full items-center justify-center bg-fondo p-8">
         <div className="w-full max-w-2xl space-y-4">
           <div>
-            <h1 className="text-lg font-semibold text-testo">PulseTalk si e' fermata.</h1>
+            <h1 className="text-lg font-semibold text-testo">{t('PulseTalk has stopped.')}</h1>
             <p className="mt-1 text-sm text-testo-2">
-              Qualcosa e' andato storto mentre disegnava l'interfaccia. Qui sotto c'e' cosa, e si
-              puo' copiare.
+              {t('Something went wrong while it was drawing the interface. What it was is below, and you can copy it.'
+              )}
             </p>
           </div>
 
@@ -64,17 +79,16 @@ export default class Rete extends Component<
               onClick={() => window.location.reload()}
               className="rounded-lg bg-vivo px-3 py-1.5 text-sm font-medium text-fondo"
             >
-              Riprova
+              {t('Try again')}
             </button>
             <button
               onClick={() => void navigator.clipboard.writeText(rapporto)}
               className="rounded-lg border border-bordo px-3 py-1.5 text-sm text-testo-2 hover:text-testo"
             >
-              Copia il rapporto
+              {t('Copy the report')}
             </button>
           </div>
         </div>
       </div>
-    )
-  }
+  )
 }

@@ -6,6 +6,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlloSpazio, richiedePermesso } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 /** Il piu' lontano che accettiamo: due anni. Oltre e' quasi sempre un errore di unita'. */
 const LONTANO = 2 * 365 * 86400;
@@ -63,30 +64,30 @@ export function rotteEventiSpazio(app, { db, eventi }) {
         !db.impostazioniSpazio(esito.spazio).eventiAperti &&
         !esito.permessi.has('manageEvents')
       ) {
-        return risposta.code(403).send({ errore: 'in questo spazio gli eventi li crea chi li gestisce' });
+        return risposta.code(403).send({ errore: frase('in this space events are created by whoever manages them') });
       }
 
       const { titolo, descrizione = '', inizio, fine = null, canale = null } = richiesta.body ?? {};
       if (typeof titolo !== 'string' || !titolo.trim()) {
-        return risposta.code(400).send({ errore: 'serve un titolo' });
+        return risposta.code(400).send({ errore: frase('a title is needed') });
       }
 
       const quando = istanteValido(inizio);
-      if (quando === null) return risposta.code(400).send({ errore: 'la data non e\' valida' });
+      if (quando === null) return risposta.code(400).send({ errore: frase('the date is not valid') });
 
       const finisce = fine === null || fine === undefined ? null : istanteValido(fine);
       if (fine !== null && fine !== undefined && finisce === null) {
-        return risposta.code(400).send({ errore: 'la fine non e\' valida' });
+        return risposta.code(400).send({ errore: frase('the end is not valid') });
       }
       if (finisce !== null && finisce < quando) {
-        return risposta.code(400).send({ errore: 'la fine viene prima dell\'inizio' });
+        return risposta.code(400).send({ errore: frase('the end comes before the start') });
       }
 
       const dove = canale === null || canale === undefined ? null : Number(canale);
       if (dove !== null) {
         const suo = db.canale(dove);
         if (!suo || suo.spazio !== esito.spazio.id) {
-          return risposta.code(400).send({ errore: 'canale inesistente in questo spazio' });
+          return risposta.code(400).send({ errore: frase('channel not found in this space') });
         }
       }
 
@@ -117,19 +118,19 @@ export function rotteEventiSpazio(app, { db, eventi }) {
 
       const evento = db.eventiSpazio.evento(Number(richiesta.params.evento));
       if (!evento || evento.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'evento inesistente' });
+        return risposta.code(404).send({ errore: frase('event not found') });
       }
 
       const suo = evento.creatoDa === richiesta.utente.id && esito.permessi.has('createEvents');
       if (!suo && !esito.permessi.has('manageEvents')) {
-        return risposta.code(403).send({ errore: 'non puoi modificare questo evento' });
+        return risposta.code(403).send({ errore: frase('you cannot edit this event') });
       }
 
       const { titolo, descrizione, inizio, fine, canale, stato } = richiesta.body ?? {};
 
       const quando = inizio === undefined ? undefined : istanteValido(inizio);
       if (inizio !== undefined && quando === null) {
-        return risposta.code(400).send({ errore: 'la data non e\' valida' });
+        return risposta.code(400).send({ errore: frase('the date is not valid') });
       }
 
       const aggiornato = db.eventiSpazio.aggiorna(evento.id, {
@@ -155,12 +156,12 @@ export function rotteEventiSpazio(app, { db, eventi }) {
 
       const evento = db.eventiSpazio.evento(Number(richiesta.params.evento));
       if (!evento || evento.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'evento inesistente' });
+        return risposta.code(404).send({ errore: frase('event not found') });
       }
 
       const suo = evento.creatoDa === richiesta.utente.id && esito.permessi.has('createEvents');
       if (!suo && !esito.permessi.has('manageEvents')) {
-        return risposta.code(403).send({ errore: 'non puoi eliminare questo evento' });
+        return risposta.code(403).send({ errore: frase('you cannot delete this event') });
       }
 
       db.eventiSpazio.elimina(evento.id);
@@ -179,12 +180,12 @@ export function rotteEventiSpazio(app, { db, eventi }) {
 
       const evento = db.eventiSpazio.evento(Number(richiesta.params.evento));
       if (!evento || evento.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'evento inesistente' });
+        return risposta.code(404).send({ errore: frase('event not found') });
       }
 
       const stato = richiesta.body?.stato ?? null;
       if (stato !== null && !['partecipa', 'forse'].includes(stato)) {
-        return risposta.code(400).send({ errore: 'stato sconosciuto' });
+        return risposta.code(400).send({ errore: frase('unknown status') });
       }
 
       db.eventiSpazio.segna(evento.id, richiesta.utente.id, stato);

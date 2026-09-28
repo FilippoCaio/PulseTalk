@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { bitrateLeggibile } from '@shared/qualita'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { osserva, type Statistiche } from '../lib/statistiche'
+import { diceCheParla, registraRiquadro } from '../lib/sguardo'
+import type { AtlanteBocca } from '@shared/tipi'
+import type { Bocca } from '../lib/bocche'
+import Personaggio from './Personaggio'
 import type { Puntatore, Riquadro as Dati } from '../lib/usaSessione'
 import {
   FERMO,
@@ -14,6 +18,7 @@ import {
 } from '../lib/zoom'
 import {
   AltoparlanteMuto,
+  Fumetto,
   Ingrandisci,
   Lucchetto,
   CuffieSpente,
@@ -25,6 +30,8 @@ import {
   Stella
 } from '../icone'
 import { BottoneMuto, type VoceVolume } from './Volume'
+import { usaT } from '../lib/usaLingua'
+import { Didascalia } from '../ui'
 
 /**
  * Un riquadro: una persona, o uno schermo.
@@ -56,6 +63,7 @@ export default function Riquadro({
   foto,
   mostraStatistiche,
   aFuoco,
+  trascinato = false,
   volumi,
   puntatori,
   quandoPunta,
@@ -69,13 +77,64 @@ export default function Riquadro({
   puoiGuardare = true,
   aTuttaSuperficie = false,
   specchiaCamera = false,
-  nuovo = true
+  nuovo = true,
+  livelloVoce,
+  applausoVoce,
+  boccaVoce,
+  curvaTremore,
+  curvaOcchi,
+  atlanteBocca = null,
+  sussurro,
+  chiudiSussurro
 }: {
   dati: Dati
+  /**
+   * Quanto forte sta parlando qualcuno, per la bocca del personaggio.
+   *
+   * Facoltativa: senza, il personaggio resta a bocca chiusa invece di non
+   * esistere. Non c'e' nessun posto in cui questo riquadro si disegni senza
+   * una sessione dietro, ma un difetto che si vede e' meglio di uno schianto.
+   */
+  livelloVoce?: (identita: string) => number
+  /** Quanto sembra stare applaudendo, per le mani del personaggio. */
+  applausoVoce?: (identita: string) => number
+  /** Che bocca sta facendo, gia' scelta dal suono. */
+  boccaVoce?: (identita: string) => Bocca
+  /** La curva del tremore, che e' una preferenza di chi guarda. */
+  curvaTremore?: number[]
+  /** E quella degli occhi: quanto si aprono a ogni volume. Anche lei di chi guarda. */
+  curvaOcchi?: number[]
+  /**
+   * L'atlante delle bocche, quando se n'e' scelto uno.
+   *
+   * Preferenza di **chi guarda**, come le due curve qui sopra: la bocca la
+   * disegna il computer che la mostra, quindi l'atlante scelto qui vale per
+   * tutte le facce che si vedono. Non viaggia agli altri — per quello
+   * l'immagine dovrebbe stare sul server, che e' un altro mestiere.
+   */
+  atlanteBocca?: AtlanteBocca | null
+  /**
+   * Come sta questo riquadro rispetto al sussurro in corso.
+   *
+   *   `con`      e' la persona con cui si sta sussurrando;
+   *   `sfondo`   e' uno degli altri, e passa dietro;
+   *   assente    non si sta sussurrando con nessuno.
+   *
+   * Sbiadire gli altri non e' decorazione: e' l'unico modo che ha questa
+   * schermata di dire che adesso l'attenzione sta in un posto solo. Senza,
+   * l'unico segno di un sussurro in corso sarebbe un pulsantino in un angolo,
+   * e chi si dimentica di chiuderlo continua a parlare a due persone
+   * credendo di parlare a dieci.
+   */
+  sussurro?: 'con' | 'sfondo'
+  /** Chiude il sussurro. C'e' solo sul riquadro di chi lo sta facendo con te. */
+  chiudiSussurro?: () => void
   /** La foto profilo, se ne ha caricata una. Altrimenti restano le iniziali. */
   foto?: string | null
   mostraStatistiche: boolean
   aFuoco: boolean
+  /** Lo si sta trascinando adesso: il bordo diventa giallo. */
+  trascinato?: boolean
   /** I cursori da mettere nel fumetto dell'altoparlante. Vuoti: niente pulsante. */
   volumi?: VoceVolume[]
   /** I "guarda qui" da disegnare qui sopra, gia' filtrati per questo riquadro. */
@@ -140,8 +199,26 @@ export default function Riquadro({
    */
   nuovo?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const video = useRef<HTMLVideoElement>(null)
   const scatola = useRef<HTMLDivElement>(null)
+
+  /**
+   * Questo riquadro si annuncia a chi decide dove guardano i personaggi.
+   *
+   * Anche quando dentro c'e' una camera accesa, e non e' una svista: ci si
+   * gira verso una **persona** che parla, non verso un disegno. Un riquadro di
+   * schermo invece non e' nessuno, e resta fuori.
+   */
+  useEffect(() => {
+    if (dati.tipo !== 'persona' || !scatola.current) return
+    return registraRiquadro(dati.identita, scatola.current)
+  }, [dati.identita, dati.tipo])
+
+  useEffect(() => {
+    if (dati.tipo !== 'persona') return
+    diceCheParla(dati.identita, dati.parla)
+  }, [dati.identita, dati.tipo, dati.parla])
   const [statistiche, setStatistiche] = useState<Statistiche | null>(null)
   const [zoom, setZoom] = useState<Zoom>(FERMO)
   const [zoomVisibile, setZoomVisibile] = useState(false)
@@ -254,6 +331,37 @@ export default function Riquadro({
     }
   }, [dati.traccia])
 
+  /**
+   * La finestrella di **un occhio**, quando la condivisione e' in 3D.
+   *
+   * La forma la danno le misure vere del fotogramma, non quelle del riquadro:
+   * un side-by-side puo' essere 3840x1080 con due occhi 16:9 interi, oppure
+   * 1920x1080 con due occhi schiacciati a meta'. In tutti e due i casi mezzo
+   * fotogramma e' mezzo fotogramma, e la proporzione giusta dell'occhio esce
+   * dalla divisione — dopo, la finestrella si adatta al riquadro come farebbe
+   * un `object-contain`, cioe' entrandoci intera.
+   *
+   * `null` quando la condivisione non e' in 3D o quando le misure non si sanno
+   * ancora: li' si disegna il video come sempre, che e' anche cio' che vede
+   * chi ha un client piu' vecchio di questa funzione.
+   */
+  const occhio = ((): { larghezza: number; altezza: number } | null => {
+    if (dati.stereo === 'no') return null
+    const { larghezza: larghezzaRiquadro, altezza: altezzaRiquadro, videoLargo, videoAlto } = misure
+    if (!larghezzaRiquadro || !altezzaRiquadro || !videoLargo || !videoAlto) return null
+
+    const forma =
+      dati.stereo === 'sbs' ? videoLargo / 2 / videoAlto : videoLargo / (videoAlto / 2)
+    if (!Number.isFinite(forma) || forma <= 0) return null
+
+    // Il riquadro e' piu' largo della forma dell'occhio: comanda l'altezza, e
+    // avanzano due bande ai lati. Altrimenti comanda la larghezza.
+    const largo = larghezzaRiquadro / altezzaRiquadro > forma
+    return largo
+      ? { larghezza: altezzaRiquadro * forma, altezza: altezzaRiquadro }
+      : { larghezza: larghezzaRiquadro, altezza: larghezzaRiquadro / forma }
+  })()
+
   // Un riquadro che smette di essere grande torna a distanza normale: restare
   // ingranditi dentro a una tessera da duecento pixel non serve a nessuno.
   useEffect(() => {
@@ -301,14 +409,29 @@ export default function Riquadro({
    * e' la cosa che si dimentica. Chi zittisce una condivisione e poi torna
    * dieci minuti dopo si chiede perche' non si senta, e il bordo e' l'unico
    * posto in cui la risposta puo' stare senza aprire niente.
+   *
+   * Il giallo del trascinamento sta sotto al verde e sopra all'azzurro. Sotto
+   * al verde perche' chi parla lo si vuole vedere anche mentre lo si sposta -
+   * il giallo dice dove sta andando una cosa che si sta comunque guardando,
+   * il verde dice da dove esce la voce, e la seconda si perde piu' facilmente.
+   * Sopra all'azzurro perche' l'azzurro dice dove si sta guardando, e mentre
+   * si trascina si sta guardando proprio li'.
+   *
+   * Il giallo qui non e' un doppione delle righette oblique che compaiono
+   * intorno (`.cantiere`, disegnate dalla sala): quelle stanno **dentro** al
+   * bordo, e il bordo lo disegna un figlio con `z-10` che gli passa sopra. Il
+   * perimetro vero e proprio restava grigio, ed era l'unica parte del segno
+   * che si vede da lontano.
    */
   const bordo = zittito
     ? 'border-2 border-male'
     : dati.parla
       ? 'border-2 border-ok'
-      : aFuoco
-        ? 'border-2 border-vivo'
-        : 'border border-bordo group-hover:border-fondo-3'
+      : trascinato
+        ? 'border-2 border-attenzione'
+        : aFuoco
+          ? 'border-2 border-vivo'
+          : 'border border-bordo group-hover:border-fondo-3'
 
   /** Vero per un istante dopo un trascinamento: serve a mangiarsi il clic dopo. */
   const pretesa = useRef(false)
@@ -452,11 +575,17 @@ export default function Riquadro({
       onPointerUp={lasciato}
       onPointerCancel={lasciato}
       onDoubleClick={() => !quandoPunta && ingrandibile && setZoom(FERMO)}
-      className={`${nuovo ? 'scheda' : ''} group relative h-full w-full overflow-hidden bg-fondo-2 ${
+      className={`${nuovo ? 'scheda' : ''} group relative h-full w-full overflow-hidden bg-fondo-2 transition-opacity ${
         aTuttaSuperficie ? 'rounded-none' : 'rounded-xl'
       } ${
         dati.tipo === 'schermo' ? 'bg-black' : ''
-      } ${quandoPunta ? 'cursor-crosshair' : ''}`}
+      } ${quandoPunta ? 'cursor-crosshair' : ''} ${
+        // Sbiaditi ma non spenti: si continuano a vedere, a sentire e a
+        // cliccare. Il sussurro non toglie la stanza — la manda un passo
+        // indietro, che e' quello che succede davvero all'attenzione di chi
+        // sta ascoltando due conversazioni insieme.
+        sussurro === 'sfondo' ? 'opacity-35' : ''
+      }`}
     >
       {/* Il bordo, sopra a tutto e senza rubare i clic. */}
       {!aTuttaSuperficie && (
@@ -465,39 +594,88 @@ export default function Riquadro({
         />
       )}
       {dati.traccia ? (
-        <video
-          ref={video}
-          // Il proprio video non deve mai suonare: sarebbe il ritorno di se'
-          // stessi con qualche decimo di ritardo, che e' insopportabile.
-          muted={dati.locale}
-          autoPlay
-          playsInline
-          // `contain` sugli schermi: un 16:10 dentro a un riquadro 16:9 va
-          // mostrato intero con due bande, non tagliato — il pezzo tagliato e'
-          // sempre quello che serviva. Sulle camere invece `cover`, perche' un
-          // volto con le bande nere ai lati sta male e non si perde niente.
-          className={`h-full w-full ${dati.tipo === 'schermo' ? 'object-contain' : 'object-cover'}`}
-          style={
-            zoom.scala > 1 || (specchiaCamera && dati.tipo === 'persona' && dati.locale)
-              ? {
-                  transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scala})${
-                    specchiaCamera && dati.tipo === 'persona' && dati.locale ? ' scaleX(-1)' : ''
-                  }`,
-                  // Niente transizione: durante il trascinamento l'immagine
-                  // deve stare sotto al dito, non rincorrerlo.
-                  transformOrigin: 'center',
-                  cursor: 'grab'
-                }
-              : undefined
-          }
-        />
+        (() => {
+          const elemento = (
+            <video
+              ref={video}
+              // Il proprio video non deve mai suonare: sarebbe il ritorno di se'
+              // stessi con qualche decimo di ritardo, che e' insopportabile.
+              muted={dati.locale}
+              autoPlay
+              playsInline
+              // `contain` sugli schermi: un 16:10 dentro a un riquadro 16:9 va
+              // mostrato intero con due bande, non tagliato — il pezzo tagliato e'
+              // sempre quello che serviva. Sulle camere invece `cover`, perche' un
+              // volto con le bande nere ai lati sta male e non si perde niente.
+              //
+              // In 3D nessuno dei due: li' il video e' grande il doppio della
+              // finestrella che lo contiene, e va **riempito** — la forma giusta
+              // la fa la finestrella, calcolata sulle misure vere del fotogramma.
+              className={
+                occhio
+                  ? 'absolute top-0 left-0'
+                  : `h-full w-full ${dati.tipo === 'schermo' ? 'object-contain' : 'object-cover'}`
+              }
+              style={{
+                ...(occhio
+                  ? {
+                      width: dati.stereo === 'sbs' ? occhio.larghezza * 2 : occhio.larghezza,
+                      height: dati.stereo === 'ou' ? occhio.altezza * 2 : occhio.altezza,
+                      objectFit: 'fill' as const
+                    }
+                  : {}),
+                ...(zoom.scala > 1 || (specchiaCamera && dati.tipo === 'persona' && dati.locale)
+                  ? {
+                      transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scala})${
+                        specchiaCamera && dati.tipo === 'persona' && dati.locale ? ' scaleX(-1)' : ''
+                      }`,
+                      // Niente transizione: durante il trascinamento l'immagine
+                      // deve stare sotto al dito, non rincorrerlo.
+                      transformOrigin: 'center',
+                      cursor: 'grab'
+                    }
+                  : {})
+              }}
+            />
+          )
+
+          // Un occhio solo, a schermo intero.
+          //
+          // Una finestrella della forma di **mezzo** fotogramma, centrata, con
+          // dentro il video largo (o alto) il doppio e ancorato all'angolo: cio'
+          // che avanza — l'occhio destro — resta fuori dal taglio. Cosi' chi
+          // guarda da un monitor vede un'immagine normale invece di due mezze,
+          // e chi ha un visore la guarda in 3D dalla pagina apposta.
+          return occhio ? (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div
+                className="relative overflow-hidden"
+                style={{ width: occhio.larghezza, height: occhio.altezza }}
+              >
+                {elemento}
+              </div>
+            </div>
+          ) : (
+            elemento
+          )
+        })()
       ) : (
-        <Avatar dati={dati} foto={foto} zittito={zittito} />
+        <Avatar
+          dati={dati}
+          foto={foto}
+          zittito={zittito}
+          livelloVoce={livelloVoce}
+          applausoVoce={applausoVoce}
+          boccaVoce={boccaVoce}
+          curvaTremore={curvaTremore}
+          curvaOcchi={curvaOcchi}
+          atlanteBocca={atlanteBocca}
+        />
       )}
 
       {dati.inArrivo && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="respiro text-sm text-testo-3">arriva…</span>
+          <span className="respiro text-sm text-testo-3">{t('coming…')}</span>
         </div>
       )}
 
@@ -517,8 +695,8 @@ export default function Riquadro({
             disabled={!puoiGuardare || !guarda}
             title={
               puoiGuardare
-                ? `Comincia a ricevere la condivisione di ${dati.nome}, immagine e suono`
-                : "Ne stai gia' guardando due: chiudine una per aprire questa"
+                ? t('Start receiving the share from {nome}, picture and sound', { nome: dati.nome })
+                : t('You are already watching two: close one to open this')
             }
             className="flex items-center gap-2 rounded-lg bg-fondo-3 px-3 py-2 text-sm text-testo transition-colors hover:bg-bordo disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -527,17 +705,39 @@ export default function Riquadro({
             ) : (
               <Lucchetto className="h-4 w-4" />
             )}
-            Guarda e ascolta
+            {t('Watch and listen')}
           </button>
           {/* Di chi e', e quale delle sue. Sulle condivisioni la targhetta col
               nome non c'e' piu', e da un rettangolo grigio non si capisce che
               schermo si sta per aprire. */}
-          <p className="max-w-full truncate text-[11px] text-testo-3">
+          <Didascalia come="p" className="max-w-full truncate">
             {puoiGuardare
               ? `${dati.nome}${dati.etichetta ? ` · ${dati.etichetta}` : ''}`
-              : 'Ne stai guardando due: chiudine una'}
-          </p>
+              : t('You are watching two: close one')}
+          </Didascalia>
         </div>
+      )}
+
+      {/* Il sussurro in corso, in alto a sinistra e **sempre acceso**.
+
+          Non fra i comandi che compaiono col cursore, ed e' la stessa regola
+          della barra rossa della registrazione: una cosa che cambia chi ti
+          sente non puo' stare dietro a un passaggio del mouse. Chi ha aperto un
+          sussurro e se n'e' dimenticato sta parlando a una persona credendo di
+          parlare a dieci, e l'unico modo di non fargli fare quella figura e'
+          che il segno sia li' anche quando non lo sta cercando. */}
+      {sussurro === 'con' && (
+        <button
+          onClick={(evento) => {
+            evento.stopPropagation()
+            chiudiSussurro?.()
+          }}
+          title={t('Close the whisper: back to speaking to everyone')}
+          className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded-lg border border-vivo/50 bg-fondo-2/90 px-2 py-1 text-[calc(11px*var(--pt-testo-scala))] font-semibold text-vivo shadow-lg shadow-black/40 backdrop-blur transition-colors hover:bg-fondo-3"
+        >
+          <Fumetto className="h-3.5 w-3.5" />
+          {t('Whisper — close')}
+        </button>
       )}
 
       {/* I comandi che lasciano la stanza com'e': zittisci, chiudi la
@@ -560,20 +760,20 @@ export default function Riquadro({
         {volumi && volumi.length > 0 && (
           <BottoneMuto
             voci={volumi}
-            titolo={dati.tipo === 'schermo' ? `l'audio di ${dati.nome}` : `la voce di ${dati.nome}`}
+            titolo={dati.tipo === 'schermo' ? t('the audio of {nome}', { nome: dati.nome }) : t('the voice of {nome}', { nome: dati.nome })}
           />
         )}
 
         {/* Solo su una condivisione altrui che si sta ricevendo: e' il modo di
             liberare uno dei due posti senza aspettare che l'altro smetta. */}
         {nonGuardare && !dati.bloccato && (
-          <Comando titolo="Smetti di guardare e ascoltare — libera un posto" premi={nonGuardare}>
+          <Comando titolo={t('Stop watching and listening — frees up a slot')} premi={nonGuardare}>
             <SchermoStop className="h-4 w-4" />
           </Comando>
         )}
 
         {ingrandibile && zoom.scala > 1 && (
-          <Comando titolo="Reset zoom al 100%" premi={() => setZoom(FERMO)}>
+          <Comando titolo={t('Reset zoom to 100%')} premi={() => setZoom(FERMO)}>
             <Lente className="h-4 w-4" />
           </Comando>
         )}
@@ -598,10 +798,10 @@ export default function Riquadro({
           <Comando
             titolo={
               aFuoco
-                ? 'Rimetti nella griglia'
+                ? t('Put back in the grid')
                 : dati.tipo === 'schermo'
-                  ? "Metti in sovraimpressione — da li' il clic indica"
-                  : 'Metti a fuoco'
+                  ? t('Put in the foreground — from there a click points')
+                  : t('Bring to the front')
             }
             premi={quandoScelto}
           >
@@ -636,7 +836,7 @@ export default function Riquadro({
               className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
               style={{ background: puntatore.colore, boxShadow: `0 0 10px ${puntatore.colore}` }}
             />
-            <span className="svanisci absolute top-4 left-0 -translate-x-1/2 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white">
+            <span className="svanisci absolute top-4 left-0 -translate-x-1/2 rounded-full bg-black/75 px-2 py-0.5 text-[calc(11px*var(--pt-testo-scala))] font-semibold whitespace-nowrap text-white">
               {puntatore.nome}
             </span>
           </div>
@@ -662,7 +862,7 @@ export default function Riquadro({
               evento.stopPropagation()
               if (zoom.scala > 1) setZoom(FERMO)
             }}
-            title={zoom.scala > 1 ? 'Reset zoom al 100% (anche con doppio clic)' : 'Zoom 100%'}
+            title={zoom.scala > 1 ? t('Reset zoom to 100% (double-click works too)') : t('Zoom 100%')}
             className={`comparsa numeri pointer-events-auto flex items-center gap-1.5 rounded-lg bg-black/85 px-2.5 py-1.5 text-xs leading-none font-semibold text-white shadow-lg shadow-black/50 ring-1 ring-white/25 backdrop-blur-sm ${
               zoom.scala > 1 ? 'cursor-pointer hover:bg-black hover:ring-white/40' : ''
             }`}
@@ -708,12 +908,12 @@ export default function Riquadro({
               e.stopPropagation()
               smettiDiCondividere()
             }}
-            title="Smetti di condividere"
-            aria-label="Smetti di condividere"
+            title={t('Stop sharing')}
+            aria-label={t('Stop sharing')}
             className="flex h-8 items-center gap-1.5 rounded-lg bg-male/90 px-2.5 text-xs font-medium text-white shadow-lg shadow-black/40 backdrop-blur-sm transition-colors hover:bg-male"
           >
             <SchermoStop className="h-4 w-4" />
-            Smetti
+            {t('Stop')}
           </button>
         </div>
       )}
@@ -726,26 +926,26 @@ export default function Riquadro({
         <div className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-1rem)] transition-[max-width] group-hover:max-w-[calc(100%-3.5rem)]">
           <div className="flex items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-xs backdrop-blur-sm">
             {dati.moderatore && (
-              <span title="Modera questa stanza" className="shrink-0 text-attenzione">
+              <span title={t('Moderate this room')} className="shrink-0 text-attenzione">
                 <Stella className="h-3.5 w-3.5" />
               </span>
             )}
             <span className="truncate font-medium text-white/90">
               {dati.nome}
-              {dati.locale && <span className="font-normal text-white/50"> (tu)</span>}
+              {dati.locale && <span className="font-normal text-white/50"> ({t('you')})</span>}
             </span>
 
             {/* Chi ho zittito io e chi si e' zittito da solo sono due silenzi
                 diversi, e vanno distinti senza dover andare a cercare dove si
                 era lasciato il cursore. */}
             {zittito && (
-              <span title="L'hai zittito tu" className="shrink-0 text-male/90">
+              <span title={t('You muted them')} className="shrink-0 text-male/90">
                 <AltoparlanteMuto className="h-3.5 w-3.5" />
               </span>
             )}
             {!dati.microfonoAcceso && (
               <span
-                title={dati.sordina ? 'Non parla e non sente' : 'Microfono spento'}
+                title={dati.sordina ? t('Neither speaks nor hears') : t('Microphone off')}
                 className={`shrink-0 ${dati.sordina ? 'text-male/90' : 'text-white/45'}`}
               >
                 <MicrofonoSpento className="h-3.5 w-3.5" />
@@ -755,7 +955,7 @@ export default function Riquadro({
                 dicono una terza cosa, cioe' che non e' il caso di parlargli.
                 Il microfono da solo e' uno che sta ascoltando in silenzio. */}
             {dati.sordina && (
-              <span title="Non parla e non sente" className="shrink-0 text-male/90">
+              <span title={t('Neither speaks nor hears')} className="shrink-0 text-male/90">
                 <CuffieSpente className="h-3.5 w-3.5" />
               </span>
             )}
@@ -809,13 +1009,53 @@ function Comando({
 function Avatar({
   dati,
   foto,
-  zittito
+  zittito,
+  livelloVoce,
+  applausoVoce,
+  boccaVoce,
+  curvaTremore,
+  curvaOcchi,
+  atlanteBocca = null
 }: {
   dati: Dati
   foto?: string | null
   zittito?: boolean
+  livelloVoce?: (identita: string) => number
+  applausoVoce?: (identita: string) => number
+  boccaVoce?: (identita: string) => Bocca
+  curvaTremore?: number[]
+  curvaOcchi?: number[]
+  atlanteBocca?: AtlanteBocca | null
 }): React.JSX.Element {
   const colore = coloreDi(dati.identita)
+
+  /*
+   * Il personaggio si prende piu' spazio della foto, ed e' voluto.
+   *
+   * Un ritratto tondo dice chi c'e' e non fa altro: quaranta pixel gli
+   * bastano. Questo invece muove la bocca e gli occhi, e a quella misura il
+   * movimento non si vedrebbe - cioe' l'unica ragione per cui esiste
+   * sparirebbe. Niente alone dietro: ce l'ha addosso il movimento, e due segni
+   * della stessa cosa uno sopra all'altro si disturbano.
+   */
+  if (dati.aspetto === 'personaggio') {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <div className="aspect-square h-[64%] max-h-44 min-h-12">
+          <Personaggio
+            identita={dati.identita}
+            zittito={zittito}
+            livello={livelloVoce ?? (() => 0)}
+            bocca={boccaVoce}
+            applauso={applausoVoce}
+            curva={curvaTremore}
+            curvaOcchi={curvaOcchi}
+            atlante={atlanteBocca}
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full w-full items-center justify-center">
@@ -856,6 +1096,7 @@ function Numeri({
   statistiche: Statistiche
   locale: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const { larghezza, altezza, fps, bitrate, codec, perdita, motivoRiduzione } = statistiche
 
   return (
@@ -863,7 +1104,7 @@ function Numeri({
     // sotto all'etichetta dello zoom. A destra ci sono i comandi, che
     // comparendo finirebbero sopra ai numeri proprio mentre si sta cercando
     // di leggerli.
-    <div className="numeri pointer-events-none space-y-0.5 rounded-lg bg-black/65 px-2 py-1.5 text-[11px] leading-tight text-white/70 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
+    <div className="numeri pointer-events-none space-y-0.5 rounded-lg bg-black/65 px-2 py-1.5 text-[calc(11px*var(--pt-testo-scala))] leading-tight text-white/70 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
       {larghezza && altezza && (
         <div>
           {larghezza}×{altezza}
@@ -877,12 +1118,12 @@ function Numeri({
         </div>
       )}
       {perdita != null && perdita > 1 && (
-        <div className="text-attenzione">{perdita.toFixed(1).replace('.', ',')}% perso</div>
+        <div className="text-attenzione">{perdita.toFixed(1).replace('.', ',')}% {t('lost')}</div>
       )}
       {/* La riga che risponde a "perche' si vede male" senza doverlo dedurre. */}
       {locale && motivoRiduzione && (
         <div className="text-attenzione">
-          {motivoRiduzione === 'cpu' ? 'riduco: processore' : 'riduco: banda'}
+          {motivoRiduzione === 'cpu' ? t('reducing: processor') : t('reducing: bandwidth')}
         </div>
       )}
     </div>

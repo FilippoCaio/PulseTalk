@@ -4,6 +4,8 @@ import type { SessioniMedia } from '../lib/usaSessioniMedia'
 import { creaPlayer, origineUsabile, STATO, type Player } from '../lib/youtube'
 import { Ingrandisci, Rimpicciolisci, Video } from '../icone'
 import { BottoneMuto, type VoceVolume } from '../sala/Volume'
+import { usaT } from '../lib/usaLingua'
+import { Numero } from '../ui'
 
 /** Oltre questo scarto si salta. Sotto si lascia in pace. */
 const SOGLIA_MS = 1500
@@ -55,6 +57,7 @@ export default function RiquadroYouTube({
   /** Riempie la sala a filo, come una condivisione a tutta superficie. */
   aTuttaSuperficie?: boolean
 }): React.JSX.Element {
+  const { t } = usaT()
   const contenitore = useRef<HTMLDivElement | null>(null)
   const player = useRef<Player | null>(null)
   const [pronto, setPronto] = useState(false)
@@ -91,7 +94,7 @@ export default function RiquadroYouTube({
     const corrente = sessioneCorrente.current
     const video = corrente.stato.riferimento
     if (!video) {
-      setErrore('La sessione non indica piu\' quale video riprodurre.')
+      setErrore(t('The session no longer says which video to play.'))
       return
     }
     setErrore(null)
@@ -162,10 +165,10 @@ export default function RiquadroYouTube({
         }
         const motivo =
           codice === 101 || codice === 150
-              ? "Questo video non consente la riproduzione incorporata. Provane un altro."
+              ? t('This video does not allow embedded playback. Try another one.')
               : codice === 100
-                ? 'Questo video non esiste piu\' o e\' privato.'
-                : `YouTube non riesce a riprodurre questo video (errore ${codice}).`
+                ? t('This video no longer exists or is private.')
+                : t('YouTube cannot play this video (error {codice}).', { codice })
         setErrore(motivo)
       }
     )
@@ -350,7 +353,7 @@ export default function RiquadroYouTube({
       {urlRipiego ? (
         <iframe
           src={urlRipiego}
-          title="Video YouTube condiviso"
+          title={t('Shared YouTube video')}
           className="block h-full w-full border-0"
           allow="autoplay; encrypted-media; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
@@ -367,7 +370,7 @@ export default function RiquadroYouTube({
           type="button"
           className="absolute inset-0 cursor-pointer"
           onClick={alterna}
-          aria-label={stato.inRiproduzione ? 'Metti in pausa per tutti' : 'Riproduci per tutti'}
+          aria-label={stato.inRiproduzione ? t('Pause for everyone') : t('Play for everyone')}
         />
       )}
 
@@ -383,7 +386,7 @@ export default function RiquadroYouTube({
             destra nell'overlay. Due pulsanti per la stessa cosa a mezzo
             centimetro l'uno dall'altro non danno una scelta, danno il dubbio
             che facciano cose diverse. */}
-        <BottoneMuto voci={[voceVolume]} titolo="il video" />
+        <BottoneMuto voci={[voceVolume]} titolo={t('the video')} />
       </div>
 
       <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-20 space-y-2 opacity-0 transition-opacity group-hover/youtube:opacity-100 focus-within:opacity-100">
@@ -396,7 +399,7 @@ export default function RiquadroYouTube({
             una riga. */}
         {!ripiego && durata > 0 && (
           <div className="pointer-events-auto flex items-center gap-2 rounded-lg bg-fondo/90 px-2.5 py-1.5 shadow-lg backdrop-blur">
-            <span className="numeri shrink-0 text-[11px] text-testo-2">{orologio(posizione)}</span>
+            <Numero tono="secondario" className="shrink-0">{orologio(posizione)}</Numero>
 
             <input
               type="range"
@@ -428,23 +431,23 @@ export default function RiquadroYouTube({
               onBlur={() => setTrascinato(null)}
               title={
                 puoComandare
-                  ? 'Sposta il video — per tutti'
-                  : 'Qui puoi solo guardare: sposta il video chi comanda la sessione'
+                  ? t('Move the video -- for everyone')
+                  : t('You can only watch here: whoever runs the session moves the video')
               }
-              aria-label="Posizione nel video"
+              aria-label={t('Position in the video')}
               className={`h-1 min-w-0 flex-1 accent-vivo ${
                 puoComandare ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
               }`}
             />
 
-            <span className="numeri shrink-0 text-[11px] text-testo-3">{orologio(durata)}</span>
+            <Numero className="shrink-0">{orologio(durata)}</Numero>
           </div>
         )}
 
         <div className="flex items-end justify-between gap-3">
           <span className="flex items-center gap-2 rounded-lg bg-fondo/90 px-2.5 py-1.5 text-xs text-testo shadow-lg backdrop-blur">
             <Video className="h-4 w-4 text-vivo" />
-            YouTube · Guarda insieme
+            YouTube · {t('Watch together')}
           </span>
           {/* La sovraimpressione sta in basso a destra come su ogni altro
               riquadro. Non poteva restare in alto insieme all'altoparlante e
@@ -453,13 +456,13 @@ export default function RiquadroYouTube({
               ogni volta si cerca due volte. Qui in fondo divide la riga con la
               spia del sincronismo, che non ne occupa mezza. */}
           <span className="flex items-end gap-2">
-            <span className="numeri rounded-lg bg-fondo/90 px-2 py-1 text-[11px] text-testo-3 shadow-lg backdrop-blur">
+            <Numero className="rounded-lg bg-fondo/90 px-2 py-1 shadow-lg backdrop-blur">
               {ripiego
-                ? 'player standard'
+                ? t('standard player')
                 : Math.abs(scarto) < 250
-                ? 'in pari'
+                ? t('in sync')
                 : `${scarto > 0 ? '−' : '+'}${(Math.abs(scarto) / 1000).toFixed(1)}s`}
-            </span>
+            </Numero>
             {/* Via a tutta superficie: sotto ci sarebbe il tutto schermo
                 dell'overlay, nello stesso angolo. Vale qui come sui riquadri
                 delle persone. */}
@@ -469,7 +472,7 @@ export default function RiquadroYouTube({
                 onClick={(evento) => evento.stopPropagation()}
               >
                 <Comando
-                  titolo={aFuoco ? 'Rimetti nella griglia' : 'Metti a fuoco'}
+                  titolo={aFuoco ? t('Put back in the grid') : t('Bring to the front')}
                   premi={quandoScelto}
                 >
                   {aFuoco ? (
@@ -487,14 +490,14 @@ export default function RiquadroYouTube({
       {caricando && !errore && !ripiego && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70">
           <span className="respiro rounded-lg bg-fondo/85 px-3 py-2 text-sm text-testo-2">
-            carico il video…
+            {t('loading the video...')}
           </span>
           <button
             type="button"
             className="rounded-lg border border-white/15 bg-fondo/85 px-3 py-1.5 text-xs text-testo-2 hover:text-white"
             onClick={usaPlayerStandard}
           >
-            Usa subito il player standard
+            {t('Use the standard player right away')}
           </button>
         </div>
       )}
@@ -503,13 +506,13 @@ export default function RiquadroYouTube({
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-fondo-2/95 p-6 text-center">
           <div className="max-w-md">
             <Video className="mx-auto mb-3 h-8 w-8 text-male" />
-            <p className="text-sm text-testo">{errore}</p>
+            <p className="text-sm text-testo">{t(errore)}</p>
             <button
               type="button"
               className="mt-4 rounded-lg bg-vivo px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
               onClick={riprovaSincronizzato}
             >
-              Riprova
+              {t('Try again')}
             </button>
           </div>
         </div>

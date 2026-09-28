@@ -12,6 +12,7 @@
 
 import { richiedeRuolo } from '../auth.mjs';
 import { accessoAlloSpazio, richiedePermesso } from '../permessi.mjs';
+import { frase } from '../frasi.mjs';
 
 export function rotteInvitiSpazio(app, { db, eventi }) {
   const avvisa = (spazioId, evento) =>
@@ -50,7 +51,7 @@ export function rotteInvitiSpazio(app, { db, eventi }) {
       const impostazioni = db.impostazioniSpazio(esito.spazio);
       if (!impostazioni.invitiAperti && !esito.permessi.has('manageServer')) {
         return risposta.code(403).send({
-          errore: 'in questo spazio gli inviti li fa solo chi lo amministra',
+          errore: frase('in this space only whoever administers it makes invites'),
         });
       }
 
@@ -61,15 +62,15 @@ export function rotteInvitiSpazio(app, { db, eventi }) {
       let ruoloDaDare = null;
       if (ruolo !== null && ruolo !== undefined) {
         if (!esito.permessi.has('manageRoles')) {
-          return risposta.code(403).send({ errore: 'non puoi allegare un ruolo a un invito' });
+          return risposta.code(403).send({ errore: frase('you cannot attach a role to an invite') });
         }
         const quale = db.ruoli.ruolo(Number(ruolo));
         if (!quale || quale.spazio !== esito.spazio.id || quale.tipo === 'base') {
-          return risposta.code(404).send({ errore: 'ruolo inesistente' });
+          return risposta.code(404).send({ errore: frase('role not found') });
         }
         const suoi = db.permessiIn(richiesta.utente, { spazio: esito.spazio });
         if (quale.tipo === 'admin' || quale.permessi.some((p) => !suoi.has(p))) {
-          return risposta.code(403).send({ errore: 'questo ruolo da\' piu\' di quanto tu abbia' });
+          return risposta.code(403).send({ errore: frase('this role gives more than you have') });
         }
         ruoloDaDare = quale.id;
       }
@@ -113,11 +114,11 @@ export function rotteInvitiSpazio(app, { db, eventi }) {
 
       const invito = db.invitiSpazio.invito(Number(richiesta.params.id));
       if (!invito || invito.spazio !== esito.spazio.id) {
-        return risposta.code(404).send({ errore: 'invito inesistente' });
+        return risposta.code(404).send({ errore: frase('invite not found') });
       }
       // Il proprio sempre, quello degli altri solo amministrando.
       if (invito.creatoDa !== richiesta.utente.id && !esito.permessi.has('manageServer')) {
-        return risposta.code(403).send({ errore: 'non puoi annullare l\'invito di un altro' });
+        return risposta.code(403).send({ errore: frase('you cannot cancel someone else’s invite') });
       }
 
       db.invitiSpazio.elimina(invito.id);
@@ -136,7 +137,7 @@ export function rotteInvitiSpazio(app, { db, eventi }) {
       if (esito.errore) return risposta.code(403).send({ errore: esito.errore });
 
       const spazio = db.spazio(esito.invito.spazio);
-      if (!spazio) return risposta.code(404).send({ errore: 'lo spazio non esiste piu\'' });
+      if (!spazio) return risposta.code(404).send({ errore: frase('the space no longer exists') });
 
       return {
         spazio: {
@@ -160,10 +161,10 @@ export function rotteInvitiSpazio(app, { db, eventi }) {
       if (guarda.errore) return risposta.code(403).send({ errore: guarda.errore });
 
       const spazio = db.spazio(guarda.invito.spazio);
-      if (!spazio) return risposta.code(404).send({ errore: 'lo spazio non esiste piu\'' });
+      if (!spazio) return risposta.code(404).send({ errore: frase('the space no longer exists') });
 
       if (db.ruoli.eBandito(spazio.id, richiesta.utente.id)) {
-        return risposta.code(403).send({ errore: 'sei stato bandito da questo spazio' });
+        return risposta.code(403).send({ errore: frase('you have been banned from this space') });
       }
 
       // Chi c'e' gia' non consuma un uso: cliccare due volte lo stesso link

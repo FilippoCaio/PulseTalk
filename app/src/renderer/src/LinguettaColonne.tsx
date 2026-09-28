@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Chevron } from './icone'
+import { usaT } from './lib/usaLingua'
 
 /**
  * La linguetta che chiude e riapre la sezione di sinistra.
@@ -34,7 +35,8 @@ export function LinguettaColonne({
   className?: string
   style?: CSSProperties
 }): React.JSX.Element {
-  const cosaFa = ritirate ? 'Mostra server e canali' : 'Nascondi server e canali'
+  const { t } = usaT()
+  const cosaFa = ritirate ? t('Show servers and channels') : t('Hide servers and channels')
 
   return (
     <button

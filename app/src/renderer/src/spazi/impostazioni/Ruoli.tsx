@@ -2,8 +2,19 @@ import { useState } from 'react'
 import type { Api, Membro } from '../../lib/api'
 import type { Ruolo, Spazio } from '@shared/tipi'
 import { GRUPPI_PERMESSI, type Permesso } from '@shared/permessi'
-import { Avviso, Bottone, Campo, classiInput, Conferma, Sezione } from '../../ui'
+import {
+  Avviso,
+  Bottone,
+  Campo,
+  Conferma,
+  Didascalia,
+  Sezione,
+  Tendina,
+  Titoletto,
+  classiInput
+} from '../../ui'
 import { Cestino, Piu } from '../../icone'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * I ruoli, e cosa aprono.
@@ -37,6 +48,7 @@ export default function Ruoli({
   membri: Membro[] | null
   rileggi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [apertoId, setApertoId] = useState<number | null>(null)
   const [creando, setCreando] = useState(false)
   const [nuovoNome, setNuovoNome] = useState('')
@@ -62,13 +74,13 @@ export default function Ruoli({
   return (
     <>
       <Sezione
-        titolo="Ruoli"
-        sotto="Valgono solo qui dentro: lo stesso nome in un altro server e' un'altra cosa, con altri permessi."
+        titolo={t('Roles')}
+        sotto={t('They hold only in here: the same name on another server is a different thing, with different permissions.')}
       >
-        {errore && <Avviso>{errore}</Avviso>}
+        {errore && <Avviso>{t(errore)}</Avviso>}
 
         {ruoli === null ? (
-          <p className="respiro text-sm text-testo-3">carico…</p>
+          <p className="respiro text-sm text-testo-3">{t('loading…')}</p>
         ) : (
           <div className="space-y-2">
             {ruoli.map((ruolo) => (
@@ -98,30 +110,30 @@ export default function Ruoli({
                 if (e.key === 'Enter') void crea()
                 if (e.key === 'Escape') setCreando(false)
               }}
-              placeholder="Moderatori"
+              placeholder={t('Moderators')}
               maxLength={40}
               autoFocus
             />
             <Bottone tono="vivo" disabled={!nuovoNome.trim()} onClick={() => void crea()}>
-              Crea
+              {t('Create')}
             </Bottone>
             <Bottone tono="fantasma" onClick={() => setCreando(false)}>
-              Annulla
+              {t('Cancel')}
             </Bottone>
           </div>
         ) : (
           <Bottone tono="fantasma" onClick={() => setCreando(true)}>
             <Piu className="h-4 w-4" />
-            Nuovo ruolo
+            {t('New role')}
           </Bottone>
         )}
       </Sezione>
 
       {daEliminare && (
         <Conferma
-          titolo={`Elimini il ruolo ${daEliminare.nome}?`}
-          testo="Chi ce l'aveva perde i permessi che dava, subito. Le eccezioni scritte per questo ruolo su categorie e canali spariscono con lui."
-          azione="Elimina"
+          titolo={t('Delete the role {nome}?', { nome: daEliminare.nome })}
+          testo={t('Whoever had it loses the permissions it granted, straight away. The exceptions written for this role on categories and channels go with it.')}
+          azione={t('Delete')}
           tono="male"
           conferma={() => {
             const quale = daEliminare
@@ -159,6 +171,7 @@ function RigaRuolo({
   rileggi: () => void
   elimina: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const [nome, setNome] = useState(ruolo.nome)
   const [colore, setColore] = useState(ruolo.colore ?? '#6b7590')
   const [priorita, setPriorita] = useState(ruolo.priorita)
@@ -205,22 +218,22 @@ function RigaRuolo({
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{ruolo.nome}</span>
-          <span className="block text-[11px] text-testo-3">
+          <Didascalia className="block">
             {ruolo.tipo === 'admin'
-              ? 'Tutti i permessi, per costruzione'
+              ? t('Every permission, by construction')
               : ruolo.tipo === 'base'
-                ? "Ce l'hanno tutti i membri"
-                : `${ruolo.permessi.length} permessi`}
+                ? t('Every member has it')
+                : t('{quanti} permissions', { quanti: ruolo.permessi.length })}
             {' · '}
-            {quanti} {quanti === 1 ? 'persona' : 'persone'}
-            {' · '}priorita' {ruolo.priorita}
-          </span>
+            {quanti === 1 ? t('1 person') : t('{quanti} people', { quanti })}
+            {' · '}{t('priority {valore}', { valore: ruolo.priorita })}
+          </Didascalia>
         </span>
         {ruolo.tipo === 'custom' && (
           <span
             role="button"
             tabIndex={0}
-            title={`Elimina il ruolo ${ruolo.nome}`}
+            title={t('Delete the role {nome}', { nome: ruolo.nome })}
             className="shrink-0 text-testo-3 hover:text-male"
             onClick={(e) => {
               e.stopPropagation()
@@ -242,26 +255,26 @@ function RigaRuolo({
         <div className="space-y-4 border-t border-bordo p-3">
           {ruolo.tipo === 'admin' ? (
             <Avviso tono="neutro">
-              Il ruolo Admin ha tutti i permessi per definizione, compresi quelli che verranno
-              aggiunti in futuro. Non si modifica: per dare meno, si crea un ruolo apposta.
+              {t('The Admin role has every permission by definition, including those added in future. It cannot be edited: to give less, make a role for it.'
+              )}
             </Avviso>
           ) : (
             <>
               <div className="flex gap-2">
                 <label className="shrink-0">
                   <span className="mb-1.5 block text-xs font-medium tracking-wide text-testo-2 uppercase">
-                    Colore
+                    {t('Colour')}
                   </span>
                   <input
                     type="color"
                     value={colore}
                     onChange={(e) => setColore(e.target.value)}
-                    aria-label="Colore del ruolo"
+                    aria-label={t('Role colour')}
                     className="h-9 w-14 cursor-pointer rounded-lg border border-bordo bg-fondo"
                   />
                 </label>
                 <div className="min-w-0 flex-1">
-                  <Campo etichetta="Nome">
+                  <Campo etichetta={t('Name')}>
                     <input
                       className={classiInput}
                       value={nome}
@@ -274,9 +287,8 @@ function RigaRuolo({
 
               {ruolo.tipo === 'custom' && (
                 <Campo
-                  etichetta={`Priorita': ${priorita}`}
-                  aiuto="Piu' alta vince quando due eccezioni sullo stesso canale si contraddicono.
-                    Master sta a 90, il ruolo base a 0."
+                  etichetta={t('Priority: {valore}', { valore: priorita })}
+                  aiuto={t('Higher wins when two exceptions on the same channel contradict each other. Master sits at 90, the base role at 0.')}
                 >
                   <input
                     type="range"
@@ -292,9 +304,9 @@ function RigaRuolo({
               <div className="space-y-4">
                 {GRUPPI_PERMESSI.map((gruppo) => (
                   <div key={gruppo.id}>
-                    <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-testo-3 uppercase">
+                    <Titoletto come="p" className="mb-1.5">
                       {gruppo.nome}
-                    </p>
+                    </Titoletto>
                     <div className="space-y-1.5">
                       {gruppo.permessi.map((p) => {
                         const posso = miei.includes(p.chiave)
@@ -303,7 +315,7 @@ function RigaRuolo({
                           <label
                             key={p.chiave}
                             className={`flex items-start gap-2.5 ${posso ? 'cursor-pointer' : 'opacity-40'}`}
-                            title={posso ? undefined : 'Non puoi dare un permesso che non hai'}
+                            title={posso ? undefined : t('You cannot give a permission you do not have')}
                           >
                             <input
                               type="checkbox"
@@ -340,12 +352,12 @@ function RigaRuolo({
             <ChiCeLHa api={api} spazio={spazio} ruolo={ruolo} membri={membri} rileggi={rileggi} />
           )}
 
-          {errore && <Avviso>{errore}</Avviso>}
+          {errore && <Avviso>{t(errore)}</Avviso>}
 
           {(modificabile || ruolo.tipo === 'master') && (
             <div className="flex items-center gap-2">
               <Bottone tono="vivo" disabled={!cambiato || salvando} onClick={() => void salva()}>
-                {salvando ? 'Salvo…' : 'Salva'}
+                {salvando ? t('Saving…') : t('Save')}
               </Bottone>
               {cambiato && (
                 <Bottone
@@ -357,7 +369,7 @@ function RigaRuolo({
                     setPermessi(ruolo.permessi)
                   }}
                 >
-                  Annulla
+                  {t('Cancel')}
                 </Bottone>
               )}
             </div>
@@ -382,26 +394,27 @@ function ChiCeLHa({
   membri: Membro[] | null
   rileggi: () => void
 }): React.JSX.Element {
+  const { t } = usaT()
   const ha = new Set(ruolo.membri ?? [])
   const dentro = (membri ?? []).filter((m) => ha.has(m.id))
   const fuori = (membri ?? []).filter((m) => !ha.has(m.id))
 
   return (
-    <Campo etichetta="Chi ce l'ha">
+    <Campo etichetta={t('Who has it')}>
       <div className="space-y-1.5">
         {dentro.length === 0 ? (
-          <p className="text-xs text-testo-3">Nessuno, per adesso.</p>
+          <p className="text-xs text-testo-3">{t('Nobody, for now.')}</p>
         ) : (
           <div className="flex flex-wrap gap-1">
             {dentro.map((m) => (
               <span
                 key={m.id}
-                className="flex items-center gap-1 rounded-full border border-bordo px-2 py-0.5 text-[11px]"
+                className="flex items-center gap-1 rounded-full border border-bordo px-2 py-0.5 text-[calc(11px*var(--pt-testo-scala))]"
               >
                 {m.nome}
                 <button
                   className="text-testo-3 hover:text-male"
-                  title={`Togli ${ruolo.nome} a ${m.nome}`}
+                  title={t('Take {ruolo} away from {nome}', { ruolo: ruolo.nome, nome: m.nome })}
                   onClick={() => void api.togliRuolo(spazio.id, ruolo.id, m.id).then(rileggi)}
                 >
                   ×
@@ -412,21 +425,21 @@ function ChiCeLHa({
         )}
 
         {fuori.length > 0 && (
-          <select
+          <Tendina
             className={classiInput}
-            value=""
-            onChange={(e) => {
-              if (!e.target.value) return
-              void api.assegnaRuolo(spazio.id, ruolo.id, Number(e.target.value)).then(rileggi)
+            valore=""
+            cambia={(v) => {
+              if (!v) return
+              void api.assegnaRuolo(spazio.id, ruolo.id, Number(v)).then(rileggi)
             }}
           >
-            <option value="">Aggiungi qualcuno…</option>
+            <option value="">{t('Add someone…')}</option>
             {fuori.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.nome}
               </option>
             ))}
-          </select>
+          </Tendina>
         )}
       </div>
     </Campo>
