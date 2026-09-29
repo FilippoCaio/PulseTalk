@@ -1641,7 +1641,11 @@ export default function App(): React.JSX.Element {
         className={`riga-collassabile flex w-full shrink-0 ${
           colonneRitirate ? 'riga-collassata' : ''
         }`}
-        style={{ height: colonneRitirate ? 0 : '4rem' }}
+        // Alta quanto la barra che contiene (`h-16`), nelle stesse unita': la
+        // barra segue la densita' scelta, e con 4rem fissi a densita' compatta
+        // sotto al suo bordo restava una fascia vuota che raddoppiava lo stacco
+        // dai pannelli.
+        style={{ height: colonneRitirate ? 0 : 'calc(var(--spacing) * 16)' }}
         inert={colonneRitirate}
       >
       <BarraSpazi
