@@ -784,7 +784,7 @@ export default function OverlayChiamata({
             onClick={invita}
             title={t('Invite friends into the call')}
             aria-label={t('Invite friends into the call')}
-            className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:bg-fondo-3/95 hover:text-testo"
+            className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:bg-fondo-3/95 hover:text-testo"
           >
             <UtentiPiu className="h-5 w-5" />
           </button>
@@ -1035,6 +1035,12 @@ export default function OverlayChiamata({
 
         {/* Uscire, fuori dalla scatola e a destra di tutto.
 
+            Alto quanto la scatola dei comandi, e misurato come lei: un tasto
+            (dieci unita') piu' il suo bordo interno (una e mezza per parte) e
+            la cornice di un pixel per parte. Le unita' seguono la densita'
+            scelta nelle impostazioni; i 54 pixel di prima no, e con la
+            densita' compatta l'uscita restava piu' grande di tutta la barra.
+
             Dentro era un tondo rosso in fila con gli altri, e in fila con gli
             altri vuol dire a un pixel di distanza da "spegni la camera": e'
             l'unico pulsante della barra da cui non si torna indietro, ed era
@@ -1044,7 +1050,7 @@ export default function OverlayChiamata({
           onClick={esci}
           title={t('Leave the call')}
           aria-label={t('Leave the call')}
-          className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-2xl bg-male text-white shadow-xl shadow-black/40 transition-colors hover:bg-male/80 [&>svg]:h-5 [&>svg]:w-5"
+          className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl bg-male text-white shadow-xl shadow-black/40 transition-colors hover:bg-male/80 [&>svg]:h-5 [&>svg]:w-5"
         >
           <Esci />
         </button>

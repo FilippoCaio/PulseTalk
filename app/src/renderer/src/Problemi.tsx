@@ -1,8 +1,40 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { usaProblemi, type Problema } from './lib/diagnostica'
 import { Attenzione, Chiudi, Errore } from './icone'
 import { Bottone } from './ui'
 import { usaT } from './lib/usaLingua'
+
+/**
+ * Quante barre hanno un posto per le spie, accanto alle impostazioni.
+ *
+ * Finche' ce n'e' una, le spie stanno li'; l'angolo in basso a destra resta
+ * solo per le schermate che quella barra non ce l'hanno — l'accesso, la
+ * scelta del server — dove un problema deve comunque potersi vedere.
+ */
+let posti = 0
+const ascoltatori = new Set<() => void>()
+const avvisa = (): void => ascoltatori.forEach((f) => f())
+const iscrivi = (f: () => void): (() => void) => {
+  ascoltatori.add(f)
+  return () => ascoltatori.delete(f)
+}
+const usaPosti = (): number => useSyncExternalStore(iscrivi, () => posti)
+
+/**
+ * Le spie in linea, per la barra in alto: stessa altezza dei pulsanti che
+ * hanno accanto. Mentre sono montate, quelle nell'angolo spariscono.
+ */
+export function SpieProblemi(): React.JSX.Element | null {
+  useEffect(() => {
+    posti++
+    avvisa()
+    return () => {
+      posti--
+      avvisa()
+    }
+  }, [])
+  return <Spie inLinea />
+}
 
 /**
  * Le due spie dei guai, e il pannello che le apre.
@@ -22,6 +54,10 @@ import { usaT } from './lib/usaLingua'
  * invisibile che si mangia i clic di cio' che sta sotto.
  */
 export default function Problemi(): React.JSX.Element | null {
+  return usaPosti() > 0 ? null : <Spie inLinea={false} />
+}
+
+function Spie({ inLinea }: { inLinea: boolean }): React.JSX.Element | null {
   const problemi = usaProblemi()
   const [aperto, setAperto] = useState(false)
 
@@ -39,12 +75,19 @@ export default function Problemi(): React.JSX.Element | null {
 
   return (
     <>
-      <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex items-center gap-2">
+      <div
+        className={
+          inLinea
+            ? 'flex shrink-0 items-center gap-2'
+            : 'pointer-events-none fixed right-4 bottom-4 z-40 flex items-center gap-2'
+        }
+      >
         {errori.length > 0 && (
           <Spia
             tono="errore"
             quanti={errori.length}
             premi={() => setAperto(true)}
+            inLinea={inLinea}
           />
         )}
         {attenzioni.length > 0 && (
@@ -52,6 +95,7 @@ export default function Problemi(): React.JSX.Element | null {
             tono="attenzione"
             quanti={attenzioni.length}
             premi={() => setAperto(true)}
+            inLinea={inLinea}
           />
         )}
       </div>
@@ -69,11 +113,13 @@ export default function Problemi(): React.JSX.Element | null {
 function Spia({
   tono,
   quanti,
-  premi
+  premi,
+  inLinea
 }: {
   tono: 'errore' | 'attenzione'
   quanti: number
   premi: () => void
+  inLinea: boolean
 }): React.JSX.Element {
   const { t } = usaT()
   const errore = tono === 'errore'
@@ -88,7 +134,11 @@ function Spia({
       onClick={premi}
       title={t('{nome} — open the list', { nome })}
       aria-label={t('{nome}. Open the list of problems.', { nome })}
-      className={`pointer-events-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-sm font-semibold shadow-lg backdrop-blur transition-colors ${
+      className={`pointer-events-auto flex items-center gap-1.5 border px-2.5 text-sm font-semibold transition-colors ${
+        // In linea e' alta e arrotondata come i pulsanti accanto; nell'angolo
+        // resta la pillola che galleggia sopra a tutto.
+        inLinea ? 'h-10 rounded-lg' : 'rounded-full py-1.5 shadow-lg backdrop-blur'
+      } ${
         errore
           ? 'border-male/50 bg-male/15 text-male hover:bg-male/25'
           : 'border-attenzione/50 bg-attenzione/15 text-attenzione hover:bg-attenzione/25'

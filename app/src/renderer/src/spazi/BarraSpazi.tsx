@@ -14,6 +14,7 @@ import {
 } from '../lib/cartelleSpazi'
 import { Bottone, Campo, Iniziali, Pastiglia, classiInput } from '../ui'
 import { Chevron, Fumetto, Ingranaggio, Piu, Utenti } from '../icone'
+import { SpieProblemi } from '../Problemi'
 
 /**
  * Quanto sono smussati i quadrati dei server, a riposo e da scelti.
@@ -741,6 +742,11 @@ export default function BarraSpazi({
         >
           <Ingranaggio className="h-5 w-5" />
         </button>
+
+        {/* Gli avvisi accanto alle impostazioni: e' li' che quasi sempre si va
+            a sistemarli, e nell'angolo in basso finivano sopra alla chiamata,
+            vicino allo schermo intero. */}
+        <SpieProblemi />
       </div>
 
       {/* Fra il gruppo di sinistra e gli spazi non c'e' nessun separatore, ed
