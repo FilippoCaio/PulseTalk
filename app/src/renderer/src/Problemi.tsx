@@ -37,6 +37,47 @@ export function SpieProblemi(): React.JSX.Element | null {
 }
 
 /**
+ * Nella barra in alto: il solo simbolo, senza scatola e senza numero.
+ *
+ * La barra ha la larghezza della colonna sotto, e una pillola col numero la
+ * faceva sbordare sopra ai server. Un simbolo solo, anche con errori e avvisi
+ * insieme: rosso se c'e' almeno un errore, giallo altrimenti. Il conto lo dice
+ * il titolo, e l'elenco completo si apre cliccandolo.
+ */
+function SimboloProblemi({
+  errori,
+  attenzioni,
+  premi
+}: {
+  errori: number
+  attenzioni: number
+  premi: () => void
+}): React.JSX.Element {
+  const { t } = usaT()
+  const errore = errori > 0
+  const Icona = errore ? Errore : Attenzione
+  const parti = [
+    errori ? `${errori} ${errori === 1 ? 'errore' : 'errori'}` : '',
+    attenzioni ? `${attenzioni} ${attenzioni === 1 ? 'avviso' : 'avvisi'}` : ''
+  ].filter(Boolean)
+  const nome = parti.join(', ')
+
+  return (
+    <button
+      type="button"
+      onClick={premi}
+      title={t('{nome} — open the list', { nome })}
+      aria-label={t('{nome}. Open the list of problems.', { nome })}
+      className={`flex shrink-0 items-center transition-opacity hover:opacity-80 ${
+        errore ? 'text-male' : 'text-attenzione'
+      }`}
+    >
+      <Icona className="h-4 w-4" />
+    </button>
+  )
+}
+
+/**
  * Le due spie dei guai, e il pannello che le apre.
  *
  * Sono due e non una perche' "tre problemi" non dice niente di utile: tre cose
@@ -75,30 +116,22 @@ function Spie({ inLinea }: { inLinea: boolean }): React.JSX.Element | null {
 
   return (
     <>
-      <div
-        className={
-          inLinea
-            ? 'flex shrink-0 items-center gap-2'
-            : 'pointer-events-none fixed right-4 bottom-4 z-40 flex items-center gap-2'
-        }
-      >
-        {errori.length > 0 && (
-          <Spia
-            tono="errore"
-            quanti={errori.length}
-            premi={() => setAperto(true)}
-            inLinea={inLinea}
-          />
-        )}
-        {attenzioni.length > 0 && (
-          <Spia
-            tono="attenzione"
-            quanti={attenzioni.length}
-            premi={() => setAperto(true)}
-            inLinea={inLinea}
-          />
-        )}
-      </div>
+      {inLinea ? (
+        <SimboloProblemi
+          errori={errori.length}
+          attenzioni={attenzioni.length}
+          premi={() => setAperto(true)}
+        />
+      ) : (
+        <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex items-center gap-2">
+          {errori.length > 0 && (
+            <Spia tono="errore" quanti={errori.length} premi={() => setAperto(true)} />
+          )}
+          {attenzioni.length > 0 && (
+            <Spia tono="attenzione" quanti={attenzioni.length} premi={() => setAperto(true)} />
+          )}
+        </div>
+      )}
 
       {aperto && (
         <Pannello
@@ -113,13 +146,11 @@ function Spie({ inLinea }: { inLinea: boolean }): React.JSX.Element | null {
 function Spia({
   tono,
   quanti,
-  premi,
-  inLinea
+  premi
 }: {
   tono: 'errore' | 'attenzione'
   quanti: number
   premi: () => void
-  inLinea: boolean
 }): React.JSX.Element {
   const { t } = usaT()
   const errore = tono === 'errore'
@@ -134,11 +165,7 @@ function Spia({
       onClick={premi}
       title={t('{nome} — open the list', { nome })}
       aria-label={t('{nome}. Open the list of problems.', { nome })}
-      className={`pointer-events-auto flex items-center gap-1.5 border px-2.5 text-sm font-semibold transition-colors ${
-        // In linea e' alta e arrotondata come i pulsanti accanto; nell'angolo
-        // resta la pillola che galleggia sopra a tutto.
-        inLinea ? 'h-10 rounded-lg' : 'rounded-full py-1.5 shadow-lg backdrop-blur'
-      } ${
+      className={`pointer-events-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-sm font-semibold shadow-lg backdrop-blur transition-colors ${
         errore
           ? 'border-male/50 bg-male/15 text-male hover:bg-male/25'
           : 'border-attenzione/50 bg-attenzione/15 text-attenzione hover:bg-attenzione/25'

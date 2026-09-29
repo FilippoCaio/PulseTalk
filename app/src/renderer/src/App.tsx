@@ -1816,8 +1816,11 @@ export default function App(): React.JSX.Element {
           Il `left` e' calcolato e non e' una classe: sta sul bordo destro della
           colonna, che adesso non parte piu' da zero — i pannelli sono staccati
           dal bordo della finestra di un `p-2`, e la colonna comincia di la'.
-          Quindi 15rem piu' quello stacco quando la colonna c'e', e il solo
-          stacco quando e' ritirata o quando non ce n'e' nessuna. La stessa
+          Quindi la larghezza della colonna piu' quello stacco quando la colonna
+          c'e', e il solo stacco quando e' ritirata o quando non ce n'e'
+          nessuna. In unita' di spaziatura e non in rem: la colonna e' `w-60`,
+          che segue la densita' scelta, e con 15rem fissi la linguetta si
+          staccava dalla colonna appena la densita' non era quella normale. La stessa
           misura del pannello della voce qui sopra, e come quella va rifatta a
           mano il giorno in cui la colonna cambia larghezza: un elemento in
           posizione assoluta non puo' misurare i fratelli. */}
@@ -1830,7 +1833,7 @@ export default function App(): React.JSX.Element {
             left:
               colonneRitirate || !dueColonne
                 ? 'calc(var(--spacing) * 2)'
-                : 'calc(15rem + var(--spacing) * 2)'
+                : 'calc(var(--spacing) * 62)'
           }}
         />
       )}
