@@ -48,6 +48,7 @@ import {
   Video
 } from '../icone'
 import { frase, usaT } from '../lib/usaLingua'
+import { Vetro } from '../Vetro'
 
 const RITARDO_NASCONDI_MS = 3000
 
@@ -790,7 +791,10 @@ export default function OverlayChiamata({
           </button>
         )}
 
-        <div className="flex items-center gap-1.5 rounded-2xl border border-bordo bg-fondo-2/95 p-1.5 shadow-xl shadow-black/40 backdrop-blur">
+        <Vetro
+          raggio={20}
+          className="flex items-center gap-1.5 rounded-2xl border border-bordo bg-fondo-2/70 p-1.5"
+        >
           <ConFreccia
             aperto={aperto === 'microfono'}
             apri={() => setAperto(aperto === 'microfono' ? null : 'microfono')}
@@ -1031,7 +1035,7 @@ export default function OverlayChiamata({
               volte c'e' e a volte no e' un pulsante che non si impara mai: chi
               l'ha disattivato senza accorgersene non ha modo di capire dove sia
               finito. Spento dice dov'e' e come riaccenderlo. */}
-        </div>
+        </Vetro>
 
         {/* Uscire, fuori dalla scatola e a destra di tutto.
 

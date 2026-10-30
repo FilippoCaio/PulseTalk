@@ -67,13 +67,9 @@ export interface Ponte {
    * e la condivisione passa dalla finestra di Chrome.
    */
   sorgenti(): Promise<Sorgente[]>
-  /** Vero se si puo' mandare l'audio di sistema insieme al video. */
-  audioDiSistema: boolean
   /**
-   * Vero se quell'audio si puo' prendere dal processo condiviso invece che
-   * dall'uscita di Windows: e' la differenza fra mandare l'audio di
-   * un'applicazione e mandare tutto quello che suona sul computer, PulseTalk
-   * compreso.
+   * Vero se si puo' prendere dal mixer di Windows l'audio delle applicazioni
+   * da mandare con una condivisione.
    */
   audioPerApplicazione: boolean
 
@@ -251,7 +247,6 @@ function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
   return {
     elettrone: true,
     android: false,
-    audioDiSistema: true,
     audioPerApplicazione: api.audioPerApplicazione,
     aggiornamenti: api.aggiornamento,
     informazioniClient: async () => {
@@ -409,7 +404,6 @@ function ponteBrowser(): Ponte {
     // di sistema, ma solo se e' l'utente a spuntarlo nella sua finestra. Da
     // qui non si puo' ne' chiedere ne' garantire, quindi si dichiara di no e
     // l'interfaccia non promette quello che non puo' mantenere.
-    audioDiSistema: false,
     audioPerApplicazione: false,
     sorgenti: async () => [],
     preparaCattura: async () => {},

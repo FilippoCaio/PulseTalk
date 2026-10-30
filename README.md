@@ -439,9 +439,10 @@ propria voce e sente gli altri due volte. Windows sa isolare un processo dal
 `app/native/audioprocesso/`, che consegna i campioni al resto dell'applicazione.
 Condividendo una finestra manda quella e nient'altro — niente notifiche, niente
 musica dall'altra scheda; condividendo uno schermo manda tutto **tranne
-PulseTalk**. Va compilato una volta con `native/audioprocesso/compila.ps1`
-(serve Visual Studio 2022); senza, l'applicazione funziona lo stesso e ricade
-sul loopback di prima.
+PulseTalk**. Il microfono resta un'altra traccia, con le sue impostazioni, e
+nella condivisione non entra mai. Va compilato una volta con
+`native/audioprocesso/compila.ps1` (serve Visual Studio 2022); senza,
+l'applicazione funziona lo stesso e le condivisioni partono senza suono.
 
 ```powershell
 npm --prefix app install

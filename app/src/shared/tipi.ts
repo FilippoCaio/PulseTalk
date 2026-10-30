@@ -176,19 +176,13 @@ export interface Sorgente {
 }
 
 /**
- * Come catturare l'audio di sistema insieme al video.
+ * Se una condivisione porta con se' l'audio delle applicazioni.
  *
- * Su Windows Electron sa agganciare il loopback del dispositivo di uscita, che
- * e' esattamente quello che Discord fa fatica a fare. Le due varianti si
- * distinguono solo per cosa succede *qui*: con `condiviso` il suono continua a
- * uscire dalle tue casse mentre lo mandi, con `soloRemoto` no.
- *
- * Non e' per applicazione: e' tutto quello che esce dalla scheda audio. Windows
- * un'API per-applicazione ce l'ha, ma Electron non la espone, e arrivarci
- * vorrebbe dire un modulo nativo. C'e' un giro che funziona lo stesso, ed e'
- * spiegato nel README.
+ * Con `condiviso`, una finestra manda l'audio della sua applicazione e uno
+ * schermo intero quello di tutte tranne PulseTalk. Il microfono non c'entra: e'
+ * un'altra traccia, con le sue impostazioni. Vedi `main/audioProcesso.ts`.
  */
-export type ModoAudioSistema = 'niente' | 'condiviso' | 'soloRemoto'
+export type ModoAudioSistema = 'niente' | 'condiviso'
 
 /**
  * Come stanno i due occhi dentro a un fotogramma stereoscopico.
@@ -236,7 +230,6 @@ export interface Puntata {
 
 export interface SceltaCattura {
   sorgenteId: string
-  audioSistema: ModoAudioSistema
 }
 
 /** Cosa si ricorda l'app fra un'apertura e l'altra. */
@@ -402,7 +395,7 @@ export interface Impostazioni {
    */
   adattaAllaFinestra: boolean
 
-  /** L'audio di sistema da mandare insieme allo schermo. */
+  /** Se l'audio delle applicazioni parte con lo schermo. */
   audioSistema: ModoAudioSistema
 
   /** Premuta ovunque, anche con l'app dietro ad altre finestre. */

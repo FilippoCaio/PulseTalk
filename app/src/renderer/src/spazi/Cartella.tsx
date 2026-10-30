@@ -115,7 +115,7 @@ export function TesseraCartella({
                 className="flex items-center justify-center rounded-[3px] text-[calc(8px*var(--pt-testo-scala))] leading-none font-semibold"
                 style={{
                   background: coloreDi(`s${spazio.id}`),
-                  color: 'var(--color-fondo)'
+                  color: 'var(--pt-fondo)'
                 }}
               >
                 {/* L'ultimo dei quattro cede il posto al conto di quelli che

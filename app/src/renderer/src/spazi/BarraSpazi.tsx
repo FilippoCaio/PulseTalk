@@ -552,7 +552,7 @@ export default function BarraSpazi({
                   background: coloreDi(`s${spazio.id}`),
                   // Il fondo del tema, non un nero scritto a mano: con un tema
                   // chiaro le iniziali devono scurirsi insieme a tutto il resto.
-                  color: 'var(--color-fondo)'
+                  color: 'var(--pt-fondo)'
                 }}
               >
                 {spazio.icona || inizialiDi(spazio.nome)}
@@ -685,7 +685,7 @@ export default function BarraSpazi({
           <PallinoStato
             stato={utente.stato ?? 'online'}
             className="h-3 w-3"
-            fondo="var(--color-fondo-2)"
+            fondo="var(--pt-fondo-2)"
           />
         </button>
 

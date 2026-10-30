@@ -1192,6 +1192,276 @@ input:is(
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Il vetro: lo stile di Pulse Music, in un posto solo.
+ *
+ * Le superfici di questa applicazione sono trecento classi `bg-fondo-2` e
+ * `border-bordo` sparse in ottanta file, e devono restare quelle: i temi, la
+ * densita' e l'alto contrasto ci passano sopra. Quindi il vetro non si scrive
+ * sui componenti. Si riscrivono le variabili che quelle classi leggono, dentro
+ * a `.vetro`, cioe' sulla radice della pagina: la tinta piena diventa un velo
+ * sopra allo sfondo, e tutto il resto ci viene dietro senza saperlo.
+ *
+ * Per `fondo-3` e per i bordi il velo e' del colore del testo e non del fondo:
+ * sul vetro una riga puntata si schiarisce, come in Pulse Music, e su un tema
+ * chiaro lo stesso conto la scurisce senza bisogno di una seconda regola.
+ *
+ * Si riscrive `--color-*` e non `--pt-*`, ed e' la divisione del lavoro di cui
+ * parla la cima di questo foglio: `--pt-*` resta il colore del tema, pieno, per
+ * chi ne ha bisogno cosi' com'e'.
+ *
+ * LO SFONDO E' FERMO, e in Pulse Music no: li' due luci scivolano in quaranta
+ * secondi. Sono un'animazione di `background-position`, cioe' una ridipintura di
+ * tutta la finestra a ogni fotogramma, e qui durante una chiamata quel tempo
+ * serve al codificatore.
+ * ------------------------------------------------------------------------- */
+
+:root {
+  /* Quanto e' piena la tinta: le lastre ferme, e cio' che ci galleggia sopra.
+     Stanno qui come numeri perche' l'alto contrasto li porta al massimo. */
+  --vetro-lastra: 44%;
+  --vetro-sopra: 66%;
+  --vetro-filtro: blur(22px) saturate(180%) brightness(1.05);
+  --vetro-luce: 1;
+  /* Il viola dell'angolo in basso, fisso come in Pulse Music: l'azzurro segue
+     il tema, e dall'accento non si puo' ricavare un secondo colore. */
+  --vetro-viola: #9650e6;
+}
+
+.vetro {
+  --color-fondo: color-mix(in srgb, var(--pt-fondo) var(--vetro-lastra), transparent);
+  --color-fondo-2: color-mix(in srgb, var(--pt-fondo-2) var(--vetro-lastra), transparent);
+  --color-fondo-3: color-mix(in srgb, var(--pt-testo) 9%, transparent);
+  --color-bordo: color-mix(in srgb, var(--pt-testo) 12%, transparent);
+  /* Sopra al vetro i grigi pensati per un fondo pieno si spengono: salgono un
+     tratto verso il colore del testo. */
+  --color-testo-2: color-mix(in srgb, var(--pt-testo-2) 70%, var(--pt-testo));
+  --color-testo-3: color-mix(in srgb, var(--pt-testo-3) 70%, var(--pt-testo));
+
+  background:
+    radial-gradient(55% 60% at 12% 8%, color-mix(in srgb, var(--pt-vivo) 26%, transparent), transparent 72%),
+    radial-gradient(60% 65% at 90% 92%, color-mix(in srgb, var(--vetro-viola) 26%, transparent), transparent 72%),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--pt-fondo) 88%, var(--pt-vivo)) 0%,
+      var(--pt-fondo) 45%,
+      color-mix(in srgb, var(--pt-fondo) 88%, var(--vetro-viola)) 100%
+    );
+}
+
+/* Il velo dietro a una finestra scurisce e basta: il resto lo fa il vetro della
+   finestra, che dietro deve avere ancora qualcosa da sfocare. */
+.vetro .velo {
+  background-color: color-mix(in srgb, var(--pt-fondo) calc(var(--vetro-sopra) - 20%), transparent);
+}
+
+/* Le scritte sopra a una tinta piena: il colore del fondo e' li' per stacco, e
+   un testo trasparente non ne avrebbe. */
+.text-fondo {
+  color: var(--pt-fondo);
+}
+
+/* L'apertura copre tutto, e dietro non deve vedersi niente che si muove. */
+.apertura {
+  --color-fondo: var(--pt-fondo);
+}
+
+/*
+ * Cio' che galleggia: pannelli, menu, finestre, cartellini, e tutto cio' che ha
+ * un'ombra e un fondo, oppure un fondo quasi pieno sopra a un riquadro.
+ *
+ * Una lastra ferma ha dietro lo sfondo, e un velo basta. Queste stanno sopra a
+ * testo che si muove: il velo e' piu' denso, e dietro serve la sfocatura, se no
+ * le parole di sotto si leggono in mezzo a quelle di sopra. Si riconoscono dalle
+ * classi e non da un nome da aggiungere una per una, cosi' come `.glass-scope`
+ * in Pulse Music: sono una trentina, e la prossima arriva gia' di vetro.
+ *
+ * Il filtro sta solo qui e non sulle lastre, e non e' per risparmio soltanto.
+ * Un elemento con `backdrop-filter` chiude la vista a chi ha dentro: una tendina
+ * che esce da una lastra sfocata non vedrebbe niente fuori dalla lastra, e nel
+ * pezzo che sborda le scritte di sotto resterebbero nitide.
+ */
+:is(
+    .pannello,
+    .menu-comparsa,
+    [role='menu'],
+    [role='dialog'],
+    [role='tooltip'],
+    [class*='shadow-lg'],
+    [class*='shadow-xl'],
+    [class*='shadow-2xl'],
+    [class*='bg-fondo/8'],
+    [class*='bg-fondo/9'],
+    [class*='bg-fondo-2/9']
+  ):is([class^='bg-fondo'], [class*=' bg-fondo']) {
+  --color-fondo: color-mix(in srgb, var(--pt-fondo) var(--vetro-sopra), transparent);
+  --color-fondo-2: color-mix(in srgb, var(--pt-fondo-2) var(--vetro-sopra), transparent);
+  --tw-inset-shadow: inset 0 0.5px 0.5px rgb(255 255 255 / calc(0.4 * var(--vetro-luce)));
+  -webkit-backdrop-filter: var(--vetro-filtro);
+  backdrop-filter: var(--vetro-filtro);
+  background-image:
+    radial-gradient(90% 120% at 18% -35%, rgb(255 255 255 / calc(0.11 * var(--vetro-luce))), transparent 55%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.04 * var(--vetro-luce))), transparent 35%);
+}
+
+/*
+ * L'orlo che prende la luce: piu' forte in alto a sinistra e in basso a destra,
+ * come una goccia. Un filo disegnato dentro al bordo, senza occupare spazio.
+ *
+ * `:where` dentro a un livello, perche' `position: relative` serve solo a chi
+ * non e' gia' `absolute` o `fixed`: nel livello piu' basso vincono le classi.
+ */
+@layer components {
+  :where(.lastra, .lente),
+  :where(
+      .pannello,
+      .menu-comparsa,
+      [role='menu'],
+      [role='dialog'],
+      [class*='shadow-lg'],
+      [class*='shadow-xl'],
+      [class*='shadow-2xl'],
+      [class*='bg-fondo/8'],
+      [class*='bg-fondo/9'],
+      [class*='bg-fondo-2/9']
+    ):where([class^='bg-fondo'], [class*=' bg-fondo']) {
+    position: relative;
+  }
+}
+
+.lastra::before,
+.lente::before,
+:is(
+    .pannello,
+    .menu-comparsa,
+    [role='menu'],
+    [role='dialog'],
+    [class*='shadow-lg'],
+    [class*='shadow-xl'],
+    [class*='shadow-2xl'],
+    [class*='bg-fondo/8'],
+    [class*='bg-fondo/9'],
+    [class*='bg-fondo-2/9']
+  ):is([class^='bg-fondo'], [class*=' bg-fondo'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 0.75px;
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.5),
+    rgb(255 255 255 / 0.1) 22%,
+    transparent 45%,
+    transparent 60%,
+    rgb(255 255 255 / 0.08) 80%,
+    rgb(255 255 255 / 0.32)
+  );
+  opacity: var(--vetro-luce);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Le lastre ferme: il riflesso in alto e l'ombra che le stacca dallo sfondo. */
+.lastra,
+.lente {
+  background-image:
+    radial-gradient(90% 120% at 18% -35%, rgb(255 255 255 / calc(0.09 * var(--vetro-luce))), transparent 55%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.035 * var(--vetro-luce))), transparent 35%);
+  box-shadow:
+    inset 0 0.5px 0.5px rgb(255 255 255 / calc(0.35 * var(--vetro-luce))),
+    inset 0 0 24px rgb(255 255 255 / calc(0.045 * var(--vetro-luce))),
+    0 14px 32px -14px rgb(0 0 0 / calc(0.6 * var(--vetro-luce)));
+}
+
+/* La lente, in attesa della sua mappa e dove il filtro non c'e'. La tinta e'
+   quella di cio' che galleggia: sotto passa testo, o un video. */
+.lente {
+  --color-fondo-2: color-mix(in srgb, var(--pt-fondo-2) var(--vetro-sopra), transparent);
+  -webkit-backdrop-filter: var(--vetro-filtro);
+  backdrop-filter: var(--vetro-filtro);
+}
+
+/* La barra in cima corre da un bordo all'altro e scorre: un orlo appeso a lei
+   scorrerebbe insieme alle icone. Le resta il riflesso. */
+.barra-spazi {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / calc(0.05 * var(--vetro-luce))), transparent 70%);
+  box-shadow: inset 0 0.5px 0.5px rgb(255 255 255 / calc(0.25 * var(--vetro-luce)));
+}
+
+/* Il tasto principale: la sfera azzurra del tasto play, tinta del tema. */
+.bottone-sfera {
+  background-image: radial-gradient(
+    120% 90% at 50% 110%,
+    rgb(255 255 255 / calc(0.22 * var(--vetro-luce))),
+    transparent 62%
+  );
+  box-shadow:
+    inset 0 0.5px 0.5px rgb(255 255 255 / calc(0.6 * var(--vetro-luce))),
+    0 6px 16px -6px color-mix(in srgb, var(--pt-vivo) 60%, transparent);
+}
+
+/* Le barre di scorrimento di vetro, come le lastre. */
+.vetro ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--pt-testo) 24%, transparent);
+}
+
+/* Il pannello laterale della chiamata, che sul telefono copre tutta la sala. */
+@media (max-width: 767px) {
+  aside.absolute {
+    --color-fondo-2: color-mix(in srgb, var(--pt-fondo-2) var(--vetro-sopra), transparent);
+    -webkit-backdrop-filter: var(--vetro-filtro);
+    backdrop-filter: var(--vetro-filtro);
+  }
+}
+
+/*
+ * Vetro spento: chi ha chiesto meno trasparenza, o l'alto contrasto.
+ *
+ * Il contrasto e' misurato sui colori del tema, e un velo sopra a uno sfondo
+ * che cambia lo renderebbe una promessa a vuoto. Tre numeri e tutto torna pieno.
+ * La lente ha il suo filtro scritto in linea, e per lei serve `!important`.
+ */
+:root[data-contrasto='si'] {
+  --vetro-lastra: 100%;
+  --vetro-sopra: 100%;
+  --vetro-filtro: none;
+  --vetro-luce: 0;
+}
+:root[data-contrasto='si'] .vetro {
+  --color-fondo-3: var(--pt-fondo-3);
+  --color-bordo: var(--pt-bordo);
+  --color-testo-2: var(--pt-testo-2);
+  --color-testo-3: var(--pt-testo-3);
+}
+:root[data-contrasto='si'] .lente {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --vetro-lastra: 100%;
+    --vetro-sopra: 100%;
+    --vetro-filtro: none;
+    --vetro-luce: 0;
+  }
+  .vetro {
+    --color-fondo-3: var(--pt-fondo-3);
+    --color-bordo: var(--pt-bordo);
+    --color-testo-2: var(--pt-testo-2);
+    --color-testo-3: var(--pt-testo-3);
+  }
+  .lente {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
 /* -- Accessibilita' ---------------------------------------------------------
  *
  * Tre interruttori che non passano per una variabile ma per una regola: due

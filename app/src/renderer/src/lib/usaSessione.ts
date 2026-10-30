@@ -22,25 +22,24 @@ import type { ModoAudio } from '@shared/qualita'
 import { PRESET_CAMERA, PRESET_SCHERMO, type Limiti, type PresetSchermo } from '@shared/qualita'
 import {
   accendiCamera,
-  accendiMicrofono,
   cambiaQualitaSchermo,
   catturaSchermo,
-  chiudiCatenaMicrofono,
   etichettaSoloAudio,
   nomeAudioDi,
   nomeDelVideoDi,
-  impostaGuadagnoMicrofono,
-  boccaMicrofono,
-
-
-
-  livelloMicrofono,
-  microfonoPassa,
-  impostaSogliaMicrofono,
   pubblicaSchermo,
   pubblicaSoloAudio,
   type SchermoPubblicato
 } from './pubblica'
+import {
+  accendiMicrofono,
+  boccaMicrofono,
+  chiudiCatenaMicrofono,
+  impostaGuadagnoMicrofono,
+  impostaSogliaMicrofono,
+  livelloMicrofono,
+  microfonoPassa
+} from './microfono'
 import { usaAvvisoEffimero } from './usaAvvisoEffimero'
 import { configuraSuoni, suona } from './suoni'
 import { coloreDi } from './avatar'
@@ -1985,7 +1984,15 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     microfono: string | null
     modo: ModoAudio
     eco: Impostazioni['cancellazioneEco']
+    cancello: boolean
   } | null>(null)
+
+  // L'automute acceso o spento, e non la soglia: e' il passaggio da zero a
+  // qualcosa che accende o spegne il guadagno automatico — vedi
+  // `accendiMicrofono` — e quello si decide solo aprendo il dispositivo.
+  // Muovere la soglia restando sopra zero non rifa' niente, e regolarla
+  // guardando il misuratore non apre buchi nel suono per gli altri.
+  const cancelloAcceso = (impostazioni.sogliaMicrofono ?? 0) > 0
 
   useEffect(() => {
     const stanza = stanzaRef.current
@@ -1995,7 +2002,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     const adesso = {
       microfono: impostazioni.microfonoId ?? null,
       modo: impostazioni.modoAudio,
-      eco: impostazioni.cancellazioneEco ?? ('auto' as const)
+      eco: impostazioni.cancellazioneEco ?? ('auto' as const),
+      cancello: cancelloAcceso
     }
     audioApplicato.current = adesso
     if (!prima) return
@@ -2027,6 +2035,11 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           await locale.setMicrophoneEnabled(false)
         }
 
+        // La soglia la porta sulla catena un effetto piu' sotto, che gira
+        // dopo questo: senza questa riga la catena nuova potrebbe leggere
+        // quella vecchia, e aprirsi col guadagno automatico sbagliato.
+        impostaSogliaMicrofono(impostazioni.sogliaMicrofono ?? 0)
+
         await accendiMicrofono(
           stanza,
           adesso.modo,
@@ -2046,6 +2059,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     impostazioni.cancellazioneEco,
     impostazioni.microfonoId,
     impostazioni.modoAudio,
+    cancelloAcceso,
     stato,
     ridisegna
   ])
@@ -2393,6 +2407,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     []
   )
 
+  const avvisaAudioRifiutato = useCallback((errore: string) => {
+    setErrore(traduciOra('The share is going out without audio: {errore}', { errore }))
+  }, [])
+
   /**
    * Cambia finestra o monitor senza togliere la publication dalla stanza.
    *
@@ -2423,7 +2441,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           preset,
           pubblicato.tipo === 'solo-audio'
             ? 'condiviso'
-            : (audioSistema ?? impostazioni.audioSistema)
+            : (audioSistema ?? impostazioni.audioSistema),
+          avvisaAudioRifiutato
         )
         await pubblicato.cambiaSorgente(stream, preset, limiti, sorgente?.nome)
         presetSchermiRef.current.set(idTraccia, preset.id)
@@ -2677,7 +2696,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         const stream = await catturaSchermo(
           sorgente,
           preset,
-          soloAudio ? 'condiviso' : (audioSistema ?? impostazioni.audioSistema)
+          soloAudio ? 'condiviso' : (audioSistema ?? impostazioni.audioSistema),
+          avvisaAudioRifiutato
         )
         const etichetta = sorgente?.nome ?? traduciOra('Screen {numero}', { numero: schermiRef.current.size + 1 })
 

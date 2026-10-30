@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Canale, Messaggio as Dati, Utente } from '@shared/tipi'
 import type { Api } from '../lib/api'
 import type { usaChat } from '../lib/usaChat'
@@ -79,10 +79,20 @@ export default function Chat({
   const scorrevole = useRef<HTMLDivElement>(null)
   const [rispondiA, setRispondiA] = useState<Dati | null>(null)
   const [inFondo, setInFondo] = useState(true)
+  // Lo stesso valore, letto da chi non rinasce a ogni disegno: l'osservatore
+  // qui sotto vive quanto il componente, e uno stato catturato alla sua
+  // nascita resterebbe quello di allora per sempre.
+  const restaInFondo = useRef(true)
+  restaInFondo.current = inFondo
+  const contenuto = useRef<HTMLDivElement>(null)
 
   // Se si era in fondo, ci si resta: un messaggio nuovo scende da solo. Se si
   // stava leggendo piu' su, non ci si muove — e comparira' il pulsante.
-  useEffect(() => {
+  //
+  // `useLayoutEffect` e non `useEffect`: il secondo arriva dopo che il
+  // fotogramma e' gia' stato dipinto, e aprendo una chat si vedeva per un
+  // attimo la cima della conversazione prima del salto in fondo.
+  useLayoutEffect(() => {
     if (!inFondo) return
     const elemento = scorrevole.current
     if (elemento) elemento.scrollTop = elemento.scrollHeight
@@ -90,12 +100,39 @@ export default function Chat({
 
   // Cambiando canale si riparte sempre dal fondo, che e' dove sta la
   // conversazione di adesso.
-  useEffect(() => {
+  useLayoutEffect(() => {
     setInFondo(true)
+    restaInFondo.current = true
     setRispondiA(null)
     const elemento = scorrevole.current
     if (elemento) elemento.scrollTop = elemento.scrollHeight
   }, [canale.id])
+
+  /*
+   * E ci si resta anche quando i messaggi crescono dopo essere arrivati.
+   *
+   * Scendere in fondo all'arrivo dei messaggi non bastava: le immagini, le
+   * anteprime dei link e i video prendono la loro altezza solo quando hanno
+   * finito di caricare, cioe' dopo. Il fondo di quel momento diventava una
+   * riga qualunque a meta' conversazione, e con qualche foto negli ultimi
+   * messaggi entrare in una chat voleva dire ritrovarsi parecchio sopra e
+   * dover scorrere a mano fino all'ultima cosa detta.
+   *
+   * L'osservatore guarda l'altezza del contenuto e, se si era in fondo,
+   * riporta in fondo a ogni crescita. Se invece si stava leggendo piu' su non
+   * fa niente: la regola resta quella di sempre, chi legge non perde il punto.
+   */
+  useEffect(() => {
+    const dentro = contenuto.current
+    if (!dentro) return
+    const occhio = new ResizeObserver(() => {
+      if (!restaInFondo.current) return
+      const elemento = scorrevole.current
+      if (elemento) elemento.scrollTop = elemento.scrollHeight
+    })
+    occhio.observe(dentro)
+    return () => occhio.disconnect()
+  }, [])
 
   const alloScorrimento = (): void => {
     const elemento = scorrevole.current
@@ -221,6 +258,12 @@ export default function Chat({
         // il contenuto, che adesso va a capo invece di allargarsi.
         className={`sfuma-bordi min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3 ${margine}`}
       >
+        {/* Un contenitore solo perche' l'osservatore abbia qualcosa da
+            misurare: la scatola che scorre ha l'altezza della finestra, e'
+            cio' che ha dentro a crescere. `min-h-full` e colonna perche' il
+            messaggio del canale vuoto possa ancora centrarsi in tutta
+            l'altezza, con `flex-1` dove prima aveva `h-full`. */}
+        <div ref={contenuto} className="flex min-h-full flex-col">
         {chat.caricando && chat.messaggi.length === 0 && (
           <p className="respiro py-8 text-center text-sm text-testo-3">{t('loading…')}</p>
         )}
@@ -238,7 +281,7 @@ export default function Chat({
         )}
 
         {!chat.caricando && chat.messaggi.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">
             <p className="text-testo-2">{t('Nothing in here yet.')}</p>
             <p className="text-sm text-testo-3">{t('Write something: it stays, and they will read it later too.')}</p>
           </div>
@@ -280,6 +323,7 @@ export default function Chat({
             </Fragment>
           )
         })}
+        </div>
       </div>
 
       {!inFondo && (

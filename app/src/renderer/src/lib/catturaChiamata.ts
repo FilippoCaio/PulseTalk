@@ -20,7 +20,7 @@ import { traduciOra } from './usaLingua'
  *
  * ## Senza audio, di proposito
  *
- * `audioSistema: 'niente'`, e non e' una dimenticanza: il loopback di Windows
+ * Qui si chiede l'immagine e basta, e non e' una dimenticanza: un loopback
  * prenderebbe cio' che esce dalle casse, cioe' le voci di tutti — comprese
  * quelle di chi ha detto di no. Le voci nel file ce le mette il mescolatore di
  * `registrazione.ts`, una per una, e solo quelle che hanno acconsentito.
@@ -31,7 +31,7 @@ export async function catturaLaChiamata(fps = 30): Promise<MediaStream> {
     throw new Error(traduciOra('The call cannot be recorded here: it needs the installed app.'))
   }
 
-  await ponte.preparaCattura({ sorgenteId, audioSistema: 'niente' })
+  await ponte.preparaCattura({ sorgenteId })
 
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { frameRate: { ideal: fps, max: fps } },

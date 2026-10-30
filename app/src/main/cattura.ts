@@ -2,17 +2,18 @@ import { desktopCapturer, screen, type Session } from 'electron'
 import type { SceltaCattura, Sorgente } from '@shared/tipi'
 
 /**
- * La cattura dello schermo, e l'audio che ci va insieme.
+ * La cattura dello schermo. L'immagine e basta.
  *
  * Il selettore delle sorgenti e' nostro, non quello di sistema: serve perche'
  * accanto a ogni schermo vogliamo dire *cosa* verra' condiviso — la
  * risoluzione vera, e se il suono parte insieme al video. La finestra di
  * Windows quella scelta non la offre.
  *
- * L'audio di sistema e' la parte che vale il lavoro. Su Windows Electron sa
- * agganciare il loopback dell'uscita audio, cioe' esattamente quello che esce
- * dalle casse, e infilarlo nello stesso stream del video. Discord ci riesce a
- * fatica e solo per alcune finestre; qui e' una scelta in un menu.
+ * L'audio da qui non passa. Electron saprebbe agganciare il loopback
+ * dell'uscita predefinita, e sembra comodo finche' non si guarda cosa prende:
+ * tutto il computer anche per una finestra sola, e PulseTalk compreso, cioe' le
+ * voci di chi e' in chiamata. L'audio di una condivisione arriva da
+ * `audioProcesso.ts`, un'applicazione alla volta.
  */
 
 // La scelta arriva dalla finestra un istante prima di getDisplayMedia(), e il
@@ -70,50 +71,6 @@ export async function elencaSorgenti(): Promise<Sorgente[]> {
     })
 }
 
-/**
- * Traduce la nostra scelta in cio' che Electron si aspetta.
- *
- *   condiviso   il suono esce dalle casse *e* va nello stream. E' il default:
- *               chi condivide un video vuole sentirlo anche lui.
- *   soloRemoto  il suono va solo nello stream. Serve quando si fa ascoltare
- *               qualcosa agli altri senza averlo addosso.
- *
- * Cosa prendono davvero, e conviene esserne precisi: non "l'audio della
- * finestra scelta", ma tutto cio' che esce dal dispositivo di riproduzione
- * predefinito.
- *
- * Isolare l'audio di una finestra Windows lo sa fare - da Windows 10 2004, con
- * il process loopback - ma non lo sa fare Chromium, e da qui si parla a
- * Chromium. Quella strada e' `main/audioProcesso.ts`, ed e' quella che prende
- * l'applicazione condivisa e nient'altro; queste due modalita' restano per il
- * caso in cui il suono debba anche restare muto sul computer di chi condivide,
- * e per le macchine dove l'altra non parte. In quei due casi vale ancora tutto
- * quello che c'e' scritto qui sotto. Nella quasi totalita' dei casi
- * la differenza non si nota. Si nota quando quel dispositivo e' un missaggio
- * ("Stereo Mix", un cavo virtuale, VoiceMeeter), oppure quando il microfono ha
- * "Ascolta questo dispositivo" acceso, oppure quando la scheda audio fa
- * monitoraggio: in quei tre casi nel loopback c'e' dentro anche la voce di chi
- * condivide, e dall'altra parte si sente doppia e sfasata.
- *
- * Non e' una cosa che si aggiusta da qui, e soprattutto non si aggiusta
- * togliendo o aggiungendo tracce: il microfono e la condivisione sono due
- * tracce diverse e devono restare due tracce diverse fino alle orecchie di chi
- * ascolta. Il primo dei tre casi si riconosce dal nome dell'uscita, e chi lo
- * riconosce e lo dice e' il selettore delle sorgenti — vedi
- * `renderer/src/lib/loopbackSporco.ts`. Gli altri due vivono in impostazioni
- * che nessuna API leggibile da qui espone, e restano scritti li' come
- * possibilita' invece di essere taciuti.
- */
-function audioPer(scelta: SceltaCattura): 'loopback' | 'loopbackWithMute' | undefined {
-  // Il loopback e' una cosa di Windows. Su macOS e Linux Electron non lo ha, e
-  // chiederlo li' non degrada la richiesta: la fa fallire tutta, portandosi
-  // dietro anche il video.
-  if (process.platform !== 'win32') return undefined
-  if (scelta.audioSistema === 'condiviso') return 'loopback'
-  if (scelta.audioSistema === 'soloRemoto') return 'loopbackWithMute'
-  return undefined
-}
-
 export function agganciaCattura(sessione: Session): void {
   sessione.setDisplayMediaRequestHandler(
     (_richiesta, rispondi) => {
@@ -136,7 +93,7 @@ export function agganciaCattura(sessione: Session): void {
             rispondi({})
             return
           }
-          rispondi({ video: sorgente, audio: audioPer(scelta) })
+          rispondi({ video: sorgente })
         })
         .catch(() => rispondi({}))
 
@@ -145,8 +102,8 @@ export function agganciaCattura(sessione: Session): void {
       // quello che era stato scelto mezz'ora prima.
       sceltaCorrente = null
     },
-    // Il selettore di Windows non sa dire "e mandaci anche l'audio di sistema",
-    // che e' meta' del motivo per cui questo programma esiste.
+    // Il selettore di Windows non sa dire quale applicazione si sta scegliendo,
+    // e a noi serve saperlo per prenderne l'audio.
     { useSystemPicker: false }
   )
 }

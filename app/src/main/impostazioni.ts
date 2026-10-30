@@ -179,6 +179,9 @@ export function leggiImpostazioni(): Impostazioni {
     { ...IMPOSTAZIONI_INIZIALI, ...salvate },
     { semina: !Array.isArray(salvate.serverCollegati) }
   )
+  // «Solo a loro» non esiste piu': passava dal loopback di tutto il sistema, e
+  // chi l'aveva scelto continua a condividere l'audio con l'unica strada rimasta.
+  if ((cache.audioSistema as string) === 'soloRemoto') cache.audioSistema = 'condiviso'
   return cache
 }
 

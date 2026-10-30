@@ -16,6 +16,7 @@ import {
 } from '../icone'
 import { usaT } from '../lib/usaLingua'
 import { Didascalia, Numero } from '../ui'
+import { Vetro } from '../Vetro'
 
 /**
  * Il pannello della chiamata, in fondo alla colonna di sinistra.
@@ -134,7 +135,10 @@ export default function PannelloVoce({
     // fra pannelli, e non piu' un riquadro dentro a uno, il raggio e' una cosa
     // che si legge in fila con gli altri. Con `2xl` era l'unico piu' morbido dei
     // suoi vicini, e in fondo alla colonna la differenza si vedeva.
-    <div className="@container relative rounded-xl border border-ok/25 bg-[color-mix(in_srgb,var(--pt-ok)_6%,var(--pt-fondo-2))]/95 p-1 backdrop-blur">
+    <Vetro
+      raggio={15}
+      className="@container relative rounded-xl border border-ok/25 bg-[color-mix(in_srgb,var(--pt-ok)_8%,var(--color-fondo-2))] p-1"
+    >
       {/* La tendina dei dispositivi sta qui, alla radice del pannello, e non
           accanto al pulsante che la apre.
 
@@ -239,12 +243,16 @@ export default function PannelloVoce({
             tutta: un rettangolo lungo un terzo del pannello per un'icona da
             diciotto pixel. Un pulsante largo cosi' si legge come il comando
             principale della riga, mentre e' quello che si preme una volta per
-            chiamata, alla fine. */}
+            chiamata, alla fine.
+
+            `rounded-lg` come le scatole della fila sotto: con `xl` su trentasei
+            pixel era quasi un cerchio, e l'unico pulsante tondo in mezzo a
+            tanti quadrati si leggeva come un'altra famiglia di comandi. */}
         <button
           onClick={esci}
           title={t('Leave the call')}
           aria-label={t('Leave the call')}
-          className="mx-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-male/40 bg-male/10 text-male transition-colors hover:bg-male/20 [&>svg]:h-[18px] [&>svg]:w-[18px]"
+          className="mx-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-male/40 bg-male/10 text-male transition-colors hover:border-male/70 hover:bg-male/25 [&>svg]:h-[18px] [&>svg]:w-[18px]"
         >
           <Esci />
         </button>
@@ -374,7 +382,7 @@ export default function PannelloVoce({
           </div>
         </div>
       </div>
-    </div>
+    </Vetro>
   )
 }
 
@@ -491,6 +499,13 @@ function tacche(ms: number): number {
  * il pulsante accanto a quello che si voleva. L'ombra stacca la scatola dal
  * fondo qualunque sia il colore sotto, e cresce di un gradino sotto al mouse:
  * il pulsante puntato si solleva, invece di limitarsi a schiarirsi.
+ *
+ * Anche lo schiarirsi pero' deve vedersi. Il passaggio da `fondo` a `fondo-3`
+ * era un gradino di pochi punti, dentro a un pannello che ha gia' il suo
+ * velo verde: col mouse sopra il pulsante restava quasi identico ai vicini.
+ * Adesso sale fino al colore dei bordi e il contorno si accende col grigio
+ * del testo secondario, e le scatole colorate fanno lo stesso col loro tono:
+ * il fondo raddoppia e il contorno si fa pieno.
  */
 function Scatola({
   children,
@@ -526,15 +541,15 @@ function Scatola({
   const colore = spento
     ? 'border-bordo/60 bg-fondo/40 text-testo-3/60 hover:border-bordo hover:text-testo-3'
     : tono === 'male'
-      ? 'border-male/40 bg-male/10 text-male hover:bg-male/20'
+      ? 'border-male/40 bg-male/10 text-male hover:border-male/70 hover:bg-male/25'
       : tono === 'attenzione'
         ? // Il bordo pieno e non velato come quello del rosso: il rosso lo si
           // e' scelto, il giallo lo si deve notare, e a parita' di fondo e'
           // il contorno a fare la differenza fra i due.
-          'border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
+          'border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/25'
       : acceso
-        ? 'border-ok/40 bg-ok/10 text-ok hover:bg-ok/20'
-        : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3 hover:bg-fondo-3 hover:text-testo'
+        ? 'border-ok/40 bg-ok/10 text-ok hover:border-ok/70 hover:bg-ok/25'
+        : 'border-bordo bg-fondo text-testo-2 hover:border-testo-3/60 hover:bg-bordo hover:text-testo'
 
   return (
     <span
@@ -556,7 +571,7 @@ function Scatola({
           onClick={secondario.premi}
           title={secondario.titolo}
           aria-label={secondario.titolo}
-          className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-md border border-bordo bg-fondo-2 text-testo-3 transition-colors hover:border-fondo-3 hover:text-testo"
+          className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-md border border-bordo bg-fondo-2 text-testo-3 transition-colors hover:border-testo-3/60 hover:bg-bordo hover:text-testo"
         >
           <span className="text-[calc(8px*var(--pt-testo-scala))] leading-none">▾</span>
         </button>

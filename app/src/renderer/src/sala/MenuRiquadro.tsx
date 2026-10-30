@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { GenereRestrizione, Restrizione } from '@shared/tipi'
 import { PannelloVolume, type VoceVolume } from './Volume'
@@ -327,14 +327,191 @@ export default function MenuRiquadro({
 
   const zittito = voci.length > 0 && voci.every((v) => v.muto)
 
-  // Quanto la punta si sposta dal centro del lato per cadere sulla riga che ha
-  // aperto il pannello. Zero finche' non si sa quanto e' grande: al primo
-  // disegno il pannello e' ancora invisibile, quindi non si vede nessun salto.
-  const scostamento = !ancora
+  // A quanti pixel dalla cima (o dal fianco) del pannello cade la riga che
+  // l'ha aperto. Una distanza dal bordo e non uno scostamento dal centro: il
+  // centro dipende dall'altezza, che si misura in un istante e poi cambia
+  // quando arrivano le restrizioni, e con lei si spostava la punta. La cima del
+  // pannello invece e' quella che si vede, perche' e' la stessa `posto.alto`
+  // scritta nello stile.
+  const posizione = !ancora
     ? 0
     : ancora.verso === 'sinistra' || ancora.verso === 'destra'
-      ? ancora.punto - (posto.alto + posto.altezza / 2)
-      : ancora.punto - (posto.sinistra + posto.larghezza / 2)
+      ? ancora.punto - posto.alto
+      : ancora.punto - posto.sinistra
+
+  /*
+   * I blocchi del menu, in ordine, senza le righe che li separano: quelle le
+   * mette il disegno qui sotto, fra due blocchi presenti e solo li'.
+   *
+   * `attaccata` dice chi puo' stare subito sotto al titolo senza una riga in
+   * mezzo: il volume e il primo piano sono la continuazione naturale di «di
+   * chi e' questo menu», le altre sezioni sono un discorso nuovo.
+   */
+  const sezioni: { chiave: string; presente: boolean; attaccata?: boolean; nodo: React.ReactNode }[] = [
+    {
+      chiave: 'volume',
+      presente: voci.length > 0,
+      attaccata: true,
+      nodo: (
+        <>
+          <div className="px-1.5 pb-2">
+            <PannelloVolume voci={voci} />
+          </div>
+          <Riga
+            icona={zittito ? <AltoparlanteMuto /> : <Altoparlante />}
+            testo={zittito ? t('Unmute {nome}', { nome: cosa }) : t('Mute {nome}', { nome: cosa })}
+            fai={() => {
+              // Con due cursori (voce e schermo) si zittisce tutto insieme:
+              // singolarmente si fa gia' dai pulsanti qui sopra.
+              for (const v of voci) if (v.muto === zittito) v.alternaMuto()
+              chiudi()
+            }}
+          />
+        </>
+      )
+    },
+    {
+      chiave: 'vista',
+      presente: !!metti || !!schermoIntero,
+      attaccata: true,
+      nodo: (
+        <>
+          {metti && (
+            <Riga
+              icona={aFuoco ? <Rimpicciolisci /> : <Ingrandisci />}
+              testo={aFuoco ? t('Take out of the foreground') : t('Put in the foreground')}
+              fai={() => {
+                metti()
+                chiudi()
+              }}
+            />
+          )}
+          {schermoIntero && (
+            <Riga
+              icona={schermoIntero.attivo ? <SchermoNormale /> : <SchermoIntero />}
+              testo={schermoIntero.attivo ? t('Leave full screen') : t('Full screen')}
+              fai={() => {
+                schermoIntero.alterna()
+                chiudi()
+              }}
+            />
+          )}
+        </>
+      )
+    },
+    {
+      chiave: 'qualita',
+      presente: !!qualita && qualita.scelte.length > 0,
+      nodo: qualita && (
+        <>
+          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
+            {t('Share quality')}
+          </Etichetta>
+          {qualita.scelte.map((scelta) => (
+            <Riga
+              key={scelta.id}
+              icona={<Lente />}
+              testo={scelta.nome + (scelta.id === qualita.attuale ? ' ·' : '')}
+              fai={() => {
+                qualita.cambia(scelta.id)
+                chiudi()
+              }}
+            />
+          ))}
+        </>
+      )
+    },
+    {
+      chiave: 'azioni',
+      presente: !!azioni && azioni.length > 0,
+      nodo: azioni?.map((azione) => (
+        <Riga
+          key={azione.testo}
+          icona={azione.icona}
+          testo={azione.testo}
+          pericolo={azione.pericolo}
+          spento={azione.spento}
+          fai={() => {
+            azione.fai()
+            chiudi()
+          }}
+        />
+      ))
+    },
+    {
+      // Cosa gli e' gia' stato tolto, scritto e non da indovinare. Vale per chi
+      // modera — che deve sapere se sta per rimettere o togliere — e vale
+      // soprattutto per chi guarda il proprio riquadro e non capisce perche'
+      // il microfono non risponde.
+      chiave: 'restrizioni',
+      presente: !!restrizioniAddosso && restrizioniAddosso.length > 0,
+      nodo: (
+        <div className="space-y-0.5 px-1.5 py-1">
+          {restrizioniAddosso?.map((r) => (
+            <Didascalia key={r.genere} come="p" tono="attenzione" className="leading-snug">
+              {fraseRestrizione(r)}
+            </Didascalia>
+          ))}
+        </div>
+      )
+    },
+    {
+      chiave: 'chiudiCondivisione',
+      presente: !!chiudiCondivisione,
+      nodo: chiudiCondivisione && (
+        <Riga
+          icona={<SchermoStop />}
+          testo={t('Close this share for everyone')}
+          pericolo
+          fai={() => {
+            chiudiCondivisione()
+            chiudi()
+          }}
+        />
+      )
+    },
+    {
+      chiave: 'moderazione',
+      presente: !!moderazione && moderazione.length > 0,
+      nodo: (
+        <>
+          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
+            {t('Moderation')}
+          </Etichetta>
+          {moderazione?.map((voce) => (
+            <Riga
+              key={voce.genere}
+              icona={iconaDi(voce.genere, voce.attiva)}
+              testo={voce.attiva ? PAROLE[voce.genere].togli : PAROLE[voce.genere].imponi}
+              // Rimettere non e' pericoloso: il rosso e' per cio' che toglie
+              // qualcosa a qualcuno, e usarlo anche per il contrario lo
+              // svuoterebbe di significato.
+              pericolo={!voce.attiva}
+              fai={() => {
+                voce.fai(!voce.attiva)
+                chiudi()
+              }}
+            />
+          ))}
+        </>
+      )
+    },
+    {
+      chiave: 'caccia',
+      presente: !!caccia,
+      nodo: caccia && (
+        <Riga
+          icona={<Espelli />}
+          testo={t('Kick from the channel')}
+          pericolo
+          fai={() => {
+            void caccia()
+            chiudi()
+          }}
+        />
+      )
+    }
+  ]
 
   /*
    * Appeso al `body`, e non dove lo si scrive.
@@ -365,7 +542,7 @@ export default function MenuRiquadro({
       }`}
       style={{ left: posto.sinistra, top: posto.alto }}
     >
-      {ancora && <Freccetta verso={ancora.verso} scostamento={scostamento} />}
+      {ancora && <Freccetta verso={ancora.verso} posizione={posizione} />}
       {/* Lo scorrimento sta nel figlio e non qui.
 
           Qui ritagliava: la freccetta sporge mezza fuori dal bordo, e un
@@ -387,156 +564,24 @@ export default function MenuRiquadro({
         </div>
       )}
 
-      {voci.length > 0 && (
-        <>
-          <div className="px-1.5 pb-2">
-            <PannelloVolume voci={voci} />
-          </div>
-          <Riga
-            icona={zittito ? <AltoparlanteMuto /> : <Altoparlante />}
-            testo={zittito ? t('Unmute {nome}', { nome: cosa }) : t('Mute {nome}', { nome: cosa })}
-            fai={() => {
-              // Con due cursori (voce e schermo) si zittisce tutto insieme:
-              // singolarmente si fa gia' dai pulsanti qui sopra.
-              for (const v of voci) if (v.muto === zittito) v.alternaMuto()
-              chiudi()
-            }}
-          />
-          <div className="my-1 border-t border-bordo" />
-        </>
-      )}
+      {/* Le sezioni, con una riga sola fra l'una e l'altra.
 
-      {metti && (
-        <Riga
-          icona={aFuoco ? <Rimpicciolisci /> : <Ingrandisci />}
-          testo={aFuoco ? t('Take out of the foreground') : t('Put in the foreground')}
-          fai={() => {
-            metti()
-            chiudi()
-          }}
-        />
-      )}
-
-      {schermoIntero && (
-        <Riga
-          icona={schermoIntero.attivo ? <SchermoNormale /> : <SchermoIntero />}
-          testo={schermoIntero.attivo ? t('Leave full screen') : t('Full screen')}
-          fai={() => {
-            schermoIntero.alterna()
-            chiudi()
-          }}
-        />
-      )}
-
-      {qualita && qualita.scelte.length > 0 && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
-            {t('Share quality')}
-          </Etichetta>
-          {qualita.scelte.map((scelta) => (
-            <Riga
-              key={scelta.id}
-              icona={<Lente />}
-              testo={scelta.nome + (scelta.id === qualita.attuale ? ' ·' : '')}
-              fai={() => {
-                qualita.cambia(scelta.id)
-                chiudi()
-              }}
-            />
-          ))}
-        </>
-      )}
-
-      {azioni && azioni.length > 0 && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          {azioni.map((azione) => (
-            <Riga
-              key={azione.testo}
-              icona={azione.icona}
-              testo={azione.testo}
-              pericolo={azione.pericolo}
-              spento={azione.spento}
-              fai={() => {
-                azione.fai()
-                chiudi()
-              }}
-            />
-          ))}
-        </>
-      )}
-
-      {/* Cosa gli e' gia' stato tolto, scritto e non da indovinare.
-          Vale per chi modera — che deve sapere se sta per rimettere o togliere
-          — e vale soprattutto per chi guarda il proprio riquadro e non capisce
-          perche' il microfono non risponde. */}
-      {restrizioniAddosso && restrizioniAddosso.length > 0 && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          <div className="space-y-0.5 px-1.5 py-1">
-            {restrizioniAddosso.map((r) => (
-              <Didascalia key={r.genere} come="p" tono="attenzione" className="leading-snug">
-                {fraseRestrizione(r)}
-              </Didascalia>
-            ))}
-          </div>
-        </>
-      )}
-
-      {chiudiCondivisione && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          <Riga
-            icona={<SchermoStop />}
-            testo={t('Close this share for everyone')}
-            pericolo
-            fai={() => {
-              chiudiCondivisione()
-              chiudi()
-            }}
-          />
-        </>
-      )}
-
-      {moderazione && moderazione.length > 0 && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          <Etichetta come="div" className="px-1.5 pt-0.5 pb-1">
-            {t('Moderation')}
-          </Etichetta>
-          {moderazione.map((voce) => (
-            <Riga
-              key={voce.genere}
-              icona={iconaDi(voce.genere, voce.attiva)}
-              testo={voce.attiva ? PAROLE[voce.genere].togli : PAROLE[voce.genere].imponi}
-              // Rimettere non e' pericoloso: il rosso e' per cio' che toglie
-              // qualcosa a qualcuno, e usarlo anche per il contrario lo
-              // svuoterebbe di significato.
-              pericolo={!voce.attiva}
-              fai={() => {
-                voce.fai(!voce.attiva)
-                chiudi()
-              }}
-            />
-          ))}
-        </>
-      )}
-
-      {caccia && (
-        <>
-          <div className="my-1 border-t border-bordo" />
-          <Riga
-            icona={<Espelli />}
-            testo={t('Kick from the channel')}
-            pericolo
-            fai={() => {
-              void caccia()
-              chiudi()
-            }}
-          />
-        </>
-      )}
+          Ogni blocco si portava dietro la sua riga di separazione - in cima,
+          o in fondo come il volume - e bastava che due blocchi vicini ce
+          l'avessero dalla parte che si tocca per vederne due parallele a
+          quattro pixel: sul pannello di un'altra persona nel canale in cui si
+          parla, il volume ne chiudeva una e i messaggi diretti ne aprivano
+          un'altra. Adesso le sezioni sono un elenco e la riga si mette fra
+          due che ci sono davvero, quindi fra due cose ce n'e' sempre una e
+          mai due, e niente in cima o in fondo. */}
+      {sezioni
+        .filter((s) => s.presente)
+        .map((s, i) => (
+          <Fragment key={s.chiave}>
+            {(i > 0 || !s.attaccata) && <div className="my-1 border-t border-bordo" />}
+            {s.nodo}
+          </Fragment>
+        ))}
       </div>
     </div>,
     document.body

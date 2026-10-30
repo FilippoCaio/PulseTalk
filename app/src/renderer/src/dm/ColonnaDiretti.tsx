@@ -145,7 +145,7 @@ export default function ColonnaDiretti({
             >
               <span className="relative shrink-0">
                 <Faccia id={c.con.id} nome={c.con.nome} avatar={c.con.avatar} grande />
-                <PallinoStato stato={c.con.stato ?? 'offline'} className="h-3 w-3" fondo="var(--color-fondo-2)" />
+                <PallinoStato stato={c.con.stato ?? 'offline'} className="h-3 w-3" fondo="var(--pt-fondo-2)" />
               </span>
 
               <span className="min-w-0 flex-1">

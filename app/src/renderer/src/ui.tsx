@@ -26,7 +26,7 @@ type Tono = 'normale' | 'vivo' | 'male' | 'acceso' | 'fantasma'
 
 const TONI: Record<Tono, string> = {
   normale: 'bg-fondo-3 hover:bg-bordo text-testo border border-bordo',
-  vivo: 'bg-vivo hover:bg-vivo-2 text-fondo border border-transparent font-medium',
+  vivo: 'bottone-sfera bg-vivo hover:bg-vivo-2 text-fondo border border-transparent font-medium',
   male: 'bg-male/15 hover:bg-male/25 text-male border border-male/30',
   acceso: 'bg-ok/15 hover:bg-ok/25 text-ok border border-ok/30',
   /**
@@ -564,18 +564,18 @@ export function Interruttore({
  *
  * ## Com'e' fatta
  *
- * Un quadrato girato di quarantacinque gradi, mezzo dentro al pannello e mezzo
- * fuori, con il bordo solo sui due lati che restano in vista - dopo la
- * rotazione sono quelli che guardano verso l'origine. La meta' dentro finisce
- * sotto al pannello, che ha lo stesso fondo, quindi la giunzione non si vede
- * e la punta sembra parte della stessa scatola invece che un triangolo
- * appoggiato sopra.
+ * Un triangolo in SVG, largo quattordici pixel e sporgente sette, con la punta
+ * appena smussata. La base sta sopra al bordo del pannello e lo copre con lo
+ * stesso fondo, e il contorno corre solo sui due lati obliqui: la giunzione
+ * non si vede, e la punta sembra uscire dalla scatola invece di esserci
+ * appoggiata.
  *
- * Un quadrato ruotato e non un triangolo in SVG per una ragione precisa: il
- * bordo. Un triangolo disegnato con i `border` di CSS - il trucco vecchio - un
- * contorno non lo puo' avere, e questi pannelli il contorno ce l'hanno; farlo
- * in SVG vorrebbe dire ridipingerlo a mano a ogni cambio di tavolozza, mentre
- * qui fondo e bordo sono le stesse due variabili del pannello.
+ * Prima era un quadrato girato di quarantacinque gradi con l'angolo
+ * arrotondato a tre pixel: su un quadrato da dodici quel raggio si leggeva
+ * come una punta gonfia, piu' una freccina disegnata che un fumetto. Il
+ * triangolo dice la stessa cosa con meno inchiostro. Fondo e contorno sono
+ * `fill-fondo-2` e `stroke-bordo`, cioe' le stesse due variabili del pannello:
+ * un cambio di tavolozza li raggiunge senza ridipingere niente a mano.
  *
  * ## Lo scostamento
  *
@@ -590,42 +590,66 @@ export function Interruttore({
  * nessuno ha misurato - il pannello e' largo quanto il suo contenuto. Sedici
  * pixel di margine perche' la punta non finisca dentro all'angolo arrotondato,
  * dove uscirebbe dal contorno invece che dal lato dritto.
+ *
+ * ## Oppure la distanza dal bordo
+ *
+ * `posizione` mette la punta a tanti pixel dall'inizio del lato, senza passare
+ * dal centro. Serve al pannello che si apre accanto a una riga: lo scostamento
+ * dal centro chiede di sapere quanto e' alto il pannello, e quella misura e'
+ * una fotografia presa in un istante - il pannello cresce dopo, quando
+ * arrivano le restrizioni - mentre la distanza fra la cima del pannello e la
+ * riga non cambia con l'altezza. Con lo scostamento la punta cadeva una decina
+ * di pixel sotto alla persona che l'aveva aperto.
  */
 /**
- * I quattro lati, e quali due bordi restano in vista su ognuno.
+ * I quattro triangoli, ognuno nella sua scatola.
  *
- * Dopo la rotazione di quarantacinque gradi ogni bordo del quadrato guarda un
- * angolo: il `border-t` punta in alto a destra, il `border-l` in alto a
- * sinistra. I due che formano la punta sono quindi quelli che guardano dalla
- * parte dell'origine — in alto `t` e `l`, in basso `b` e `r`, e cosi' via.
+ * La base sta sul bordo del pannello (l'ultimo pixel della scatola, che finisce
+ * sopra al contorno e lo copre), la punta sette pixel fuori. Il percorso e'
+ * aperto: il riempimento lo chiude da solo, il contorno no, ed e' cosi' che la
+ * base resta senza linea.
  */
-const LATI: Record<'alto' | 'basso' | 'sinistra' | 'destra', string> = {
-  alto: '-top-[7px] -translate-x-1/2 border-t border-l',
-  basso: '-bottom-[7px] -translate-x-1/2 border-r border-b',
-  sinistra: '-left-[7px] -translate-y-1/2 border-b border-l',
-  destra: '-right-[7px] -translate-y-1/2 border-t border-r'
+const PUNTE: Record<
+  'alto' | 'basso' | 'sinistra' | 'destra',
+  { d: string; orizzontale: boolean; classe: string }
+> = {
+  alto: { d: 'M0 8 L6 1.4 Q7 0.3 8 1.4 L14 8', orizzontale: true, classe: '-top-2 -translate-x-1/2' },
+  basso: { d: 'M0 0 L6 6.6 Q7 7.7 8 6.6 L14 0', orizzontale: true, classe: '-bottom-2 -translate-x-1/2' },
+  sinistra: { d: 'M8 0 L1.4 6 Q0.3 7 1.4 8 L8 14', orizzontale: false, classe: '-left-2 -translate-y-1/2' },
+  destra: { d: 'M0 0 L6.6 6 Q7.7 7 6.6 8 L0 14', orizzontale: false, classe: '-right-2 -translate-y-1/2' }
 }
 
 export function Freccetta({
   verso,
-  scostamento = 0
+  scostamento = 0,
+  posizione
 }: {
   /** Da che parte guarda la punta, cioe' dove sta l'origine del pannello. */
   verso: 'alto' | 'basso' | 'sinistra' | 'destra'
   /** Quanto la punta si sposta dal centro del lato, in pixel. */
   scostamento?: number
+  /** A quanti pixel dall'inizio del lato sta la punta. Vince su `scostamento`. */
+  posizione?: number
 }): React.JSX.Element {
-  const dentro = `clamp(16px, calc(50% + ${scostamento}px), calc(100% - 16px))`
+  const dove = posizione !== undefined ? `${posizione}px` : `calc(50% + ${scostamento}px)`
+  const dentro = `clamp(16px, ${dove}, calc(100% - 16px))`
   // In alto e in basso la punta scorre lungo la larghezza, ai lati lungo
   // l'altezza: e' lo stesso `clamp`, letto sull'asse del lato su cui sta.
-  const orizzontale = verso === 'alto' || verso === 'basso'
+  const punta = PUNTE[verso]
+  const larghezza = punta.orizzontale ? 14 : 8
+  const altezza = punta.orizzontale ? 8 : 14
 
   return (
-    <span
+    <svg
       aria-hidden
-      className={`pointer-events-none absolute h-3 w-3 rotate-45 rounded-[3px] border-bordo bg-fondo-2 ${LATI[verso]}`}
-      style={orizzontale ? { left: dentro } : { top: dentro }}
-    />
+      width={larghezza}
+      height={altezza}
+      viewBox={`0 0 ${larghezza} ${altezza}`}
+      className={`pointer-events-none absolute overflow-visible ${punta.classe}`}
+      style={punta.orizzontale ? { left: dentro } : { top: dentro }}
+    >
+      <path d={punta.d} className="fill-fondo-2 stroke-bordo" strokeWidth={1} strokeLinejoin="round" />
+    </svg>
   )
 }
 

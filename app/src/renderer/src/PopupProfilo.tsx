@@ -106,7 +106,7 @@ export function quantoManca(fino: number, t: Traduci): string {
 export function PallinoStato({
   stato,
   className = 'h-3.5 w-3.5',
-  fondo = 'var(--color-fondo-2)'
+  fondo = 'var(--pt-fondo-2)'
 }: {
   stato: StatoUtente
   className?: string

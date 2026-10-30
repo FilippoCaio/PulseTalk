@@ -513,11 +513,20 @@ function RigaCanale({
               // alto a sinistra dello schermo. Vale anche col destro — la riga
               // e' alta sei pixel piu' del suo contenuto, e il pannello cade
               // sempre nello stesso posto invece che dove capita il puntatore.
+              //
+              // La cima del pannello sale quanto basta perche' la sua
+              // intestazione - faccia e nome della stessa persona - stia sulla
+              // stessa linea della riga: ventisette pixel e' il centro di
+              // quell'intestazione (bordo, imbottitura, ritratto da 32). Allineato
+              // alla cima della riga, invece, la punta cadeva a ridosso
+              // dell'angolo arrotondato e la faccia nel pannello stava mezza
+              // riga piu' in basso di quella nella colonna.
+              const centro = misura.top + misura.height / 2
               setAperta({
                 identita: riga.identita,
                 x: misura.right + 6,
-                y: misura.top,
-                centro: misura.top + misura.height / 2
+                y: centro - 27,
+                centro
               })
             }
 

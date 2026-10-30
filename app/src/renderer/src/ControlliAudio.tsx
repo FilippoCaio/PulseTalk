@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Impostazioni } from '@shared/tipi'
 import { Ingranaggio } from './icone'
-import { livelloMicrofono } from './lib/pubblica'
+import { livelloMicrofono } from './lib/microfono'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
 import { usaT } from './lib/usaLingua'
 import { Etichetta, Numero, Tendina } from './ui'

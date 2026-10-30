@@ -21,13 +21,9 @@ const it: Dizionario = {
   ' and ': ' e ',
   '— from the call microphone, without reopening it':
     '— dal microfono della chiamata, senza riaprirlo',
-  ', from Settings › Audio. Or set the audio here to «None».':
-    ', da Impostazioni › Audio. Oppure metti qui l’audio su «Nessuno».',
   ', or a row of colours copied from anywhere else. The app’s twelve are derived from the ones you give: the backgrounds and the text from the two extremes, the four accents by hue — green for what is fine, red for what deletes — and any that are missing get made by rotating the most colourful one in the palette, so it stays in the family.':
     ', o una riga di colori copiati da qualunque altro posto. I dodici dell’app si ricavano da quelli che ci sono: i fondi e i testi dalle due estremita’, i quattro accenti per tinta — verde a cio’ che va bene, rosso a cio’ che elimina, e chi manca viene fabbricato ruotando il piu’ colorato della tavolozza, cosi’ resta di famiglia.',
   ', the same without': ', lo stesso senza',
-  ', which is a mix: your microphone will end up in the share too, and whoever listens will hear you twice. Pick a real output in Windows, or set the audio to «None» and let only the microphone speak. The same happens with «Listen to this device» switched on for the microphone, or with the sound card’s monitoring: those cannot be seen from here.':
-    ', che e’ un missaggio: nella condivisione finira’ anche il tuo microfono, e chi ascolta ti sentira’ due volte. Scegli una vera uscita in Windows, oppure metti l’audio su «Nessuno» e lascia parlare solo il microfono. Lo stesso succede con «Ascolta questo dispositivo» acceso sul microfono o con il monitoraggio della scheda audio: quelli da qui non si vedono.',
   '. Green, amber, red and the bright colour stay as they are: they say what a button does before anyone reads it, and a palette does not know what they mean. They can be changed one by one, below.':
     '. Verde, ambra, rosso e il colore vivo restano quelli che sono: dicono cosa fa un pulsante prima che uno lo legga, e una tavolozza non sa che significato hanno. Cambiarli si puo’ uno per uno, qui sotto.',
   '"{indirizzo}" is not a valid address.': '"{indirizzo}" non e’ un indirizzo valido.',
@@ -173,6 +169,8 @@ const it: Dizionario = {
   'a participant': 'un partecipante',
   'A real gain, applied before the voice leaves. Above 100% it really does go up — it is the only way for a weak microphone — but beyond 150% the hiss rises along with the voice. It can be moved during a call, with no interruption.':
     'Un guadagno vero, applicato prima che la voce parta. Sopra il 100% si alza davvero — e’ l’unica strada per un microfono debole — ma oltre il 150% sale anche il fruscio insieme alla voce. Si sposta durante una chiamata, senza interruzioni.',
+  'A window sends the audio of its application, as it comes from the Windows volume mixer. A whole screen sends every application except PulseTalk.':
+    'Una finestra manda l’audio della sua applicazione, come esce dal mixer del volume di Windows. Uno schermo intero manda tutte le applicazioni tranne PulseTalk.',
   'a removed message cannot be pinned': 'un messaggio rimosso non si fissa',
   'A ring of sound that overwrites itself: no file, no disk, no server, and it vanishes when you leave the room. Ctrl+Shift+R plays it back, even while you are reading a chat. It is still other people’s voice: while it is on, the room says so at the top.':
     'Un anello di suono che si sovrascrive da solo: niente file, niente disco, niente server, e sparisce uscendo dalla stanza. Ctrl+Shift+R lo risuona, anche mentre stai leggendo una chat. Resta pur sempre la voce di altre persone: finche’ e’ acceso, la stanza lo dichiara in alto.',
@@ -238,6 +236,7 @@ const it: Dizionario = {
   'All messages': 'Tutti i messaggi',
   'Allow': 'Permetti',
   'Along with the video': 'Insieme al video',
+  'Application audio': 'Audio delle applicazioni',
   'already belongs to someone else. It is not a problem with your account: every server has its own list of names, and here this one is taken. Pick another — it stays yours on this server only.':
     'e’ gia’ di qualcun altro. Non e’ un problema del tuo account: ogni server ha il suo elenco di nomi, e qui questo e’ occupato. Scegline un altro — resta il tuo solo per questo server.',
   'Already connected': 'Gia’ collegati',
@@ -509,7 +508,6 @@ const it: Dizionario = {
   'Device': 'Dispositivo',
   'Devices': 'Dispositivi',
   'Dialect': 'Dialetto',
-  'different from the Windows default': 'diversa da quella predefinita di Windows',
   'Direct message tiles': 'Riquadri dei messaggi diretti',
   'Direct messages': 'Messaggi diretti',
   'Disabled': 'Disattivato',
@@ -1365,8 +1363,6 @@ const it: Dizionario = {
   'PulseTalk has stopped.': 'PulseTalk si e’ fermata.',
   'PulseTalk is not a service: it is a program running on someone’s machine. Whoever set it up gives you the address, along with the invite code.':
     'PulseTalk non e’ un servizio: e’ un programma che gira su una macchina di qualcuno. L’indirizzo te lo da’ chi l’ha acceso, insieme al codice di invito.',
-  'PulseTalk is playing on the Windows default output, which is exactly what this share captures: the voices of everyone in the call will end up in it, whoever is watching will hear their own come back, and everyone will hear each other twice. This capture takes the stream going to the default output — headphones have nothing to do with it, it is not an echo travelling through the air.':
-    'PulseTalk sta suonando sull’uscita predefinita di Windows, che e’ esattamente quella che questa condivisione cattura: dentro ci finiranno anche le voci di chi e’ in chiamata, e chi guarda si sentira’ rimandare indietro la propria, e tutti sentiranno ognuno due volte. Questa cattura prende il flusso che va all’uscita predefinita — le cuffie non c’entrano, non e’ un’eco che passa dall’aria.',
   'PulseTalk reopens by itself.': 'PulseTalk si riapre da sola.',
   "PulseTalk was born dark for a reason that still holds: next to a tile showing somebody else's screen, every light pixel is glare to climb over to get back to reading. By day, outside calls, it is exactly the opposite — and this theme exists for that.":
     'PulseTalk e’ nata scura per un motivo che vale ancora: accanto a un riquadro che mostra lo schermo di qualcun altro, ogni pixel chiaro e’ luce da scavalcare per tornare a leggere. Di giorno, fuori dalle chiamate, e’ pero’ esattamente il contrario — e questo tema esiste per quello.',
@@ -1646,7 +1642,6 @@ const it: Dizionario = {
   'Switch server ({quanti} connected)': 'Cambia server ({quanti} collegati)',
   'Switches, not permissions: those live in the roles.':
     'Interruttori, non permessi: quelli stanno nei ruoli.',
-  'System audio': 'Audio di sistema',
   'Tail after release': 'Coda dopo il rilascio',
   'Take {ruolo} away from {nome}': 'Togli {ruolo} a {nome}',
   'Take away {ruolo}': 'Togli {ruolo}',
@@ -1764,7 +1759,6 @@ const it: Dizionario = {
   'The curve of the light. Above 100 it lifts the mid tones and leaves black and white where they are: it is the knob for glare — on a glossy panel in daylight a dark background sinks into the reflection, and this is what brings it back.':
     'La curva della luce. Sopra a 100 solleva i mezzitoni e lascia il nero e il bianco dove sono: e’ la manopola dei riflessi — su un pannello lucido di giorno un fondo scuro affonda nel riflesso, e questa e’ la cosa che lo riporta a galla.',
   'the date is not valid': 'la data non e’ valida',
-  'The default audio output is': 'L’uscita audio predefinita e’',
   'The difference between speaking and playing, and they really are two different trades.':
     'La differenza fra parlare e suonare, e sono davvero due mestieri diversi.',
   'the display name cannot be empty': 'il nome visibile non puo’ essere vuoto',
@@ -1930,6 +1924,8 @@ const it: Dizionario = {
   'The server address is required.': 'Serve l’indirizzo del server.',
   'The server allows {quanti} per person. Close one to open another.':
     'Il server ne consente {quanti} per persona. Chiudine uno per aprirne un altro.',
+  'The share is going out without audio: {errore}':
+    'La condivisione sta uscendo senza audio: {errore}',
   'The server answered {stato}.': 'Il server ha risposto {stato}.',
   'The server did not answer in time. Check that it is on and reachable from here.':
     'Il server non ha risposto in tempo. Controlla che sia acceso e raggiungibile da qui.',
@@ -2099,8 +2095,6 @@ const it: Dizionario = {
     'Vanno sul server e valgono per tutti da subito, senza riavvii: {quali}.',
   'They grow slowly': 'Crescono piano',
   'They hear it and you keep hearing it too.': 'Lo sentono loro e continui a sentirlo anche tu.',
-  'They hear it, on your side it stays muted. It does take all of the computer’s audio, PulseTalk included.':
-    'Lo sentono loro, da te resta muto. Prende pero’ tutto l’audio del computer, PulseTalk compreso.',
   'They hold only in here: the same name on another server is a different thing, with different permissions.':
     'Valgono solo qui dentro: lo stesso nome in un altro server e’ un’altra cosa, con altri permessi.',
   'They leave right away and cannot come back: not even with a valid invite, until you forgive them.':
@@ -2173,8 +2167,7 @@ const it: Dizionario = {
     'questo servizio suona per conto suo: non c’e’ niente da scaricare',
   'This share has already ended.': 'Questa condivisione e’ gia’ terminata.',
   'this sound is no longer there': 'questo suono non c’e’ piu’',
-  'This source gives no audio. On Windows the audio comes from a whole screen, or from a window by ticking "Share audio" in the picker.':
-    'Questa sorgente non da’ audio. Su Windows l’audio si prende da uno schermo intero, oppure da una finestra spuntando "Condividi audio" nella finestra di scelta.',
+  'This source gives no audio.': 'Questa sorgente non da’ audio.',
   'This source is no longer valid: get a new address from the call.':
     'Questa sorgente non vale piu’: fatti dare un indirizzo nuovo dalla chiamata.',
   'this source no longer exists': 'questa sorgente non esiste piu’',
@@ -2197,15 +2190,12 @@ const it: Dizionario = {
   'Time spent in voice channels, counted by the server one minute at a time. Monday to Saturday.':
     'Il tempo passato nei canali vocali, contato dal server un minuto per volta. Da lunedi’ a sabato.',
   'Title': 'Titolo',
-  'To avoid it, make PulseTalk play on an output':
-    'Per evitarlo, fa’ suonare PulseTalk su un’uscita',
   'To get in from a phone or another computer without typing the password again.':
     'Per entrare da un telefono o da un altro computer senza riscrivere la password.',
   'to publish': 'da pubblicare',
   'to publish — until you press «Publish», the server still holds the previous one.':
     'da pubblicare — finche’ non premi «Pubblica», sul server vale ancora quello di prima.',
   'to save': 'da salvare',
-  'To them only': 'Solo a loro',
   'too many AI requests, try again in a minute': 'troppe richieste AI, riprova fra un minuto',
   'too many attempts: ask for a new one': 'troppi tentativi: chiedine uno nuovo',
   'too many GIF searches, try again shortly': 'troppe ricerche GIF, riprova fra poco',
@@ -2320,6 +2310,8 @@ const it: Dizionario = {
   'What can be listened to together': 'Cosa si puo’ ascoltare insieme',
   'What comes in from other people, and where it comes out.':
     'Quello che arriva dagli altri, e da dove esce.',
+  'What goes out with a share. It is a separate track from your microphone: muting one never touches the other, and nothing on this page about the voice applies to it.':
+    'Cio’ che esce con una condivisione. E’ una traccia separata dal microfono: spegnere l’uno non tocca mai l’altra, e niente di cio’ che in questa pagina riguarda la voce vale per lei.',
   'What else it can do': 'Cosa puo’ fare in piu’',
   'What gets taken is': 'Si prendono',
   'What has to happen before a call can be recorded. The server keeps the log of who recorded what anyway, and it cannot be turned off.':
@@ -2393,6 +2385,7 @@ const it: Dizionario = {
     'Chi ce l’ha entra in questo server e si sceglie nome utente e password. Senza, non entra nessuno.',
   'Whoever is watching can mark a spot on your share, and you see it appear on the real monitor. Turn it off and it goes back to being something to look at, nothing more.':
     'Chi guarda puo’ segnare un punto sulla tua condivisione, e te lo vedi comparire sul monitor vero. Togliendola, resta una cosa da guardare e basta.',
+  'When sharing': 'Quando condividi',
   'whoever leads must be able to see this channel': 'chi guida deve poter vedere questo canale',
   'Whoever receives it becomes Admin and cannot be kicked. You stay Admin, but from then on the permissions can stop you like everyone else.':
     'Chi la riceve diventa Admin e non potra’ essere cacciato. Tu resti Admin, ma da quel momento potrai essere fermato dai permessi come tutti gli altri.',
@@ -2410,8 +2403,6 @@ const it: Dizionario = {
   'Windows does not offer encryption right now, and I will not write down in plain text a token that opens your rooms. Try again after signing in again: for this session the app works anyway, but next time it opens it will ask you for the code.':
     'Windows non offre la cifratura in questo momento, e un token che apre le tue stanze in chiaro non lo scrivo. Riprova dopo aver rifatto l’accesso: per questa sessione l’app funziona lo stesso, ma alla prossima apertura ti richiedera’ il codice.',
   'Windows returned no screens.': 'Windows non ha restituito nessuno schermo.',
-  'With «Together with the video» this does not happen: there the audio is taken from the shared application, and PulseTalk stays out of it.':
-    'Con «Insieme al video» non succede: li’ l’audio si prende dall’applicazione condivisa, e PulseTalk resta fuori.',
   'With a role': 'Con un ruolo',
   'with no limit on people': 'senza limite di persone',
   'with the microphone off': 'a microfono spento',

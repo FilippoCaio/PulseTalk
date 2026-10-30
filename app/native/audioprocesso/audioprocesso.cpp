@@ -19,7 +19,8 @@
 //
 //   --includi <pid>    l'audio di quell'applicazione e di nessun'altra
 //   --escludi <pid>    tutto il sistema tranne quell'applicazione (noi)
-//   --finestra <hwnd>  come --includi, ma il PID lo trova da solo
+//   --finestra <hwnd>  come --includi, ma il PID lo trova da solo, guardando
+//                      il mixer di Windows: vedi `applicazioneNelMixer`
 //
 // Perche' un eseguibile separato e non un modulo nativo di Node: un addon va
 // ricompilato a ogni cambio di ABI di Electron e su ogni macchina che
@@ -53,6 +54,8 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
+#include <audiopolicy.h>
+#include <tlhelp32.h>
 #include <wrl/implements.h>
 #include <wrl/client.h>
 
@@ -63,6 +66,8 @@
 #include <string>
 #include <vector>
 #include <atomic>
+#include <map>
+#include <set>
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "mmdevapi.lib")
@@ -192,6 +197,137 @@ DWORD processoDellaFinestra(HWND finestra) {
   return pid;
 }
 
+/** Chi e' il padre di chi, e come si chiama: la fotografia di un istante. */
+struct Processo {
+  DWORD padre;
+  std::wstring nome;
+};
+
+std::map<DWORD, Processo> fotografiaProcessi() {
+  std::map<DWORD, Processo> processi;
+  HANDLE foto = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (foto == INVALID_HANDLE_VALUE) return processi;
+  PROCESSENTRY32W voce = {};
+  voce.dwSize = sizeof(voce);
+  if (Process32FirstW(foto, &voce)) {
+    do {
+      std::wstring nome = voce.szExeFile;
+      for (auto& c : nome) c = towlower(c);
+      processi[voce.th32ProcessID] = {voce.th32ParentProcessID, nome};
+    } while (Process32NextW(foto, &voce));
+  }
+  CloseHandle(foto);
+  return processi;
+}
+
+/**
+ * Sale verso il padre finche' il padre e' lo stesso programma.
+ *
+ * Un'applicazione a piu' processi puo' avere la finestra in un figlio e il
+ * suono in un altro, e l'albero del figlio il fratello non lo contiene. Il primo
+ * della famiglia contiene tutti e due.
+ *
+ * Il limite sui giri e' contro i PID riusati: Windows puo' dare a un processo
+ * il numero di un padre morto, e la catena puo' tornare su se stessa.
+ */
+DWORD primoDellaFamiglia(const std::map<DWORD, Processo>& processi, DWORD pid) {
+  for (int giro = 0; giro < 32; giro++) {
+    auto io = processi.find(pid);
+    if (io == processi.end()) break;
+    auto padre = processi.find(io->second.padre);
+    if (padre == processi.end() || padre->second.nome != io->second.nome) break;
+    pid = padre->first;
+  }
+  return pid;
+}
+
+/** Vero se `pid` e' `radice` o discende da lei. */
+bool discendeDa(const std::map<DWORD, Processo>& processi, DWORD pid, DWORD radice) {
+  for (int giro = 0; giro < 32 && pid != 0; giro++) {
+    if (pid == radice) return true;
+    auto io = processi.find(pid);
+    if (io == processi.end()) return false;
+    pid = io->second.padre;
+  }
+  return false;
+}
+
+/**
+ * I processi che stanno nel mixer di Windows adesso, su tutte le uscite attive.
+ *
+ * Sono le righe che si vedono aprendo il mixer del volume, una per sessione
+ * audio. La riga dei suoni di sistema non e' di nessuna applicazione e resta
+ * fuori.
+ */
+std::set<DWORD> processiNelMixer() {
+  std::set<DWORD> trovati;
+  ComPtr<IMMDeviceEnumerator> elenco;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                              IID_PPV_ARGS(&elenco)))) {
+    return trovati;
+  }
+  ComPtr<IMMDeviceCollection> uscite;
+  if (FAILED(elenco->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &uscite))) return trovati;
+
+  UINT quanteUscite = 0;
+  uscite->GetCount(&quanteUscite);
+  for (UINT u = 0; u < quanteUscite; u++) {
+    ComPtr<IMMDevice> uscita;
+    ComPtr<IAudioSessionManager2> gestore;
+    ComPtr<IAudioSessionEnumerator> sessioni;
+    if (FAILED(uscite->Item(u, &uscita))) continue;
+    if (FAILED(uscita->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &gestore))) {
+      continue;
+    }
+    if (FAILED(gestore->GetSessionEnumerator(&sessioni))) continue;
+
+    int quanteSessioni = 0;
+    sessioni->GetCount(&quanteSessioni);
+    for (int s = 0; s < quanteSessioni; s++) {
+      ComPtr<IAudioSessionControl> sessione;
+      ComPtr<IAudioSessionControl2> dettagli;
+      if (FAILED(sessioni->GetSession(s, &sessione))) continue;
+      if (FAILED(sessione.As(&dettagli))) continue;
+      if (dettagli->IsSystemSoundsSession() == S_OK) continue;
+      DWORD pid = 0;
+      if (SUCCEEDED(dettagli->GetProcessId(&pid)) && pid != 0) trovati.insert(pid);
+    }
+  }
+  return trovati;
+}
+
+/**
+ * Da una finestra alla riga del mixer che le appartiene.
+ *
+ * Il process loopback vuole un albero di processi, e il processo che possiede
+ * una finestra non e' per forza quello che suona. Si parte dal primo della sua
+ * famiglia e si guarda il mixer: se li' c'e' un processo di quell'albero si e'
+ * a posto. Se no, una riga dello stesso programma in un altro albero e' la sua
+ * (capita quando un lanciatore tiene separati finestra e suono), e si prende
+ * quella. Se nel mixer non c'e' niente l'applicazione non sta suonando ancora, e
+ * si resta sull'albero della finestra: appena suona, si sente.
+ */
+DWORD applicazioneNelMixer(DWORD pid) {
+  const auto processi = fotografiaProcessi();
+  const DWORD radice = primoDellaFamiglia(processi, pid);
+  const auto mixer = processiNelMixer();
+
+  for (DWORD voce : mixer) {
+    if (discendeDa(processi, voce, radice)) return radice;
+  }
+
+  auto io = processi.find(pid);
+  if (io != processi.end()) {
+    for (DWORD voce : mixer) {
+      auto suo = processi.find(voce);
+      if (suo != processi.end() && suo->second.nome == io->second.nome) {
+        return primoDellaFamiglia(processi, voce);
+      }
+    }
+  }
+  return radice;
+}
+
 /**
  * Il thread che guarda stdin: quando si chiude, il padre non c'e' piu'.
  *
@@ -299,6 +435,8 @@ int wmain(int argc, wchar_t** argv) {
     diagnostica("ERRORE 0x%08lX CoInitializeEx", hr);
     return 3;
   }
+
+  if (finestra) pid = applicazioneNelMixer(pid);
 
   ComPtr<IAudioClient> cliente;
 

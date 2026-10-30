@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AtlanteBocca,
   Impostazioni,
+  ModoAudioSistema,
   PosizioneStriscia,
   Sessione,
   StatoEmail,
@@ -333,6 +334,27 @@ export default function PannelloImpostazioni({
                     cambia={(v) => void salva({ volumeUscita: v })}
                   />
                 </Sezione>
+
+                {ponte.audioPerApplicazione && (
+                  <Sezione
+                    titolo={t('Application audio')}
+                    sotto={t('What goes out with a share. It is a separate track from your microphone: muting one never touches the other, and nothing on this page about the voice applies to it.')}
+                  >
+                    <Campo
+                      etichetta={t('When sharing')}
+                      aiuto={t('A window sends the audio of its application, as it comes from the Windows volume mixer. A whole screen sends every application except PulseTalk.')}
+                    >
+                      <Tendina
+                        className={classiInput}
+                        valore={impostazioni.audioSistema}
+                        cambia={(v) => void salva({ audioSistema: v as ModoAudioSistema })}
+                      >
+                        <option value="condiviso">{t('Along with the video')}</option>
+                        <option value="niente">{t('None')}</option>
+                      </Tendina>
+                    </Campo>
+                  </Sezione>
+                )}
 
                 <Sezione
                   titolo={t('How it sounds')}

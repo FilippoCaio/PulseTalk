@@ -1885,7 +1885,7 @@ export default function App(): React.JSX.Element {
                 della voce. Cambiare geometria fra le due viste vorrebbe dire far
                 saltare l'interfaccia a ogni passaggio. */}
             <div
-              className={`colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
+              className={`lastra colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
                 navigazioneMobileAperta ? 'flex' : 'hidden md:flex'
               } ${colonneRitirate ? 'colonna-collassata' : ''}`}
               style={{ width: colonneRitirate ? 0 : undefined, marginBottom: spazioSottoLaColonna }}
@@ -1920,7 +1920,7 @@ export default function App(): React.JSX.Element {
             <main
               ref={finestra}
               className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col overflow-hidden ${
-                chiamataPiena ? '' : 'rounded-xl border border-bordo'
+                chiamataPiena ? '' : 'lastra rounded-xl border border-bordo'
               }`}
             >
               {!guardaLaChiamata && (
@@ -2011,7 +2011,7 @@ export default function App(): React.JSX.Element {
                 deve correre dall'alto al basso senza spezzarsi dove finisce
                 l'elenco dei canali e comincia la barra della voce. */}
             <div
-              className={`colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
+              className={`lastra colonna-collassabile w-full shrink-0 rounded-xl border border-bordo bg-fondo-2 md:mr-2 md:w-60 ${
                 navigazioneMobileAperta ? 'flex' : 'hidden md:flex'
               } ${colonneRitirate ? 'colonna-collassata' : ''}`}
               style={{ width: colonneRitirate ? 0 : undefined, marginBottom: spazioSottoLaColonna }}
@@ -2080,7 +2080,7 @@ export default function App(): React.JSX.Element {
             <main
               ref={finestra}
               className={`${navigazioneMobileAperta ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 flex-col overflow-hidden ${
-                chiamataPiena ? '' : 'rounded-xl border border-bordo'
+                chiamataPiena ? '' : 'lastra rounded-xl border border-bordo'
               }`}
             >
               {!guardaLaChiamata && (

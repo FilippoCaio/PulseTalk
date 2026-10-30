@@ -3,7 +3,6 @@ import type { ModoAudioSistema, Sorgente, Stereo } from '@shared/tipi'
 import { PRESET_SCHERMO, type PresetSchermo } from '@shared/qualita'
 import { ponte } from '../ponte'
 import { usaDispositivi } from '../lib/usaDispositivi'
-import { missaggioFraLeUscite, vociNellaCondivisione } from '../lib/loopbackSporco'
 import { Avviso, Bottone, Didascalia, Numero } from '../ui'
 import { Altoparlante, Giu, Lente, SchermoCondividi, Spunta, Video } from '../icone'
 import { frase, usaT } from '../lib/usaLingua'
@@ -44,17 +43,7 @@ const STEREO: [Stereo, string, string][] = [
 
 const AUDIO: [ModoAudioSistema, string, string][] = [
   ['niente', frase('None'), frase('Only the video goes: whatever plays on your computer stays with you.')],
-  ['condiviso', frase('Along with the video'), frase('They hear it and you keep hearing it too.')],
-  [
-    'soloRemoto',
-    frase('To them only'),
-    // Il prezzo di questa voce, scritto dove si sceglie e non dopo: e' l'unica
-    // che passa ancora dal loopback di tutto il sistema, perche' e' l'unico che
-    // sa anche mutare il suono qui. Vedi `lib/audioProcesso.ts`.
-    frase(
-      frase('They hear it, on your side it stays muted. It does take all of the computer’s audio, PulseTalk included.')
-    )
-  ]
+  ['condiviso', frase('Along with the video'), frase('They hear it and you keep hearing it too.')]
 ]
 
 const BITRATE_AUDIO: [number, string, string][] = [
@@ -75,21 +64,12 @@ const BITRATE_AUDIO: [number, string, string][] = [
 export default function SceltaSorgente({
   presetIniziale,
   audioIniziale,
-  altoparlanteScelto,
   modalita = 'nuova',
   conferma,
   chiudi
 }: {
   presetIniziale: string
   audioIniziale: ModoAudioSistema
-  /**
-   * Su quale uscita suona PulseTalk, se qualcuno l'ha scelta.
-   *
-   * Serve a sapere se le voci degli altri finiranno nella condivisione: vedi
-   * `vociNellaCondivisione`. Vuoto vuol dire «quella predefinita di Windows»,
-   * che e' esattamente quella che il loopback cattura.
-   */
-  altoparlanteScelto: string | null
   modalita?: ModalitaSceltaSorgente
   conferma: (
     sorgente: Sorgente | null,
@@ -139,17 +119,7 @@ export default function SceltaSorgente({
    */
   const [stereo, setStereo] = useState<Stereo>('no')
 
-  const { per, tutti } = usaDispositivi()
-  /**
-   * L'uscita da cui il loopback prende e' un missaggio, se lo e'.
-   *
-   * Vale la pena dirlo prima e non dopo: chi condivide non si sente mai da
-   * solo — la sua voce esce dal suo microfono e torna dentro alla condivisione
-   * senza passare dalle sue casse — quindi l'unico modo di accorgersene e' che
-   * qualcuno dall'altra parte lo dica. Quando succede, di solito e' passata
-   * mezz'ora.
-   */
-  const missaggio = missaggioFraLeUscite(tutti)
+  const { per } = usaDispositivi()
   const dispositivi: Sorgente[] = per('videoinput').map((d) => ({
     id: d.deviceId,
     nome: d.label || t('Unnamed device'),
@@ -198,6 +168,7 @@ export default function SceltaSorgente({
    * e sono due cose abbastanza diverse da doverle scrivere prima e non dopo.
    */
   const sceltaCorrente = sorgenti?.find((s) => s.id === scelta) ?? null
+  const conAudio = soloAudio || audio === 'condiviso'
 
   return (
     // `fixed` e non `absolute`: la scelta di cosa condividere copre tutta
@@ -279,68 +250,13 @@ export default function SceltaSorgente({
           )}
         </div>
 
-        {/* L'audio di sistema non e' "l'audio di questa finestra": e' cio' che
-            esce dalle casse. Quando le casse sono un missaggio, dentro ci
-            finisce anche il microfono, e dall'altra parte si sente chi parla
-            due volte — una dalla sua traccia, una dentro alla condivisione,
-            leggermente in ritardo. */}
-        {/* Le voci degli altri dentro alla condivisione.
-
-            Capita molto piu' spesso del missaggio, e per una ragione banale:
-            basta non aver mai scelto un'uscita a mano. Si dice solo quando e'
-            certo - con un'uscita scelta non si puo' sapere da qui se sia anche
-            quella predefinita - perche' un avviso che compare a caso e' un
-            avviso che si impara a chiudere senza leggere. */}
-        {vociNellaCondivisione(altoparlanteScelto) &&
-          ponte.audioDiSistema &&
-          audio !== 'niente' &&
-          // Con la cattura per processo le voci non ci finiscono mai, e
-          // l'avviso sarebbe una bugia. Resta per «Solo a loro», che passa
-          // ancora dal loopback di tutto il sistema perche' e' l'unico che sa
-          // anche mutare il suono qui.
-          !(ponte.audioPerApplicazione && audio === 'condiviso') && (
-            <div className="shrink-0 border-t border-bordo px-5 pt-3">
-              <Avviso tono="attenzione">
-                {t('PulseTalk is playing on the Windows default output, which is exactly what this share captures: the voices of everyone in the call will end up in it, whoever is watching will hear their own come back, and everyone will hear each other twice. This capture takes the stream going to the default output — headphones have nothing to do with it, it is not an echo travelling through the air.'
-                )}
-                {ponte.audioPerApplicazione ? (
-                  <>
-                    {' '}
-                    {t('With «Together with the video» this does not happen: there the audio is taken from the shared application, and PulseTalk stays out of it.')}
-                  </>
-                ) : (
-                  <>
-                    {' '}
-                    {t('To avoid it, make PulseTalk play on an output')}{' '}
-                    <strong>{t('different from the Windows default')}</strong>
-                    {t(', from Settings › Audio. Or set the audio here to «None».')}
-                  </>
-                )}
-              </Avviso>
-            </div>
-          )}
-
-        {missaggio &&
-          ponte.audioDiSistema &&
-          audio !== 'niente' &&
-          // Il missaggio e' un fatto dell'uscita audio, e la cattura per
-          // processo dall'uscita non passa: prende il suono dove nasce.
-          !(ponte.audioPerApplicazione && audio === 'condiviso') && (
-          <div className="shrink-0 border-t border-bordo px-5 pt-3">
-            <Avviso tono="attenzione">
-              {t('The default audio output is')} <strong>{missaggio}</strong>
-              {t(', which is a mix: your microphone will end up in the share too, and whoever listens will hear you twice. Pick a real output in Windows, or set the audio to «None» and let only the microphone speak. The same happens with «Listen to this device» switched on for the microphone, or with the sound card’s monitoring: those cannot be seen from here.')}
-            </Avviso>
-          </div>
-        )}
-
         {/* Cosa verra' mandato, detto prima.
 
             Non e' un avviso di pericolo, e' il contrario: e' la riga che
             toglie la domanda «ma allora sentiranno anche le mie notifiche?».
             Compare solo quando la risposta e' certa, cioe' quando una sorgente
             e' gia' stata scelta. */}
-        {ponte.audioPerApplicazione && audio === 'condiviso' && sceltaCorrente && (
+        {ponte.audioPerApplicazione && conAudio && sceltaCorrente && (
           <div className="shrink-0 border-t border-bordo px-5 pt-3">
             <Avviso tono="neutro">
               {sceltaCorrente.tipo === 'finestra' ? (
@@ -390,10 +306,10 @@ export default function SceltaSorgente({
               />
             )}
 
-            {ponte.audioDiSistema && !soloAudio && (
+            {ponte.audioPerApplicazione && !soloAudio && (
               <TendinaSorgente
                 icona={<Altoparlante />}
-                etichetta={t('System audio')}
+                etichetta={t('Application audio')}
                 valore={t(AUDIO.find(([id]) => id === audio)?.[1] ?? '')}
                 titolo={t(AUDIO.find(([id]) => id === audio)?.[2] ?? '')}
                 voci={AUDIO.map(([id, nome, sotto]) => ({
@@ -422,7 +338,7 @@ export default function SceltaSorgente({
               />
             )}
 
-            {ponte.audioDiSistema && modalita === 'nuova' && (
+            {ponte.audioPerApplicazione && modalita === 'nuova' && (
               <Interruttore
                 acceso={soloAudio}
                 premi={() => setSoloAudio((v) => !v)}

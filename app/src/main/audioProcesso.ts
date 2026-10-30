@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import { IPC } from '@shared/tipi'
 
 /**
- * L'audio di una condivisione, preso dal processo giusto invece che dalle
+ * L'audio di una condivisione, preso dal mixer di Windows invece che dalle
  * casse.
  *
- * Cio' che Electron sa fare da solo - `loopback` dentro `cattura.ts` - e'
+ * Una finestra manda l'audio della sua applicazione. Uno schermo intero manda
+ * tutte le applicazioni tranne PulseTalk. Non c'e' una terza strada.
+ *
+ * Cio' che Electron sa fare da solo - il `loopback` di `getDisplayMedia` - e'
  * prendere tutto quello che esce dall'uscita predefinita di Windows. Sembra la
  * stessa cosa e non lo e', e le due differenze si sentono tutte e due:
  *
@@ -35,8 +38,7 @@ import { IPC } from '@shared/tipi'
  *
  * Quando non si puo' - Windows troppo vecchio, l'eseguibile che manca perche'
  * nessuno l'ha compilato, il servizio audio che rifiuta - non si finge: si
- * torna un errore e chi ha chiesto ricade sul loopback di prima, che e'
- * peggiore ma esiste.
+ * torna un errore e la condivisione parte senza suono, dicendolo a chi condivide.
  */
 
 /** Una cattura viva: il processo, e come farlo smettere. */
@@ -122,7 +124,7 @@ export function avviaAudioProcesso(
     let restoStderr = ''
 
     // Se non dice niente entro qualche secondo qualcosa e' bloccato: meglio
-    // ricadere sul loopback di prima che restare senza audio e senza notizie.
+    // dirlo che restare senza audio e senza notizie.
     const scadenza = setTimeout(() => {
       if (deciso) return
       deciso = true

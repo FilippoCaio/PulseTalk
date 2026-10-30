@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { avviaProva, type Prova } from './provaMicrofono'
-import { catenaViva, livelloMicrofono, microfonoPassa } from './pubblica'
+import { catenaViva, livelloMicrofono, microfonoPassa } from './microfono'
 
 /**
  * Il livello del microfono, da qualunque parte arrivi.
