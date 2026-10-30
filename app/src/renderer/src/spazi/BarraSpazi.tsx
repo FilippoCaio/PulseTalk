@@ -795,7 +795,14 @@ export default function BarraSpazi({
         <div
           ref={fila}
           onScroll={misura}
-          className="barra-spazi flex h-full w-full items-center gap-2 overflow-x-auto pr-2 pl-1.5"
+          className="barra-spazi fila-sfumata flex h-full w-full items-center gap-2 overflow-x-auto pr-2 pl-1.5"
+          style={
+            {
+              // Larga quanto la freccia di quel capo, nelle stesse unita'.
+              '--sfuma-prima': scorribile.prima ? 'calc(var(--spacing) * 13)' : '0px',
+              '--sfuma-dopo': scorribile.dopo ? 'calc(var(--spacing) * 13)' : '0px'
+            } as React.CSSProperties
+          }
         >
           {elementi.map((elemento) =>
             elemento.tipo === 'spazio' ? (
@@ -879,16 +886,16 @@ export default function BarraSpazi({
             la fila, e con dodici spazi su un portatile ne restavano fuori
             quattro di cui non si sapeva niente.
 
-            Il fondo sfuma verso il nulla invece di essere un rettangolo:
-            un'icona che passa sotto alla freccia si spegne piano, mentre
-            contro un bordo netto sembrerebbe tagliata a meta'. */}
+            La fila sfuma sotto alla freccia invece di finire contro un bordo:
+            un'icona che ci passa si spegne piano, mentre contro un bordo netto
+            sembrerebbe tagliata a meta'. La sfumatura e' `.fila-sfumata`. */}
         {scorribile.prima && (
           <button
             type="button"
             onClick={() => scorri(-1)}
             title={t('Earlier spaces')}
             aria-label={t('Scroll spaces towards the start')}
-            className="absolute inset-y-0 left-0 flex items-center bg-gradient-to-r from-fondo-2 via-fondo-2 to-fondo-2/0 pr-7 pl-0.5 text-testo-3 transition-colors hover:text-testo"
+            className="absolute inset-y-0 left-0 flex items-center pr-7 pl-0.5 text-testo-3 transition-colors hover:text-testo"
           >
             <Chevron className="h-5 w-5 rotate-90" />
           </button>
@@ -899,7 +906,7 @@ export default function BarraSpazi({
             onClick={() => scorri(1)}
             title={t('The other spaces')}
             aria-label={t('Scroll spaces towards the end')}
-            className="absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-fondo-2 via-fondo-2 to-fondo-2/0 pr-0.5 pl-7 text-testo-3 transition-colors hover:text-testo"
+            className="absolute inset-y-0 right-0 flex items-center pr-0.5 pl-7 text-testo-3 transition-colors hover:text-testo"
           >
             <Chevron className="h-5 w-5 -rotate-90" />
           </button>
