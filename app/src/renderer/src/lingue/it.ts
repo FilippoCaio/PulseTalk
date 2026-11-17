@@ -413,6 +413,10 @@ const it: Dizionario = {
   'Client ID and secret are the app registered on Spotify, and one per server is needed — not one per person. The personal account already connects by itself: everyone signs in with their own when they start listening. The library, instead, belongs to the server and has nothing to connect: whoever joins the call hears it.':
     'Client ID e secret sono l’applicazione registrata su Spotify, e ne serve una per server — non una per persona. L’account personale si collega gia’ da se’: ognuno entra con il proprio quando avvia l’ascolto. La biblioteca invece e’ del server, e non ha niente da collegare: chi entra in chiamata la sente.',
   'Close': 'Chiudi',
+  'All spaces': 'Tutti gli spazi',
+  'Spaces': 'Spazi',
+  'In the call · {canale}': 'In chiamata · {canale}',
+  'No spaces yet.': 'Ancora nessuno spazio.',
   'Close Auto Writer': 'Chiudi Auto Writer',
   'Close the channel chat': 'Chiudi la chat del canale',
   'Close the microphone': 'Chiudi il microfono',

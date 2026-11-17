@@ -176,6 +176,7 @@ export default function BarraSpazi({
   inVoce = null,
   profili,
   intestazione,
+  apriElenco,
   className = ''
 }: {
   spazi: Spazio[]
@@ -228,6 +229,18 @@ export default function BarraSpazi({
    * gia' piena di roba che parla di una macchina sola.
    */
   intestazione?: ReactNode
+  /**
+   * Solo telefono: al posto della fila, un pulsante che apre gli spazi in
+   * colonna a tutta pagina (`ElencoSpazi`).
+   *
+   * Sul telefono la fila restava larga quello che avanzava dopo i quattro
+   * pulsanti di sinistra, un centinaio di pixel: due icone e mezza, senza
+   * nomi, e il resto da cercare scorrendo di lato. Il pulsante invece dice in
+   * quale spazio si e', per nome, e ha un punto se altrove c'e' da leggere.
+   *
+   * Assente sul desktop, dove la fila ha la larghezza che le serve.
+   */
+  apriElenco?: () => void
   className?: string
 }): React.JSX.Element {
   const [creando, setCreando] = useState(false)
@@ -263,6 +276,15 @@ export default function BarraSpazi({
    * ricostruisce buttando via cio' che non esiste piu'.
    */
   const elementi = disponi(spazi, cartelle)
+
+  /** Per il pulsante del telefono: dove si e', e se altrove c'e' qualcosa. */
+  const spazioCorrente = spazi.find((s) => s.id === aperto) ?? null
+  const altroveDaLeggere = spazi.some(
+    (s) => s.id !== aperto && s.canali.some((c) => c.nonLetti > 0)
+  )
+  const chiamataAltrove = spazi.some(
+    (s) => s.id !== aperto && s.canali.some((c) => c.id === inVoce && c.tipo === 'voce')
+  )
   /**
    * Quale icona ha il cursore sopra, e dove sta sullo schermo.
    *
@@ -311,6 +333,8 @@ export default function BarraSpazi({
    * era una barra di scorrimento che qui e' alta zero.
    */
   const fila = useRef<HTMLDivElement>(null)
+  /** Falso sul telefono, dove al posto della fila c'e' il pulsante. */
+  const conFila = !apriElenco
   const [scorribile, setScorribile] = useState({ prima: false, dopo: false })
 
   /**
@@ -346,7 +370,9 @@ export default function BarraSpazi({
     const osservatore = new ResizeObserver(misura)
     osservatore.observe(scatola)
     return () => osservatore.disconnect()
-  }, [misura, spazi.length])
+    // `conFila`: girando il telefono si passa dal pulsante alla fila, e la
+    // fila nasce dopo che questo effetto e' gia' girato senza trovarla.
+  }, [misura, spazi.length, conFila])
 
   /**
    * La rotellina, girata a mano.
@@ -385,7 +411,7 @@ export default function BarraSpazi({
     }
     scatola.addEventListener('wheel', rotella, { passive: false })
     return () => scatola.removeEventListener('wheel', rotella)
-  }, [])
+  }, [conFila])
 
   /**
    * Lo spazio aperto si fa vedere da solo.
@@ -661,7 +687,11 @@ export default function BarraSpazi({
           `-ml-px` non e' pignoleria — il bordo della colonna sta *dentro* ai
           suoi 15rem, quindi senza quel pixel il separatore le resterebbe
           accanto invece che sopra. */}
-      <div className="flex h-full w-60 shrink-0 items-center gap-2 px-3">
+      {/* Sul telefono la larghezza fissa non ha una colonna sotto con cui
+          allinearsi, e quei pixel servono al pulsante degli spazi. */}
+      <div
+        className={`flex h-full shrink-0 items-center gap-2 px-3 ${apriElenco ? '' : 'w-60'}`}
+      >
         {/* Apre il pannello, non le impostazioni: nove volte su dieci si preme
             per cambiare stato o per guardarsi il nome, e aprire un pannello a
             tutta pagina per quello e' un salto sproporzionato. */}
@@ -791,6 +821,42 @@ export default function BarraSpazi({
           cosa in posizione assoluta dentro a un contenitore che scorre
           scorre con lui — le frecce sarebbero scappate di lato insieme alle
           icone. La scatola non scorre, quindi i suoi capi stanno fermi. */}
+      {apriElenco ? (
+        <div className="flex h-full min-w-0 flex-1 items-center pr-1">
+          <button
+            type="button"
+            onClick={apriElenco}
+            title={t('All spaces')}
+            aria-label={t('All spaces')}
+            aria-haspopup="dialog"
+            className="flex h-11 w-full min-w-0 items-center gap-2 rounded-xl bg-fondo pr-2 pl-1.5 text-left transition-colors hover:bg-fondo-3 active:bg-fondo-3"
+          >
+            {spazioCorrente ? (
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-sm font-semibold"
+                style={{ background: coloreDi(`s${spazioCorrente.id}`), color: 'var(--pt-fondo)' }}
+              >
+                {spazioCorrente.icona || inizialiDi(spazioCorrente.nome)}
+              </span>
+            ) : (
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-2 border-dashed border-bordo text-testo-3">
+                <Piu className="h-4 w-4" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {spazioCorrente?.nome ?? t('Spaces')}
+            </span>
+            {/* Il punto dice che altrove c'e' qualcosa: verde se e' la
+                chiamata in cui si sta parlando, chiaro se e' da leggere. */}
+            {(chiamataAltrove || altroveDaLeggere) && (
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${chiamataAltrove ? 'bg-ok' : 'bg-testo'}`}
+              />
+            )}
+            <Chevron className="h-4 w-4 shrink-0 text-testo-3" />
+          </button>
+        </div>
+      ) : (
       <div className="relative h-full min-w-0 flex-1">
         <div
           ref={fila}
@@ -912,6 +978,7 @@ export default function BarraSpazi({
           </button>
         )}
       </div>
+      )}
 
       {/* Il server vero, in fondo a destra e dietro a una riga: cambiarlo
           cambia *tutto* quello che sta a sinistra — spazi, canali, persone,

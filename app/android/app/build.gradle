@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// La versione la decide app/package.json, che e' il numero che alzano
+// rilascia.ps1 e rilascia-nas.ps1. Scritta qui a mano restava indietro: l'APK
+// diceva 0.5.2 con il desktop arrivato alla 0.11.
+//
+// versionCode deve solo crescere, e Android lo vuole intero: major, minor e
+// patch messi in fila con tre cifre ciascuno (0.11.114 -> 11114). Il vecchio 7
+// resta sotto qualunque numero di questa forma, quindi si installa sopra.
+def versioneApp = new groovy.json.JsonSlurper()
+        .parse(file('../../package.json'))
+        .version as String
+def (vMaggiore, vMinore, vCorrezione) = versioneApp.tokenize('.').collect { it as int }
+def codiceVersioneApp = vMaggiore * 1000000 + vMinore * 1000 + vCorrezione
+
 android {
     namespace "it.filippocaio.pulsetalk"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "it.filippocaio.pulsetalk"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 7
-        versionName "0.5.2"
+        versionCode codiceVersioneApp
+        versionName versioneApp
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

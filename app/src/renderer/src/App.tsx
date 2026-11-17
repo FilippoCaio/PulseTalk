@@ -32,6 +32,7 @@ import { applicaAccessibilita } from './lib/accessibilita'
 import { caricaLingua } from './lib/pacchettiLingua'
 import { linguaDaUsare } from './atrio/ScegliLingua'
 import BarraSpazi from './spazi/BarraSpazi'
+import ElencoSpazi from './spazi/ElencoSpazi'
 import ColonnaCanali from './spazi/ColonnaCanali'
 import PannelloVoce from './spazi/PannelloVoce'
 import Amici from './spazi/Amici'
@@ -132,6 +133,28 @@ export default function App(): React.JSX.Element {
   const [conversazioneApertaId, setConversazioneApertaId] = useState<number | null>(null)
   /** Sul telefono le due colonne di navigazione sono un cassetto a tutta pagina. */
   const [navigazioneMobileAperta, setNavigazioneMobileAperta] = useState(true)
+  /** Sul telefono: gli spazi in colonna, a tutta pagina. Vedi `ElencoSpazi`. */
+  const [elencoSpazi, setElencoSpazi] = useState(false)
+  /**
+   * Dove si era prima di aprire l'elenco degli spazi.
+   *
+   * Scegliere uno spazio dall'elenco non e' ancora una scelta: porta ai suoi
+   * canali, e la scelta vera e' il canale. Finche' quella non arriva, tornare
+   * indietro — chiudere l'elenco, o premere Indietro sui canali dello spazio
+   * appena aperto — rimette la schermata di prima, canale compreso, invece di
+   * lasciare il primo canale di uno spazio guardato di sfuggita.
+   *
+   * Si azzera quando il cassetto si chiude, cioe' quando si e' scelto un
+   * canale (o una conversazione): da li' la schermata nuova e' quella giusta.
+   * Un riferimento e non uno stato perche' nessuno lo disegna.
+   */
+  const ritornoSpazi = useRef<{
+    vista: 'spazi' | 'diretti'
+    spazio: number | null
+    canale: number | null
+    conversazione: number | null
+    navigazione: boolean
+  } | null>(null)
   /** La sala occupa anche le colonne desktop; sul telefono la vista e' gia' piena. */
   const [chiamataPiena, setChiamataPiena] = useState(false)
 
@@ -1384,9 +1407,62 @@ export default function App(): React.JSX.Element {
   const salaCanale = !!(inVoce && canaleAperto?.id === inVoce)
   const salaInVista = vista === 'diretti' ? salaDiretta : !!spazioAperto && salaCanale
 
+  // -- L'elenco degli spazi, sul telefono --------------------------------------
+
+  const apriElencoSpazi = (): void => {
+    // Il ritorno si annota una volta sola: riaperto dai canali di uno spazio
+    // appena guardato, l'elenco deve ancora riportare a dove si era partiti.
+    ritornoSpazi.current ??= {
+      vista,
+      spazio: spazioApertoId,
+      canale: canaleApertoId,
+      conversazione: conversazioneApertaId,
+      navigazione: navigazioneMobileAperta
+    }
+    setElencoSpazi(true)
+  }
+
+  /** Chiude senza scegliere: si torna esattamente dov'eravamo. */
+  const chiudiElencoSpazi = (): void => {
+    setElencoSpazi(false)
+    const prima = ritornoSpazi.current
+    ritornoSpazi.current = null
+    if (!prima) return
+    setVista(prima.vista)
+    setSpazioApertoId(prima.spazio)
+    setCanaleApertoId(prima.canale)
+    setConversazioneApertaId(prima.conversazione)
+    setNavigazioneMobileAperta(prima.navigazione)
+  }
+
+  /** Porta ai canali dello spazio scelto. Il ritorno resta annotato. */
+  const scegliDallElenco = (id: number): void => {
+    setElencoSpazi(false)
+    setVista('spazi')
+    setSpazioApertoId(id)
+    setCanaleApertoId(null)
+    setMenuSpazioAperto(false)
+    setNavigazioneMobileAperta(true)
+  }
+
+  // Il cassetto che si chiude e' un canale scelto: da qui in poi la schermata
+  // nuova e' quella giusta, e Indietro torna a fare quello di sempre.
+  useEffect(() => {
+    if (!navigazioneMobileAperta) ritornoSpazi.current = null
+  }, [navigazioneMobileAperta])
+
+  // Girando il telefono si puo' finire nella geometria desktop, che l'elenco
+  // non ce l'ha: quello che era aperto se ne va, e il ritorno con lui.
+  useEffect(() => {
+    if (!desktop) return
+    setElencoSpazi(false)
+    ritornoSpazi.current = null
+  }, [desktop])
+
   useEffect(
     () =>
       ascoltaIndietroAndroid(() => {
+        if (elencoSpazi) return chiudiElencoSpazi(), true
         if (chiamataPiena || (guardaLaChiamata && !navigazioneMobileAperta)) {
           lasciaVistaChiamata()
           return true
@@ -1399,10 +1475,14 @@ export default function App(): React.JSX.Element {
         if (mostraEventi) return setMostraEventi(null), true
         if (iscrittiDi) return setIscrittiDi(null), true
         if (cambioVocale) return setCambioVocale(null), true
+        // Sui canali di uno spazio aperto dall'elenco, senza aver scelto:
+        // Indietro torna all'elenco, e da li' a dove si era.
+        if (navigazioneMobileAperta && ritornoSpazi.current) return setElencoSpazi(true), true
         if (!navigazioneMobileAperta) return setNavigazioneMobileAperta(true), true
         return false
       }),
     [
+      elencoSpazi,
       chiamataPiena,
       guardaLaChiamata,
       lasciaVistaChiamata,
@@ -1708,8 +1788,24 @@ export default function App(): React.JSX.Element {
         intestazione={
           <BottoneServer impostazioni={impostazioni} apri={() => setMostraServer(true)} />
         }
+        apriElenco={desktop ? undefined : apriElencoSpazi}
       />
       </div>
+
+      {elencoSpazi && !desktop && (
+        <ElencoSpazi
+          spazi={spazi}
+          cartelle={impostazioni?.cartelleSpazi ?? []}
+          aperto={vista === 'spazi' ? (spazioAperto?.id ?? null) : null}
+          inVoce={inVoce}
+          scegli={scegliDallElenco}
+          crea={async (nome) => {
+            await api.creaSpazio({ nome })
+            mondo.ricarica()
+          }}
+          chiudi={chiudiElencoSpazi}
+        />
+      )}
 
       {mostraServer && (
         <PannelloServer
