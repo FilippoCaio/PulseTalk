@@ -698,10 +698,13 @@ export default function OverlayChiamata({
       </div>
 
       {aperto !== null && (
-        <div
-          ref={pannello}
-          className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center sm:bottom-24"
-        >
+        // La fascia e' larga quanto la finestra per centrare il pannello, ma
+        // non deve prendere i clic: con `pointer-events-auto` qui un clic
+        // accanto al pannello cadeva dentro alla fascia, contava come «dentro»
+        // e non chiudeva niente. I clic li prende solo il pannello vero.
+        <div className="pointer-events-none absolute inset-x-2 bottom-20 z-10 flex justify-center sm:bottom-24">
+        <div ref={pannello} className="pointer-events-auto">
+
         {aperto === 'microfono' && (
           <MenuMicrofono
             impostazioni={impostazioni}
@@ -766,6 +769,7 @@ export default function OverlayChiamata({
             smetti={smettiDiCondividere}
           />
         )}
+        </div>
         </div>
       )}
 
@@ -974,6 +978,7 @@ export default function OverlayChiamata({
               clic costringerebbe a riaprirlo ogni volta. */}
           {suoni?.pulsantiera.possibile && (
             <Tasto
+              apreMenu
               acceso={aperto === 'suoni'}
               titolo={t('The server sounds: press one and everyone hears it')}
               premi={() => setAperto(aperto === 'suoni' ? null : 'suoni')}
@@ -990,6 +995,7 @@ export default function OverlayChiamata({
           {quantiAudio > 0 && (
             <span className="relative">
               <Tasto
+                apreMenu
                 acceso={aperto === 'audio'}
                 titolo={t('{quanti} shared audio: volumes and mute', { quanti: quantiAudio })}
                 premi={() => setAperto(aperto === 'audio' ? null : 'audio')}
@@ -1121,12 +1127,22 @@ function Tasto({
   premi,
   acceso = false,
   spento = false,
-  tono = 'normale'
+  tono = 'normale',
+  apreMenu = false
 }: {
   children: React.ReactNode
   titolo: string
   premi: () => void
   acceso?: boolean
+  /**
+   * Questo pulsante apre e chiude un pannello, come le freccette.
+   *
+   * Senza il segno, il clic fuori lo prendeva per un clic altrove: al
+   * `mousedown` il pannello si chiudeva e il `click` che arriva subito dopo lo
+   * riapriva. Riclicca il pulsante e il pannello resta li': era il difetto dei
+   * suoni del server e degli audio condivisi.
+   */
+  apreMenu?: boolean
   /** Presente ma disattivato: si vede che esiste, e il titolo dice perche'. */
   spento?: boolean
   /**
@@ -1161,6 +1177,7 @@ function Tasto({
       onClick={premi}
       title={titolo}
       aria-label={titolo}
+      data-freccia-menu={apreMenu ? '' : undefined}
       className={`flex h-10 w-10 items-center justify-center rounded-[14px] transition-colors ${colore} [&>svg]:h-[18px] [&>svg]:w-[18px]`}
     >
       {children}
