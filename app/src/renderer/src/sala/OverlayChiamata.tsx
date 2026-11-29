@@ -542,7 +542,7 @@ export default function OverlayChiamata({
             title={titoloRiascolto}
             aria-label={riascoltoAttivo ? t('Play it back') : t('Replay off')}
             className={`pointer-events-auto relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
-              riascoltoAttivo ? 'text-testo-2 hover:text-testo' : 'text-testo-3 hover:text-testo-2'
+              riascoltoAttivo ? 'text-testo-2 hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo' : 'text-testo-3 hover:border-bordo hover:bg-fondo-3 hover:text-testo-2'
             }`}
           >
             <Riavvolgi className="h-[18px] w-[18px]" />
@@ -615,8 +615,8 @@ export default function OverlayChiamata({
               aria-label={riascoltoAttivo ? t('Play it back') : t('Replay off')}
               className={`ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
                 riascoltoAttivo
-                  ? 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'
-                  : 'bg-fondo-3/50 text-testo-3 hover:text-testo-2'
+                  ? 'bg-fondo-3 text-testo-2 ring-1 ring-transparent ring-inset hover:bg-bordo hover:text-testo hover:ring-vivo/50'
+                  : 'bg-fondo-3/50 text-testo-3 ring-1 ring-transparent ring-inset hover:bg-fondo-3 hover:text-testo-2 hover:ring-bordo'
               } [&>svg]:h-[18px] [&>svg]:w-[18px]`}
             >
               <Riavvolgi />
@@ -789,7 +789,7 @@ export default function OverlayChiamata({
             onClick={invita}
             title={t('Invite friends into the call')}
             aria-label={t('Invite friends into the call')}
-            className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:bg-fondo-3/95 hover:text-testo"
+            className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo"
           >
             <UtentiPiu className="h-5 w-5" />
           </button>
@@ -1060,7 +1060,7 @@ export default function OverlayChiamata({
           onClick={esci}
           title={t('Leave the call')}
           aria-label={t('Leave the call')}
-          className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl bg-male text-white shadow-xl shadow-black/40 transition-colors hover:bg-male/80 [&>svg]:h-5 [&>svg]:w-5"
+          className="flex size-[calc(var(--spacing)*13+2px)] shrink-0 items-center justify-center rounded-2xl bg-male text-white shadow-xl shadow-black/40 ring-2 ring-transparent transition-[background-color,box-shadow] hover:bg-male/85 hover:ring-white/40 [&>svg]:h-5 [&>svg]:w-5"
         >
           <Esci />
         </button>
@@ -1078,7 +1078,7 @@ export default function OverlayChiamata({
         onClick={schermoIntero.alterna}
         title={schermoIntero.attivo ? t('Back to the columns') : t('Full screen')}
         aria-label={schermoIntero.attivo ? t('Back to the columns') : t('Full screen')}
-        className="pointer-events-auto absolute right-5 bottom-6 hidden text-testo-3 transition-colors hover:text-testo md:block [&>svg]:h-5 [&>svg]:w-5"
+        className="pointer-events-auto absolute right-4 bottom-5 hidden rounded-lg p-1 text-testo-3 transition-colors hover:bg-fondo-3 hover:text-testo md:block [&>svg]:h-5 [&>svg]:w-5"
       >
         {schermoIntero.attivo ? <SchermoNormale /> : <SchermoIntero />}
       </button>
@@ -1155,9 +1155,9 @@ function Tasto({
   tono?: 'normale' | 'male' | 'attenzione'
 }): React.JSX.Element {
   const colore = spento
-    ? 'bg-fondo-3/50 text-testo-3 hover:text-testo-2'
+    ? 'bg-fondo-3/50 text-testo-3 hover:bg-fondo-3 hover:text-testo-2 hover:ring-bordo'
     : tono === 'male'
-      ? 'bg-male/90 text-white hover:bg-male'
+      ? 'bg-male/90 text-white hover:bg-male hover:ring-white/50'
       : tono === 'attenzione'
         ? // Bordo pieno, fondo appena velato, simbolo pieno.
           //
@@ -1167,10 +1167,10 @@ function Tasto({
           // avvertimento si legge dal contorno e dal simbolo, che restano
           // pieni, mentre il fondo resta un velo - cosi' il pulsante si nota
           // senza urlare, e sotto ci si vede ancora la forma degli altri.
-          'border border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/20'
+          'border border-attenzione bg-attenzione/10 text-attenzione hover:bg-attenzione/30'
       : acceso
-        ? 'bg-vivo/20 text-vivo hover:bg-vivo/30'
-        : 'bg-fondo-3 text-testo-2 hover:bg-fondo-3/70 hover:text-testo'
+        ? 'bg-vivo/20 text-vivo hover:bg-vivo/35 hover:ring-vivo/60'
+        : 'bg-fondo-3 text-testo-2 hover:bg-bordo hover:text-testo hover:ring-vivo/50'
 
   return (
     <button
@@ -1178,7 +1178,7 @@ function Tasto({
       title={titolo}
       aria-label={titolo}
       data-freccia-menu={apreMenu ? '' : undefined}
-      className={`flex h-10 w-10 items-center justify-center rounded-[14px] transition-colors ${colore} [&>svg]:h-[18px] [&>svg]:w-[18px]`}
+      className={`flex h-10 w-10 items-center justify-center rounded-[14px] ring-1 ring-transparent ring-inset transition-[color,background-color,box-shadow] ${colore} [&>svg]:h-[18px] [&>svg]:w-[18px]`}
     >
       {children}
     </button>
@@ -1215,7 +1215,7 @@ function ConFreccia({
           title={etichetta}
           aria-label={etichetta}
           className={`absolute -bottom-0.5 left-1/2 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-bordo bg-fondo-2 transition-colors ${
-            aperto ? 'text-vivo' : 'text-testo-3 hover:text-testo'
+            aperto ? 'border-vivo/60 text-vivo hover:bg-vivo/20' : 'text-testo-3 hover:border-vivo/60 hover:bg-fondo-3 hover:text-testo'
           }`}
         >
           <Su className="h-3 w-3" />
@@ -1402,7 +1402,7 @@ function MenuCondivisioni({
               onClick={() => modifica(schermo.id)}
               title={t('Settings of {nome} — quality, audio, source', { nome: schermo.etichetta })}
               aria-label={t('Settings of {nome}', { nome: schermo.etichetta })}
-              className="shrink-0 text-testo-3 hover:text-testo"
+              className="-m-1 shrink-0 rounded-md p-1 text-testo-3 transition-colors hover:bg-bordo hover:text-testo"
             >
               <Ingranaggio className="h-4 w-4" />
             </button>
@@ -1410,7 +1410,7 @@ function MenuCondivisioni({
               onClick={() => smetti(schermo.id)}
               title={t('Stop sharing {nome}', { nome: schermo.etichetta })}
               aria-label={t('Stop sharing {nome}', { nome: schermo.etichetta })}
-              className="shrink-0 text-male hover:opacity-80"
+              className="-m-1 shrink-0 rounded-md p-1 text-male transition-colors hover:bg-male/20"
             >
               <SchermoStop className="h-4 w-4" />
             </button>
@@ -1546,8 +1546,8 @@ function RigaAudio({
           disabled={staccato}
           title={muto ? t('Unmute {nome}', { nome }) : t('Mute {nome}', { nome })}
           aria-label={muto ? t('Unmute {nome}', { nome }) : t('Mute {nome}', { nome })}
-          className={`shrink-0 disabled:opacity-40 ${
-            muto || staccato ? 'text-male' : 'text-testo-3 hover:text-testo'
+          className={`-m-1 shrink-0 rounded-md p-1 transition-colors disabled:opacity-40 ${
+            muto || staccato ? 'text-male hover:bg-male/20' : 'text-testo-3 hover:bg-bordo hover:text-testo'
           }`}
         >
           {muto || staccato ? (
@@ -1568,7 +1568,7 @@ function RigaAudio({
             onClick={chiudi}
             title={t('Stop {nome}', { nome })}
             aria-label={t('Stop {nome}', { nome })}
-            className="shrink-0 text-male hover:opacity-80"
+            className="-m-1 shrink-0 rounded-md p-1 text-male transition-colors hover:bg-male/20"
           >
             <SchermoStop className="h-4 w-4" />
           </button>
@@ -1578,7 +1578,7 @@ function RigaAudio({
             onClick={riapri}
             title={t('Listen to {nome} again', { nome })}
             aria-label={t('Listen to {nome} again', { nome })}
-            className="shrink-0 text-ok hover:opacity-80"
+            className="-m-1 shrink-0 rounded-md p-1 text-ok transition-colors hover:bg-ok/20"
           >
             <SchermoCondividi className="h-4 w-4" />
           </button>

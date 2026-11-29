@@ -10,6 +10,7 @@ import {
   Cuffie,
   CuffieSpente,
   Esci,
+  Giu,
   Microfono,
   MicrofonoSpento,
   SchermoCondividi
@@ -559,21 +560,29 @@ function Scatola({
         onClick={premi}
         title={titolo}
         aria-label={titolo}
-        className={`flex h-8 w-full items-center justify-center rounded-lg border shadow-md shadow-black/45 transition-[color,background-color,border-color,box-shadow] hover:shadow-lg hover:shadow-black/55 ${colore} [&>svg]:h-4 [&>svg]:w-4`}
+        className={`flex h-8 w-full items-center justify-center border shadow-md shadow-black/45 transition-[color,background-color,border-color,box-shadow] hover:shadow-lg hover:shadow-black/55 ${
+          secondario ? 'rounded-l-lg' : 'rounded-lg'
+        } ${colore} [&>svg]:h-4 [&>svg]:w-4`}
       >
         {children}
       </button>
-      {/* Nell'angolo e non di fianco: una colonna a parte accanto al microfono
-          spezzava la fila di scatole tutte uguali, che e' proprio la cosa che
-          le rende leggibili di sfuggita. */}
+      {/* La freccetta e' la seconda meta' dello stesso pulsante, separata da
+          una riga, e non un quadratino appeso all'angolo.
+
+          Appesa all'angolo era larga quattordici pixel, usciva per meta' dal
+          riquadro - e la striscia dei comandi, che ha `overflow-hidden`, gliene
+          tagliava un pezzo - e si sovrapponeva al pulsante accanto: due cose
+          che si compenetrano non si leggono come due comandi. Qui ha la sua
+          altezza piena, il bordo in comune e una freccia vera, e la fila resta
+          di scatole tutte uguali. */}
       {secondario && (
         <button
           onClick={secondario.premi}
           title={secondario.titolo}
           aria-label={secondario.titolo}
-          className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-md border border-bordo bg-fondo-2 text-testo-3 transition-colors hover:border-testo-3/60 hover:bg-bordo hover:text-testo"
+          className={`flex h-8 w-5 shrink-0 items-center justify-center rounded-r-lg border border-l-0 shadow-md shadow-black/45 transition-[color,background-color,border-color] ${colore}`}
         >
-          <span className="text-[calc(8px*var(--pt-testo-scala))] leading-none">▾</span>
+          <Giu className="h-3.5 w-3.5 opacity-80" />
         </button>
       )}
     </span>

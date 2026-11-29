@@ -923,8 +923,10 @@ input:is(
  */
 .cantiere::after {
   /* Quanto entrano le righette, e quanto restano piene prima di spegnersi. */
-  --fascia: 17px;
-  --pieno: 3px;
+  /* 17 erano troppe: le righe entravano quasi un centimetro e si leggevano
+     come un tratteggio sul riquadro invece che come la sua cornice. */
+  --fascia: 12px;
+  --pieno: 4px;
   /* La sfumatura di un lato, scritta una volta e letta dai quattro. */
   --spegne: #000 0, #000 var(--pieno), rgb(0 0 0 / 0.28) 45%, transparent var(--fascia);
 
@@ -934,8 +936,11 @@ input:is(
   border-radius: inherit;
   background: repeating-linear-gradient(
     45deg,
-    var(--color-attenzione) 0 2px,
-    transparent 2px 7.5px
+    /* Tre pixel e non due: a due, sfumate verso l'interno, le righe si
+       perdevano a meta' strada. Il passo cresce con loro per lasciare lo
+       stesso respiro fra una riga e l'altra. */
+    var(--color-attenzione) 0 3px,
+    transparent 3px 9px
   );
   -webkit-mask:
     linear-gradient(to bottom, var(--spegne)) top / 100% var(--fascia) no-repeat,

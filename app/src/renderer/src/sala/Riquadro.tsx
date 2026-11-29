@@ -910,7 +910,7 @@ export default function Riquadro({
             }}
             title={t('Stop sharing')}
             aria-label={t('Stop sharing')}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-male/90 px-2.5 text-xs font-medium text-white shadow-lg shadow-black/40 backdrop-blur-sm transition-colors hover:bg-male"
+            className="flex h-8 items-center gap-1.5 rounded-lg bg-male/90 px-2.5 text-xs font-medium text-white shadow-lg shadow-black/40 ring-1 ring-transparent backdrop-blur-sm transition-[background-color,box-shadow] hover:bg-male hover:ring-white/50"
           >
             <SchermoStop className="h-4 w-4" />
             {t('Stop')}
@@ -981,7 +981,7 @@ function Comando({
       onClick={premi}
       title={titolo}
       aria-label={titolo}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-black/55 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/80 hover:text-white"
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-black/55 text-white/85 ring-1 ring-transparent backdrop-blur-sm transition-[color,background-color,box-shadow] hover:bg-black/85 hover:text-white hover:ring-white/50"
     >
       {children}
     </button>

@@ -187,10 +187,14 @@ export default function PopupProfilo({
       // all'angolo opposto dello schermo rispetto al dito che l'ha chiamato e'
       // un pannellino che sembra comparso da solo.
       //
-      // I 4.5rem sono i 4 della riga piu' mezzo di stacco. Il `left-3` e' la
-      // stessa imbottitura del gruppo di sinistra: il pannello si allinea al
-      // ritratto invece di galleggiare accanto.
-      className="menu-comparsa absolute top-3 right-3 left-3 z-50 rounded-xl border border-bordo bg-fondo-2 p-3 shadow-xl shadow-black/50 sm:top-[4.5rem] sm:right-auto sm:left-3 sm:w-64"
+      // Combacia con la colonna dei canali che sta sotto: stesso angolo in
+      // alto a sinistra, stessa larghezza. Sfalsato di qualche pixel - com'era
+      // con `left-3`, `w-64` e 4.5rem - la colonna spuntava da sopra e da
+      // sinistra, e due lastre quasi sovrapposte si leggono come un errore.
+      // La riga degli spazi e' `h-16` e il guscio dei pannelli ha `p-2`: 18
+      // unita' dall'alto, 2 da sinistra, e la colonna e' `w-60`. In unita' di
+      // spaziatura e non in rem, cosi' seguono la densita' come la colonna.
+      className="menu-comparsa absolute top-3 right-3 left-3 z-50 rounded-xl border border-bordo bg-fondo-2 p-3 shadow-xl shadow-black/50 sm:top-[calc(var(--spacing)*18)] sm:right-auto sm:left-2 sm:w-60"
     >
       <div className="flex items-center gap-3 pb-3">
         <span className="relative shrink-0">
