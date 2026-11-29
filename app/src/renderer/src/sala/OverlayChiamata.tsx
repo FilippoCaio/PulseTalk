@@ -631,7 +631,7 @@ export default function OverlayChiamata({
               onClick={tornaAiServer}
               title={t('Back to servers and channels')}
               aria-label={t('Back to servers and channels')}
-              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:text-testo md:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 text-testo-2 shadow-xl shadow-black/40 backdrop-blur transition-colors hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo md:hidden"
             >
               <Giu className="h-5 w-5 rotate-90" />
             </button>
@@ -649,7 +649,7 @@ export default function OverlayChiamata({
                 insieme.aperta ? t('Close watch and listen together') : t('Watch and listen together')
               }
               className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
-                insieme.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
+                insieme.aperta ? 'border-vivo/40 bg-vivo/10 text-vivo hover:bg-vivo/20' : 'text-testo-2 hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo'
               }`}
             >
               <Video className="h-5 w-5" />
@@ -671,7 +671,7 @@ export default function OverlayChiamata({
               }
               aria-label={trascrizione.aperta ? t('Close Auto Writer') : t('Auto Writer')}
               className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
-                trascrizione.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
+                trascrizione.aperta ? 'border-vivo/40 bg-vivo/10 text-vivo hover:bg-vivo/20' : 'text-testo-2 hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo'
               }`}
             >
               <Sottotitoli className="h-5 w-5" />
@@ -688,7 +688,7 @@ export default function OverlayChiamata({
               title={chat.aperta ? t('Close the channel chat') : t('Open the channel chat')}
               aria-label={chat.aperta ? t('Close the channel chat') : t('Open the channel chat')}
               className={`flex h-10 w-10 items-center justify-center rounded-2xl border border-bordo bg-fondo-2/95 shadow-xl shadow-black/40 backdrop-blur transition-colors ${
-                chat.aperta ? 'text-vivo' : 'text-testo-3 hover:text-testo'
+                chat.aperta ? 'border-vivo/40 bg-vivo/10 text-vivo hover:bg-vivo/20' : 'text-testo-2 hover:border-vivo/50 hover:bg-fondo-3 hover:text-testo'
               }`}
             >
               <Fumetto className="h-5 w-5" />

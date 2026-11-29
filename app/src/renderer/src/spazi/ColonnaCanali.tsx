@@ -401,7 +401,7 @@ function RigaCanale({
             onClick={esci}
             title={t('Leave the voice channel')}
             aria-label={t('Leave the voice channel')}
-            className="shrink-0 text-male opacity-0 group-hover:opacity-100"
+            className="-my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-male opacity-0 transition-colors group-hover:opacity-100 hover:bg-male/20 hover:ring-1 hover:ring-male/50 focus-visible:opacity-100"
           >
             <Esci className="h-4 w-4" />
           </button>
