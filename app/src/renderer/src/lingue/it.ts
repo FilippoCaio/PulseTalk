@@ -1709,8 +1709,6 @@ const it: Dizionario = {
     'L’app esce con inglese e italiano. Il resto lo aggiunge chi tiene il server, senza aspettare una versione nuova.',
   'the assistant bot does not have access and permission to write in this channel':
     'il bot assistente non ha accesso e permesso di scrivere in questo canale',
-  'The audio mode applies the next time the microphone comes on: switch it off and on again from the bar.':
-    'Il modo dell’audio si applica alla prossima accensione del microfono: spegnilo e riaccendilo dalla barra.',
   'the audio of {nome}': 'l’audio di {nome}',
   'The authorisation code is missing.': 'Manca il codice di autorizzazione.',
   'The beginning of': 'L’inizio di',
@@ -2548,7 +2546,31 @@ const it: Dizionario = {
   'YouTube refused the player (error {codice}).':
     'YouTube ha rifiutato il player (errore {codice}).',
   'Zoom': 'Zoom',
-  'Zoom 100%': 'Zoom 100%'
+  'Zoom 100%': 'Zoom 100%',
+  "“Listen to this device” is on for {nome} in Windows sound settings: your microphone can end up in the shared audio, and everyone would hear you twice. Turn it off if they do.": "«Ascolta questo dispositivo» è attivo per {nome} nelle impostazioni audio di Windows: il tuo microfono può finire nell’audio condiviso, e tutti ti sentirebbero due volte. Disattivalo se succede.",
+  "{nome} is playing sound: if it sends your microphone to the speakers, it ends up in the shared audio and everyone will hear you twice.": "{nome} sta riproducendo audio: se manda il tuo microfono alle casse, finisce nell’audio condiviso e tutti ti sentiranno due volte.",
+  "A small neural network (RNNoise) cleans the voice before it leaves: it also removes the noises that come and go, like typing. If it cannot start, the standard filter takes over.": "Una piccola rete neurale (RNNoise) pulisce la voce prima che parta: toglie anche i rumori che vanno e vengono, come la tastiera. Se non riesce a partire, subentra il filtro standard.",
+  "Automatic": "Automatica",
+  "Changes apply right away, even during a call.": "Le modifiche valgono subito, anche durante una chiamata.",
+  "Deafen is on: the microphone will turn on when you turn deafen off.": "La sordina è attiva: il microfono si accenderà quando la togli.",
+  "noise removed by AI": "rumore tolto dall’IA",
+  "Noise suppression": "Soppressione del rumore",
+  "noise suppressor (RNNoise) could not start: using the standard filter": "il soppressore del rumore (RNNoise) non è partito: si usa il filtro standard",
+  "Nothing removed: the microphone as it is. For instruments, or for a microphone that is already clean.": "Non si toglie niente: il microfono così com’è. Per gli strumenti, o per un microfono già pulito.",
+  "Standard": "Standard",
+  "Strong (AI)": "Forte (IA)",
+  "System audio is already being shared by another share.": "L’audio di sistema è già condiviso da un’altra condivisione.",
+  "The audio of this application is already being shared by another share.": "L’audio di questa applicazione è già condiviso da un’altra condivisione.",
+  "The browser filter: good on steady noise such as fans and hiss, it lets typing and clicks through.": "Il filtro del browser: bravo sui rumori costanti come ventole e soffio, lascia passare tastiera e clic.",
+  "The microphone is not open in the call, so there is nothing to whisper with.": "Il microfono non è aperto nella chiamata, quindi non c’è niente con cui sussurrare.",
+  "The mode decides: off right now, because a filter built for voices takes an instrument for noise.": "Decide il modo: adesso spenta, perché un filtro fatto per le voci scambia uno strumento per rumore.",
+  "The mode decides: strong right now. It removes keyboard, mouse, fans and voices in the background, and leaves yours.": "Decide il modo: adesso forte. Toglie tastiera, mouse, ventole e voci in sottofondo, e lascia la tua.",
+  "This browser cannot leave the call out of the whole screen’s sound, and sending it would make everyone hear themselves. The screen is shared without sound: share a tab or a window to send its audio.": "Questo browser non sa togliere la chiamata dall’audio dello schermo intero, e mandarlo farebbe sentire a tutti la propria voce. Lo schermo viene condiviso senza suono: condividi una scheda o una finestra per mandarne l’audio.",
+  "This share goes out without sound: you are already sharing the sound of a whole screen, and a second one would send it twice.": "Questa condivisione parte senza audio: stai già condividendo l’audio di uno schermo intero, e una seconda lo manderebbe due volte.",
+  "You are already sharing the sound of a whole screen. Stop that share first: two would send the same sound twice.": "Stai già condividendo l’audio di uno schermo intero. Ferma prima quella condivisione: due manderebbero lo stesso suono due volte.",
+  "microphone could not be connected at 48 kHz: reopening at the native rate with the standard filter": "il microfono non si collega a 48 kHz: si riapre alla frequenza nativa con il filtro standard",
+  "microphone disconnected: switching to the system default": "microfono scollegato: si passa a quello predefinito di sistema",
+  "the system default microphone could not be opened either": "non si è potuto aprire nemmeno il microfono predefinito di sistema"
 }
 
 export default it

@@ -1,6 +1,6 @@
 {
   "name": "pulse-talk",
-  "version": "0.11.115",
+  "version": "0.11.116",
   "description": "Voce, video e schermo senza i tetti di Discord, sul tuo NAS",
   "type": "module",
   "main": "./out/main/index.js",
@@ -48,6 +48,7 @@
     "@capacitor/browser": "6.0.6",
     "@capacitor/core": "6.2.1",
     "@capacitor/preferences": "6.0.4",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "electron-updater": "^6.8.9"
   }
 }

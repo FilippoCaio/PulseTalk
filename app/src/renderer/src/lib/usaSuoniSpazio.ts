@@ -4,6 +4,7 @@ import type { LimitiSuoni, SuonoSpazio } from '@shared/tipi'
 import { ErroreApi, type Api } from './api'
 import { illeggibile, preparaSuono, TroppoGrosso } from './taglioSuono'
 import { frase } from './usaLingua'
+import { seguiUscita } from './uscitaAudio'
 
 /**
  * La pulsantiera: i suoni dello spazio, e il modo di farli sentire a tutti.
@@ -225,7 +226,13 @@ let contesto: AudioContext | null = null
 
 function prendiContesto(): AudioContext | null {
   try {
-    contesto ??= new AudioContext()
+    if (!contesto) {
+      contesto = new AudioContext()
+      // Come per `suoni.ts`: sul dispositivo della chiamata, cosi' la
+      // pulsantiera resta dentro al riferimento della cancellazione dell'eco
+      // invece di uscire dalle casse e rientrare dal microfono.
+      seguiUscita(contesto)
+    }
     if (contesto.state === 'suspended') void contesto.resume()
     return contesto
   } catch {

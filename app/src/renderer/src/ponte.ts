@@ -1,5 +1,6 @@
 import {
   IMPOSTAZIONI_INIZIALI,
+  SOPPRESSIONI_RUMORE,
   type AvvisoDiretto,
   type InformazioniClient,
   type Impostazioni,
@@ -367,6 +368,23 @@ function ponteBrowser(): Ponte {
       salvate = JSON.parse((await leggiGrezzo(CHIAVE)) ?? '{}')
     } catch {
       // Un valore illeggibile non deve impedire di entrare in una stanza.
+    }
+    if (!salvate || typeof salvate !== 'object') salvate = {}
+    // Come fa il processo principale per il desktop (vedi
+    // `main/impostazioni.ts`): un valore che questa versione non conosce —
+    // scritto da una versione futura, o a mano — non deve arrivare alla
+    // catena del microfono, che non saprebbe cosa farne. Si torna ad `auto`.
+    if (
+      salvate.soppressioneRumore !== undefined &&
+      !SOPPRESSIONI_RUMORE.includes(salvate.soppressioneRumore)
+    ) {
+      salvate.soppressioneRumore = 'auto'
+    }
+    if (
+      salvate.cancellazioneEco !== undefined &&
+      !['auto', 'accesa', 'spenta'].includes(salvate.cancellazioneEco)
+    ) {
+      salvate.cancellazioneEco = 'auto'
     }
     return riallinea(
       {

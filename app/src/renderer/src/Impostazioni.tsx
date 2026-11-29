@@ -3,6 +3,7 @@ import type {
   AtlanteBocca,
   Impostazioni,
   ModoAudioSistema,
+  SoppressioneRumore,
   PosizioneStriscia,
   Sessione,
   StatoEmail,
@@ -24,8 +25,8 @@ import { ponte } from './ponte'
 import { fraseAggiornamento } from './lib/usaAggiornamenti'
 import { A_TEMPO, DURATE, quantoManca, STATI } from './PopupProfilo'
 import { frase, usaT } from './lib/usaLingua'
-import { avviaProva, type Prova } from './lib/provaMicrofono'
 import { usaMisuratore } from './lib/misuratoreMicrofono'
+import { soppressoreAttivo, suCambioCatena, type SoppressoreAttivo } from './lib/microfono'
 import { nomeTasto } from './lib/usaPremiPerParlare'
 import { PASSO_BOCCA_MS, passoBocca } from './lib/vociAttive'
 import { SUONI_DI_SERIE } from './lib/bocche'
@@ -184,7 +185,25 @@ export default function PannelloImpostazioni({
   )
 
   const profilo = PROFILI_AUDIO[impostazioni.modoAudio]
+  const soppressore = usaSoppressoreAttivo()
   const eco = impostazioni.cancellazioneEco ?? 'auto'
+  const rumore: SoppressioneRumore = impostazioni.soppressioneRumore ?? 'auto'
+  // Cosa fa davvero adesso, con `auto` risolto dal modo: e' cio' che la riga
+  // «adesso:» deve dire, non il nome dell'interruttore.
+  const rumoreVoluto: Exclude<SoppressioneRumore, 'auto'> =
+    rumore === 'auto' ? (profilo.soppressioneRumore ? 'forte' : 'spenta') : rumore
+  // E con un microfono aperto, quello che e' partito davvero: RNNoise puo' non
+  // caricarsi e lasciare il posto al filtro standard, e la riga deve dire
+  // quello che sentono gli altri, non quello che si e' chiesto. Senza catena
+  // resta la previsione.
+  const rumoreAdesso: Exclude<SoppressioneRumore, 'auto'> =
+    soppressore === 'rnnoise'
+      ? 'forte'
+      : soppressore === 'chromium'
+        ? 'standard'
+        : soppressore === 'nessuno'
+          ? 'spenta'
+          : rumoreVoluto
 
   return (
     <div
@@ -284,6 +303,12 @@ export default function PannelloImpostazioni({
                     soglia={impostazioni.sogliaMicrofono ?? 0}
                     cambiaSoglia={(v) => void salva({ sogliaMicrofono: v })}
                     inChiamata={inChiamata}
+                    come={{
+                      modo: impostazioni.modoAudio,
+                      eco: impostazioni.cancellazioneEco ?? 'auto',
+                      rumore: impostazioni.soppressioneRumore ?? 'auto',
+                      guadagno: impostazioni.volumeMicrofono ?? 1
+                    }}
                   />
 
                   <Interruttore
@@ -392,9 +417,7 @@ export default function PannelloImpostazioni({
                       l'unica delle tre che ha un motivo chiaro per essere
                       girata al contrario di cio' che il modo decide: cuffie
                       chiuse in riunione (spenta), casse accese mentre si suona
-                      (accesa). Rumore e guadagno restano dentro al modo — tre
-                      interruttori sarebbero tre modi di rompersi l'audio senza
-                      poi sapere quale. */}
+                      (accesa). Il guadagno resta dentro al modo. */}
                   <Campo
                     etichetta={t('Echo cancellation')}
                     aiuto={
@@ -434,20 +457,74 @@ export default function PannelloImpostazioni({
                     </div>
                   </Campo>
 
+                  {/* La soppressione del rumore fuori dal modo anche lei, e
+                      per una ragione sola: prima c'era solo il filtro di
+                      Chromium, che toglie la ventola e lascia passare intera la
+                      tastiera, e chi se ne lamentava non aveva niente da
+                      girare. Quattro scelte e non due perche' i due filtri
+                      sono davvero diversi: quello forte toglie di piu' e costa
+                      un po' di processore, quello standard e' quello di
+                      sempre. */}
+                  <Campo
+                    etichetta={t('Noise suppression')}
+                    aiuto={
+                      rumore === 'auto'
+                        ? profilo.soppressioneRumore
+                          ? t('The mode decides: strong right now. It removes keyboard, mouse, fans and voices in the background, and leaves yours.')
+                          : t('The mode decides: off right now, because a filter built for voices takes an instrument for noise.')
+                        : rumore === 'forte'
+                          ? t('A small neural network (RNNoise) cleans the voice before it leaves: it also removes the noises that come and go, like typing. If it cannot start, the standard filter takes over.')
+                          : rumore === 'standard'
+                            ? t('The browser filter: good on steady noise such as fans and hiss, it lets typing and clicks through.')
+                            : t('Nothing removed: the microphone as it is. For instruments, or for a microphone that is already clean.')
+                    }
+                  >
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(
+                        [
+                          ['auto', frase('Automatic')],
+                          ['forte', frase('Strong (AI)')],
+                          ['standard', frase('Standard')],
+                          ['spenta', frase('Off')]
+                        ] as [SoppressioneRumore, string][]
+                      ).map(([valore, nome]) => (
+                        <button
+                          key={valore}
+                          onClick={() => void salva({ soppressioneRumore: valore })}
+                          className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                            rumore === valore
+                              ? 'border-vivo bg-vivo/10 text-testo'
+                              : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
+                          }`}
+                        >
+                          {nome}
+                        </button>
+                      ))}
+                    </div>
+                  </Campo>
+
                   <Numero come="p">
                     {t('now:')} {bitrateLeggibile(profilo.bitrate)} ·{' '}
                     {profilo.stereo ? t('stereo') : t('mono')} ·{' '}
-                    {profilo.soppressioneRumore ? t('noise suppressed') : t('no filter')} ·{' '}
+                    {rumoreAdesso === 'forte'
+                      ? t('noise removed by AI')
+                      : rumoreAdesso === 'standard'
+                        ? t('noise suppressed')
+                        : t('no filter')}{' '}
+                    ·{' '}
                     {(eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa')
                       ? t('echo cancelled')
                       : t('echo untouched')}
                   </Numero>
 
+                  {/* Qui c'era un avviso: «il modo vale dalla prossima
+                      accensione del microfono». Non e' piu' vero: la sessione
+                      porta in onda i cambi da sola, infilando la catena nuova
+                      nella stessa traccia (vedi `aggiornaMicrofono`). */}
                   {inChiamata && (
-                    <Avviso tono="neutro">
-                      {t('The audio mode applies the next time the microphone comes on: switch it off and on again from the bar.'
-                      )}
-                    </Avviso>
+                    <Didascalia className="block leading-snug">
+                      {t('Changes apply right away, even during a call.')}
+                    </Didascalia>
                   )}
                 </Sezione>
 
@@ -1952,12 +2029,29 @@ function primaRiga(note: string): string {
  * Durante una chiamata non si apre nessun microfono nuovo: si legge quello che
  * sta gia' trasmettendo. Vedi lib/misuratoreMicrofono.ts.
  */
+/**
+ * Chi toglie il rumore nella catena in onda, tenuto al passo.
+ *
+ * `soppressoreAttivo` e' una lettura, non uno stato: senza riascoltarla a ogni
+ * cambio di catena la riga «adesso:» resterebbe ferma su com'era all'apertura
+ * del pannello. `null` fuori dalla chiamata.
+ */
+function usaSoppressoreAttivo(): SoppressoreAttivo | null {
+  const [valore, setValore] = useState<SoppressoreAttivo | null>(() => soppressoreAttivo())
+  useEffect(() => {
+    setValore(soppressoreAttivo())
+    return suCambioCatena(() => setValore(soppressoreAttivo()))
+  }, [])
+  return valore
+}
+
 function ProvaMicrofono({
   dispositivoId,
   dispositivoNome,
   soglia,
   cambiaSoglia,
-  inChiamata = false
+  inChiamata = false,
+  come
 }: {
   dispositivoId: string | null
   dispositivoNome: string | null
@@ -1965,21 +2059,39 @@ function ProvaMicrofono({
   cambiaSoglia: (valore: number) => void
   /** Con una chiamata aperta il misuratore parte da solo e non chiede niente. */
   inChiamata?: boolean
+  /**
+   * Come apre il microfono la chiamata: la prova fuori dalla chiamata lo apre
+   * uguale, cosi' la soglia messa qui e' la soglia che vale di la'.
+   */
+  come?: Parameters<typeof usaMisuratore>[4]
 }): React.JSX.Element {
   const { t } = usaT()
   const [acceso, setAcceso] = useState(inChiamata)
   const [ritorno, setRitorno] = useState(false)
   const barra = useRef<HTMLDivElement | null>(null)
   const spia = useRef<HTMLSpanElement | null>(null)
-  const prova = useRef<Prova | null>(null)
 
-  const { misuratore, errore } = usaMisuratore(acceso, dispositivoId, dispositivoNome, soglia)
+  const { misuratore, errore } = usaMisuratore(
+    acceso,
+    dispositivoId,
+    dispositivoNome,
+    soglia,
+    come,
+    inChiamata
+  )
 
   // In chiamata il misuratore e' sempre acceso: il microfono e' gia' aperto,
   // e chiedere di premere "prova" per guardare una barra che potrebbe gia'
   // muoversi sarebbe un passaggio inventato.
+  //
+  // E una prova lasciata accesa quando la chiamata parte si chiude: il
+  // misuratore passa alla catena della chiamata (vedi `usaMisuratore`), e il
+  // ritorno in cuffia si spegne — da li' in poi ci si sentirebbe due volte.
+  // Finita la chiamata la barra si spegne con lei, invece di riaprire da sola
+  // un microfono di prova che nessuno ha chiesto.
   useEffect(() => {
-    if (inChiamata) setAcceso(true)
+    setAcceso(inChiamata)
+    if (inChiamata) setRitorno(false)
   }, [inChiamata])
 
   /**
@@ -1987,31 +2099,17 @@ function ProvaMicrofono({
    *
    * Dentro una chiamata mandarsi il proprio microfono in cuffia vorrebbe dire
    * sentirsi due volte — e con le casse accese, fischiare.
+   *
+   * Dallo stesso microfono di prova della barra (`misuratore.sentiti`), e non
+   * da un secondo getUserMedia aperto apposta come prima: due catture dello
+   * stesso dispositivo, e il ritorno che si sentiva non era la voce che la
+   * barra misurava. Il misuratore della chiamata non ha `sentiti`, e qui non
+   * succede niente.
    */
   useEffect(() => {
-    if (inChiamata || !acceso) return
-    let vivo = true
-    void avviaProva(dispositivoId, dispositivoNome)
-      .then((nuova) => {
-        if (!vivo) return void nuova.chiudi()
-        prova.current = nuova
-        nuova.sentiti(ritorno)
-      })
-      .catch(() => {
-        // Il misuratore ha gia' detto cosa non va: qui si perde solo il ritorno.
-      })
-    return () => {
-      vivo = false
-      void prova.current?.chiudi()
-      prova.current = null
-    }
-    // Volutamente senza `ritorno`: accenderlo non deve riaprire il dispositivo.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [acceso, dispositivoId, dispositivoNome, inChiamata])
-
-  useEffect(() => {
-    prova.current?.sentiti(ritorno)
-  }, [ritorno])
+    if (inChiamata) return
+    misuratore?.sentiti?.(ritorno)
+  }, [misuratore, ritorno, inChiamata])
 
   // La barra e' logaritmica: la voce parlata sta fra 0.02 e 0.2 di valore
   // efficace, e su una scala lineare quei numeri stanno tutti schiacciati

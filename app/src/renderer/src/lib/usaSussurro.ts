@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RoomEvent, Room, Track, type RemoteParticipant, type Room as Stanza } from 'livekit-client'
+import {
+  AudioPresets,
+  LocalAudioTrack,
+  RoomEvent,
+  Room,
+  Track,
+  type RemoteParticipant,
+  type Room as Stanza
+} from 'livekit-client'
 import type { Api } from './api'
 import { suona } from './suoni'
 import { frase, traduciOra } from './usaLingua'
+import { suCambioCatena, uscitaPerSussurro } from './microfono'
+import { seguiUscitaElemento, uscitaAudio } from './uscitaAudio'
 
 /**
  * Il sussurro: due che parlano fra loro senza uscire dalla chiamata.
@@ -108,25 +118,27 @@ export function usaSussurro(
     /** Spegne il microfono di la' mentre si sussurra, e poi lo rimette. */
     mutoNellaGrande,
     ascoltaAnche,
-    microfonoId,
-    altoparlanteId
+    volume = 1
   }: {
     api: Api | null
     canale: number | null
-    mutoNellaGrande: (attivo: boolean) => void
+    /**
+     * Spegne il microfono della stanza grande (`true`) o lo rimette (`false`).
+     *
+     * All'apertura riceve anche come zittire e riaccendere la traccia della
+     * stanzetta: da quel momento il pulsante del microfono e il push-to-talk
+     * comandano quella, e la stanzetta la accende soltanto la sessione, dopo
+     * aver spento davvero la stanza grande. Va aspettata.
+     */
+    mutoNellaGrande: (attivo: boolean, mutaSussurro?: (muto: boolean) => Promise<void>) => Promise<void> | void
     /** Fa arrivare la voce del sussurro al rilevatore, cosi' la bocca si muove. */
     ascoltaAnche: (identita: string, traccia: MediaStreamTrack | null) => void
     /**
-     * Il microfono scelto nelle impostazioni, e va detto anche qui.
-     *
-     * La stanzetta apre una **seconda** presa sullo stesso dispositivo, con la
-     * catena di serie di livekit invece di quella dell'applicazione. Senza
-     * dirgli quale, prenderebbe quello di sistema — che su un computer con due
-     * microfoni e' quasi sempre l'altro, e il guasto sarebbe «sussurro e non
-     * mi sente».
+     * Quanto forte si sente l'altro, da 0 a 1: il volume generale, e zero
+     * sotto sordina. La sordina e' «non sento nessuno», e il sussurro e'
+     * qualcuno.
      */
-    microfonoId?: string | null
-    altoparlanteId?: string | null
+    volume?: number
   }
 ): Sussurro {
   const [con, setCon] = useState<string | null>(null)
@@ -144,6 +156,13 @@ export function usaSussurro(
   const invitato = useRef<string | null>(null)
   /** Di chi ho passato la voce al rilevatore, per potergliela togliere. */
   const ascoltato = useRef<string | null>(null)
+  /** La traccia che mando nella stanzetta: un'uscita della catena del microfono. */
+  const voce = useRef<LocalAudioTrack | null>(null)
+  /** Smette di seguire la catena e l'uscita audio: chiamate alla chiusura. */
+  const sganci = useRef<(() => void)[]>([])
+  /** Il volume a cui suona l'altro, letto anche da chi attacca l'elemento dopo. */
+  const volumeRef = useRef(volume)
+  volumeRef.current = volume
 
   const manda = useCallback(
     (a: string, cosa: Cosa, n: number): void => {
@@ -171,8 +190,14 @@ export function usaSussurro(
   chiudiTutto.current = (): void => {
     const aperta = stanzetta.current
     stanzetta.current = null
+    for (const sgancia of sganci.current.splice(0)) sgancia()
     orecchio.current?.remove()
     orecchio.current = null
+    // La traccia e' un'uscita in piu' della catena, aperta solo per qui: se
+    // non la si ferma resta un ramo vivo nel grafo audio, che misura e
+    // consuma per nessuno.
+    voce.current?.stop()
+    voce.current = null
     if (ascoltato.current) {
       ascoltaAnche(ascoltato.current, null)
       ascoltato.current = null
@@ -185,7 +210,7 @@ export function usaSussurro(
     // Solo se c'era qualcosa da chiudere: rimettere il microfono di una stanza
     // in cui non si e' mai smesso di parlare lo riaccenderebbe a chi lo aveva
     // spento a mano.
-    if (aperta) mutoNellaGrande(false)
+    if (aperta) void mutoNellaGrande(false)
   }
 
   /**
@@ -202,7 +227,12 @@ export function usaSussurro(
       if (stanzetta.current) return
       try {
         const { gettone, sfuUrl } = await api.apriSussurro(canale, idDi(altro))
-        const dentro = new Room()
+        // L'uscita gia' risolta, la stessa della chiamata: l'id salvato nelle
+        // impostazioni puo' non esistere piu', e la voce dell'altro finiva sul
+        // predefinito di Windows — magari le casse — dove la cancellazione
+        // dell'eco non la conosce e il microfono la riprende.
+        const uscita = uscitaAudio()
+        const dentro = new Room({ audioOutput: uscita ? { deviceId: uscita } : undefined })
         stanzetta.current = dentro
 
         dentro.on(RoomEvent.TrackSubscribed, (traccia) => {
@@ -210,8 +240,11 @@ export function usaSussurro(
           orecchio.current?.remove()
           const elemento = traccia.attach() as HTMLAudioElement
           elemento.style.display = 'none'
+          elemento.volume = Math.max(0, Math.min(1, volumeRef.current))
           document.body.appendChild(elemento)
           orecchio.current = elemento
+          // E la segue se la si cambia mentre si sussurra.
+          sganci.current.push(seguiUscitaElemento(elemento))
           void elemento.play().catch(() => {})
 
           // E la stessa voce anche al rilevatore, sotto il nome vero di chi
@@ -230,15 +263,68 @@ export function usaSussurro(
         dentro.on(RoomEvent.ParticipantDisconnected, () => chiudiTutto.current())
 
         await dentro.connect(sfuUrl, gettone)
-        if (altoparlanteId) {
-          await dentro.switchActiveDevice('audiooutput', altoparlanteId).catch(() => {})
-        }
-        await dentro.localParticipant.setMicrophoneEnabled(
-          true,
-          microfonoId ? { deviceId: { exact: microfonoId } } : undefined
+        if (stanzetta.current !== dentro) return
+
+        // Il microfono NON lo apre LiveKit.
+        //
+        // Lo apriva, con `setMicrophoneEnabled`: una seconda presa sullo
+        // stesso dispositivo, con i valori di serie — senza la soppressione del
+        // rumore scelta, senza cancello, senza guadagno, con l'eco decisa da
+        // LiveKit e non dal profilo. Nel sussurro si sentiva un altro
+        // microfono, e su certi driver il secondo `getUserMedia` faceva
+        // ripartire anche la cancellazione dell'eco del primo.
+        //
+        // Adesso e' un'uscita in piu' della catena che la chiamata ha gia'
+        // aperto, presa dopo cancello, guadagno e limitatore: la stessa voce,
+        // passata dagli stessi filtri.
+        const grezza = uscitaPerSussurro()
+        if (!grezza) throw new Error(frase('The microphone is not open in the call, so there is nothing to whisper with.'))
+        const traccia = new LocalAudioTrack(grezza, undefined, true)
+        voce.current = traccia
+
+        // Si pubblica zittita: la accende la sessione, dopo aver spento la
+        // stanza grande — vedi `sussurroInCorso`. Al contrario, per un attimo
+        // la stessa voce sarebbe uscita da tutte e due.
+        await traccia.mute()
+        await dentro.localParticipant.publishTrack(traccia, {
+          source: Track.Source.Microphone,
+          audioPreset: AudioPresets.speech,
+          dtx: true,
+          red: true
+        })
+        if (stanzetta.current !== dentro) return
+
+        // Quando la catena rinasce — un cambio di microfono, di eco, di
+        // soppressione del rumore mentre si sussurra — l'uscita di prima
+        // muore con lei. Si prende quella nuova e la si scambia dentro alla
+        // stessa traccia, che resta pubblicata e zittita com'era.
+        sganci.current.push(
+          suCambioCatena(() => {
+            const attuale = voce.current
+            if (!attuale || stanzetta.current !== dentro) return
+            const nuova = uscitaPerSussurro()
+            if (!nuova) return
+            const vecchia = attuale.mediaStreamTrack
+            void attuale
+              .replaceTrack(nuova, { userProvidedTrack: true })
+              .then(() => vecchia.stop())
+              .catch(() => nuova.stop())
+          })
         )
 
-        mutoNellaGrande(true)
+        const muta = async (muto: boolean): Promise<void> => {
+          const attuale = voce.current
+          if (!attuale) return
+          if (muto) await attuale.mute()
+          else await attuale.unmute()
+        }
+        await mutoNellaGrande(true, muta)
+        // Spegnere la stanza grande e' un lavoro in coda, e mentre lo si
+        // aspettava il sussurro puo' essersi gia' chiuso — l'altro che
+        // riattacca, un cambio di stanza. Chi l'ha chiuso ha gia' rimesso
+        // tutto a posto: dire «sei col tale» e suonare l'accensione adesso
+        // racconterebbe un sussurro che non c'e'.
+        if (stanzetta.current !== dentro) return
         setCon(altro)
         setInAttesa(false)
         suona('microfonoAcceso')
@@ -247,7 +333,7 @@ export function usaSussurro(
         setErrore(e instanceof Error ? e.message : frase('The whisper did not start.'))
       }
     },
-    [api, canale, microfonoId, altoparlanteId, mutoNellaGrande, ascoltaAnche]
+    [api, canale, mutoNellaGrande, ascoltaAnche]
   )
 
   const chiedi = useCallback(
@@ -356,6 +442,12 @@ export function usaSussurro(
   // finestra: una stanzetta lasciata aperta continuerebbe a mandare il
   // microfono a qualcuno che non c'e' piu' nessuno ad ascoltare.
   useEffect(() => () => chiudiTutto.current(), [])
+
+  // Il volume dell'altro segue quello generale e la sordina anche a sussurro
+  // aperto.
+  useEffect(() => {
+    if (orecchio.current) orecchio.current.volume = Math.max(0, Math.min(1, volume))
+  }, [volume])
 
   // L'attesa non dura per sempre.
   useEffect(() => {

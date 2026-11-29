@@ -19,10 +19,10 @@ import {
 } from '@shared/qualita'
 import type { ModoAudioSistema, Sorgente } from '@shared/tipi'
 import { ponte } from '../ponte'
-import { catturaAudioDiProcesso } from './audioProcesso'
+import { audioDiSistemaInUso, catturaAudioDiProcesso, type AudioDiProcesso } from './audioProcesso'
 import { idDaAprire } from './usaDispositivi'
 import { catturaSchermoAndroid } from './android'
-import { frase } from './usaLingua'
+import { frase, traduciOra } from './usaLingua'
 
 /**
  * Dove i tetti vengono tolti davvero.
@@ -112,6 +112,153 @@ export async function forzaParametri(
 // -- Schermo ------------------------------------------------------------------
 
 /**
+ * L'audio di tutto il sistema e' uno, e va in una condivisione sola.
+ *
+ * Due schermi interi condivisi insieme, ognuno con il suo audio di sistema,
+ * manderebbero due copie dello stesso suono: chi ascolta sente tutto doppio,
+ * sfasato di qualche millesimo. Il processo principale rifiuta la seconda
+ * cattura (vedi `main/audioProcesso.ts`), e qui la si rifiuta prima ancora di
+ * chiederla.
+ *
+ * Il caso che questa regola non deve rompere e' il cambio di schermo di una
+ * condivisione che l'audio di sistema lo ha gia': la cattura nuova parte
+ * *prima* che la vecchia sia spenta, perche' `cambiaSorgente` arriva dopo
+ * `catturaSchermo`. Quindi la cattura dell'audio non si chiede subito: lo
+ * stream esce senza audio, con questo promemoria attaccato, e chi lo riceve
+ * decide. `cambiaSorgente` di quella stessa condivisione spegne la cattura
+ * vecchia e chiede la nuova; qualunque altra condivisione dice a chi condivide
+ * che l'audio di sistema e' gia' altrove.
+ */
+interface AudioDiSistemaRimandato {
+  sorgenteId: string
+  rifiutato?: (errore: string) => void
+  avvisi?: (avvisi: string[]) => void
+}
+const audioRimandato = new WeakMap<MediaStream, AudioDiSistemaRimandato>()
+
+/** Le tracce che portano l'audio di tutto il sistema, per riconoscerle dopo. */
+const tracceDiSistema = new WeakSet<MediaStreamTrack>()
+
+const AUDIO_DI_SISTEMA_OCCUPATO = 'System audio is already being shared by another share.'
+
+/**
+ * Gli avvisi dell'eseguibile, in parole per chi condivide.
+ *
+ * L'eseguibile esclude PulseTalk dall'audio di uno schermo intero, quindi il
+ * microfono che PulseTalk manda in chiamata nella condivisione non c'e'. Ma se
+ * un altro programma lo riproduce — "Ascolta questo dispositivo" di Windows, un
+ * mixer virtuale, il monitor di OBS — quel programma non e' PulseTalk, e la
+ * cattura lo prende: tutti sentono chi condivide due volte, la seconda in
+ * ritardo. Non lo si puo' togliere da qui; lo si puo' dire, con il nome della
+ * cosa da spegnere.
+ */
+function descriviAvvisi(avvisi: string[]): string[] {
+  return avvisi.map((riga) => {
+    const spazio = riga.indexOf(' ')
+    const tipo = spazio < 0 ? riga : riga.slice(0, spazio)
+    const nome = spazio < 0 ? '' : riga.slice(spazio + 1).trim()
+    if (tipo === 'ascolto') {
+      return traduciOra(
+        '“Listen to this device” is on for {nome} in Windows sound settings: your microphone can end up in the shared audio, and everyone would hear you twice. Turn it off if they do.',
+        { nome }
+      )
+    }
+    if (tipo === 'mixer') {
+      return traduciOra(
+        '{nome} is playing sound: if it sends your microphone to the speakers, it ends up in the shared audio and everyone will hear you twice.',
+        { nome }
+      )
+    }
+    return riga
+  })
+}
+
+const CATTURA_AUDIO_FERMATA = 'The application audio capture stopped.'
+
+/** Da un esito riuscito della cattura per processo a una traccia pronta. */
+function accogliAudioDiProcesso(
+  audio: AudioDiProcesso,
+  avvisiAudio?: (avvisi: string[]) => void,
+  audioRifiutato?: (errore: string) => void
+): MediaStreamTrack {
+  preparaTracciaAudioCondivisa(audio.traccia)
+  if (!audio.soloQuestaApplicazione) tracceDiSistema.add(audio.traccia)
+  if (audio.avvisi.length) {
+    ponte.diagnosticaAudio(`avvisi della cattura: ${audio.avvisi.join(' | ')}`)
+    avvisiAudio?.(descriviAvvisi(audio.avvisi))
+  }
+  // L'eseguibile morto per conto suo: la traccia finisce con un 'ended' vero,
+  // e su quello le condivisioni tolgono l'audio o si chiudono (vedi
+  // `ascoltaFineAudio` e `terminata` qui sotto). Questo e' il pezzo che lo
+  // dice a chi condivide, che altrimenti continuerebbe a credere di mandarlo.
+  audio.onFinita(() => {
+    ponte.diagnosticaAudio('la cattura per processo si e fermata da sola')
+    audioRifiutato?.(traduciOra(CATTURA_AUDIO_FERMATA))
+  })
+  return audio.traccia
+}
+
+/**
+ * Il promemoria di `catturaSchermo`, sciolto da chi riceve lo stream.
+ *
+ * `ingressoAttuale` e' l'audio che la condivisione sta mandando adesso. Se e'
+ * l'audio di sistema, il posto e' suo: lo si spegne — il posto si libera
+ * subito, vedi `audioProcesso.ts` — e si chiede la cattura nuova, che finisce
+ * dentro allo stream come se fosse arrivata con lui. Un buco di qualche
+ * decimo nel suono, una volta, cambiando schermo: e' il prezzo di non mandare
+ * mai due copie. Se invece il posto e' di un'altra condivisione, lo si dice.
+ */
+async function sciogliAudioRimandato(
+  stream: MediaStream,
+  ingressoAttuale: MediaStreamTrack | null
+): Promise<void> {
+  const rimandato = audioRimandato.get(stream)
+  if (!rimandato) return
+  audioRimandato.delete(stream)
+
+  if (!ingressoAttuale || !tracceDiSistema.has(ingressoAttuale)) {
+    rimandato.rifiutato?.(traduciOra(AUDIO_DI_SISTEMA_OCCUPATO))
+    return
+  }
+
+  ingressoAttuale.stop()
+  const esito = await catturaAudioDiProcesso(rimandato.sorgenteId)
+  if ('errore' in esito) {
+    ponte.diagnosticaAudio(`cattura per processo non riuscita: ${esito.errore}`)
+    rimandato.rifiutato?.(traduciOra(esito.errore))
+    return
+  }
+  stream.addTrack(accogliAudioDiProcesso(esito.audio, rimandato.avvisi, rimandato.rifiutato))
+}
+
+/**
+ * Una fila per le operazioni di una condivisione.
+ *
+ * Due `cambiaSorgente` sovrapposti — due clic veloci sul selettore — vedevano
+ * tutti e due "nessun audio pubblicato" e ne pubblicavano uno ciascuno: due
+ * tracce ScreenShareAudio per una condivisione sola, cioe' il suono doppio.
+ * In fila, il secondo trova cio' che il primo ha lasciato.
+ */
+function creaFila(): <T>(lavoro: () => Promise<T>) => Promise<T> {
+  let coda: Promise<unknown> = Promise.resolve()
+  return <T>(lavoro: () => Promise<T>): Promise<T> => {
+    const giro = coda.then(lavoro, lavoro)
+    coda = giro.catch(() => {})
+    return giro
+  }
+}
+
+/** Al massimo una traccia audio per stream: le altre si fermano subito. */
+function tieniUnSoloAudio(stream: MediaStream): MediaStreamTrack | null {
+  const tracce = stream.getAudioTracks()
+  for (const extra of tracce.slice(1)) {
+    extra.stop()
+    stream.removeTrack(extra)
+  }
+  return tracce[0] ?? null
+}
+
+/**
  * Chiede a Chromium i pixel dello schermo.
  *
  * Dentro Electron la sorgente e' gia' stata scelta nel nostro selettore, e
@@ -131,7 +278,13 @@ export async function catturaSchermo(
    * suono, e chi condivide lo deve sapere subito invece di scoprirlo quando
    * qualcuno dall'altra parte glielo dice.
    */
-  audioRifiutato?: (errore: string) => void
+  audioRifiutato?: (errore: string) => void,
+  /**
+   * Chiamata con cio' che, sul computer di chi condivide, rimette il suo
+   * microfono dentro all'audio di uno schermo intero — gia' in parole da
+   * mostrare. La condivisione parte lo stesso: e' un avviso, non un errore.
+   */
+  avvisiAudio?: (avvisi: string[]) => void
 ): Promise<MediaStream> {
   // Una scheda di acquisizione o una camera non passano da desktopCapturer:
   // si aprono come un microfono, con il loro id. L'audio di sistema qui non
@@ -180,8 +333,13 @@ export async function catturaSchermo(
   // servizio audio di Windows e la cattura dello schermo sono tre attese
   // indipendenti, e metterle in fila allungava di qualche decimo proprio il
   // momento in cui chi condivide guarda lo schermo e aspetta.
+  //
+  // Tranne quando si tratta di tutto il sistema e una cattura di tutto il
+  // sistema c'e' gia': allora si rimanda, vedi `audioRimandato`.
+  const rimanda =
+    audioDalProcesso && !!sorgente && !sorgente.id.startsWith('window:') && audioDiSistemaInUso()
   const audioInArrivo =
-    audioDalProcesso && sorgente ? catturaAudioDiProcesso(sorgente.id) : null
+    audioDalProcesso && sorgente && !rimanda ? catturaAudioDiProcesso(sorgente.id) : null
 
   let stream: MediaStream
   try {
@@ -195,8 +353,9 @@ export async function catturaSchermo(
         video: vincoliVideo,
         // Nel browser questo diventa la spunta "condividi l'audio". Dentro
         // Electron da qui non passa nessun audio: lo porta `audioInArrivo`.
-        audio: ponte.elettrone || audioSistema === 'niente' ? false : vincoliAudioCondiviso()
-      })
+        audio: ponte.elettrone || audioSistema === 'niente' ? false : vincoliAudioCondiviso(),
+        ...(ponte.elettrone ? {} : opzioniSceltaNelBrowser())
+      } as DisplayMediaStreamOptions)
     }
   } catch (errore) {
     // Senza video la condivisione non c'e', e l'audio partito in parallelo
@@ -214,18 +373,92 @@ export async function catturaSchermo(
   if (audioInArrivo) {
     const esito = await audioInArrivo
     if ('audio' in esito) {
-      stream.addTrack(esito.audio.traccia)
+      stream.addTrack(accogliAudioDiProcesso(esito.audio, avvisiAudio, audioRifiutato))
     } else {
       // Si condivide lo stesso, senza suono: mandare le voci della chiamata
       // dentro alla condivisione sarebbe il male peggiore.
       ponte.diagnosticaAudio(`cattura per processo non riuscita: ${esito.errore}`)
-      audioRifiutato?.(esito.errore)
+      audioRifiutato?.(traduciOra(esito.errore))
     }
   }
 
+  if (rimanda && sorgente) {
+    audioRimandato.set(stream, {
+      sorgenteId: sorgente.id,
+      rifiutato: audioRifiutato,
+      avvisi: avvisiAudio
+    })
+  }
+
+  if (!ponte.elettrone && !ponte.android) scartaAudioDellaChiamata(stream, audioRifiutato)
+
+  tieniUnSoloAudio(stream)
   for (const audio of stream.getAudioTracks()) preparaTracciaAudioCondivisa(audio)
 
   return stream
+}
+
+/**
+ * Le opzioni della finestra di scelta del browser.
+ *
+ * `selfBrowserSurface: 'exclude'` toglie dall'elenco la scheda di PulseTalk:
+ * condividerla vorrebbe dire mandare la chiamata dentro alla chiamata — le
+ * voci, e il riquadro di chi guarda dentro al riquadro. `surfaceSwitching`
+ * spento perche' "condividi invece questa scheda" cambia la sorgente sotto ai
+ * nostri piedi, e con lei l'audio, senza che nessuno qui lo sappia. Gli altri
+ * due chiedono che lo schermo intero e il suo audio di sistema siano fra le
+ * scelte, che Chrome altrimenti puo' nascondere.
+ */
+function opzioniSceltaNelBrowser(): Record<string, string> {
+  return {
+    selfBrowserSurface: 'exclude',
+    systemAudio: 'include',
+    surfaceSwitching: 'exclude',
+    monitorTypeSurfaces: 'include'
+  }
+}
+
+/**
+ * Nel browser, l'audio di uno schermo intero senza `restrictOwnAudio` si butta.
+ *
+ * L'audio di sistema di uno schermo intero e' tutto cio' che esce dal
+ * computer, e questa scheda ci suona dentro le voci della chiamata. Chrome
+ * sa toglierle — `restrictOwnAudio` esclude l'audio del documento che cattura
+ * — ma non tutti i browser e non tutte le versioni lo sanno fare. Dove non lo
+ * fanno, mandare quell'audio vuol dire che ognuno si sente rimandare indietro
+ * la propria voce e sente gli altri due volte: meglio uno schermo muto, detto
+ * chiaramente, che una chiamata inascoltabile per tutti.
+ *
+ * Una scheda o una finestra non hanno questo problema: il loro audio e' solo
+ * il loro, e la scheda di PulseTalk dall'elenco e' gia' tolta da
+ * `selfBrowserSurface`.
+ */
+function scartaAudioDellaChiamata(
+  stream: MediaStream,
+  audioRifiutato?: (errore: string) => void
+): void {
+  const tracce = stream.getAudioTracks()
+  if (!tracce.length) return
+  const video = stream.getVideoTracks()[0]
+  const superficie = (video?.getSettings() as { displaySurface?: string } | undefined)
+    ?.displaySurface
+  if (superficie !== 'monitor') return
+
+  const supportati = navigator.mediaDevices.getSupportedConstraints() as Record<string, unknown>
+  const rispettato = tracce.every(
+    (t) => (t.getSettings() as { restrictOwnAudio?: boolean }).restrictOwnAudio === true
+  )
+  if (supportati.restrictOwnAudio === true && rispettato) return
+
+  for (const t of tracce) {
+    t.stop()
+    stream.removeTrack(t)
+  }
+  audioRifiutato?.(
+    traduciOra(
+      'This browser cannot leave the call out of the whole screen’s sound, and sending it would make everyone hear themselves. The screen is shared without sound: share a tab or a window to send its audio.'
+    )
+  )
 }
 
 /**
@@ -263,8 +496,13 @@ function vincoliAudioCondiviso(): MediaTrackConstraints {
     // Ideale e non esatto: una scheda audio mono esiste, e su quella un
     // `exact: 2` farebbe fallire tutta la cattura — video compreso — invece di
     // consegnare l'unico canale che c'e'.
-    channelCount: { ideal: 2 }
-  }
+    channelCount: { ideal: 2 },
+    // Fuori dall'audio catturato tutto cio' che suona *questa* scheda: le
+    // voci della chiamata. Senza, uno schermo intero le rimanda indietro a
+    // tutti. I tipi di TypeScript non lo conoscono ancora; chi non lo sa
+    // fare lo ignora, e `scartaAudioDellaChiamata` se ne accorge dopo.
+    restrictOwnAudio: true
+  } as MediaTrackConstraints
 }
 
 /**
@@ -471,28 +709,59 @@ export async function pubblicaSoloAudio(
   bitrate: number,
   quandoFinisce?: (idTraccia: string) => void
 ): Promise<SchermoPubblicato> {
-  const tracceAudio = stream.getAudioTracks()
+  const primoAudio = tieniUnSoloAudio(stream)
 
   // Il video si ferma subito: non pubblicarlo basterebbe a non farlo viaggiare,
   // ma lasciarlo vivo terrebbe accesa la cattura dello schermo, con la sua
   // cornice gialla e il suo costo, per niente.
   for (const t of stream.getVideoTracks()) t.stop()
 
-  if (!tracceAudio.length) {
+  if (audioRimandato.has(stream)) {
+    // Una condivisione nuova di solo audio, di tutto il sistema, mentre un'altra
+    // lo sta gia' mandando: senza audio non e' niente, e lo si dice per nome.
+    audioRimandato.delete(stream)
+    for (const t of stream.getTracks()) t.stop()
+    throw new Error(frase(AUDIO_DI_SISTEMA_OCCUPATO))
+  }
+
+  if (!primoAudio) {
     throw new Error(frase('This source gives no audio.'))
   }
 
-  let catena = await creaCatenaAudioCondiviso(tracceAudio[0])
+  // Se qualcosa si rompe fra la catena e la pubblicazione, niente deve restare
+  // acceso: ne' la catena, ne' la cattura dell'audio (che per un processo e'
+  // un eseguibile vero, e per lo schermo intero tiene occupato l'audio di
+  // sistema per tutte le condivisioni dopo), ne' una traccia mezza pubblicata.
+  let catena: CatenaAudioCondiviso
+  try {
+    catena = await creaCatenaAudioCondiviso(primoAudio)
+  } catch (errore) {
+    for (const t of stream.getTracks()) t.stop()
+    throw errore
+  }
   const traccia = new LocalAudioTrack(catena.uscita, undefined, false, catena.contesto)
-  const audio = await stanza.localParticipant.publishTrack(
-    traccia,
-    // Il bitrate scelto nel selettore e' un tetto in piu' sopra al profilo, non
-    // un profilo diverso: chi condivide un podcast puo' spendere meno banda,
-    // ma stereo e senza compressione dei silenzi restano com'erano.
-    opzioniAudioCondiviso(`${PREFISSO_SOLO_AUDIO}${etichetta}`, limiti, bitrate)
-  )
+  let audio: LocalTrackPublication
+  try {
+    audio = await stanza.localParticipant.publishTrack(
+      traccia,
+      // Il bitrate scelto nel selettore e' un tetto in piu' sopra al profilo, non
+      // un profilo diverso: chi condivide un podcast puo' spendere meno banda,
+      // ma stereo e senza compressione dei silenzi restano com'erano.
+      opzioniAudioCondiviso(`${PREFISSO_SOLO_AUDIO}${etichetta}`, limiti, bitrate)
+    )
+  } catch (errore) {
+    // `publishTrack` puo' fallire dopo aver gia' messo la traccia in stanza
+    // (il server che rifiuta a meta'): toglierla non costa niente se non c'e'.
+    await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
+    await catena.chiudi()
+    for (const t of stream.getTracks()) t.stop()
+    throw errore
+  }
 
+  const inFila = creaFila()
+  let streamCorrente = stream
   let chiuso = false
+  let chiusura: Promise<void> | null = null
   let tracciaAscoltata: MediaStreamTrack | null = null
   const terminata = (): void => {
     if (chiuso || tracciaAscoltata !== catena.ingresso) return
@@ -512,14 +781,25 @@ export async function pubblicaSoloAudio(
     catena.guadagno.gain.setTargetAtTime(prossimo, catena.contesto.currentTime, 0.035)
   }
 
-  const chiudi = async (): Promise<void> => {
-    if (chiuso) return
+  /**
+   * Come per lo schermo: la chiusura si segna subito e si fa in fila.
+   *
+   * Prima chiudeva da sola, in parallelo a un `cambiaSorgente` in corso: quello
+   * finiva dopo, scambiava la catena nuova su una traccia gia' tolta e la
+   * lasciava accesa — e con lei la cattura nuova — per nessuno. In fila, la
+   * chiusura trova cio' che il cambio ha lasciato e lo spegne.
+   */
+  const chiudi = (): Promise<void> => {
+    if (chiusura) return chiusura
     chiuso = true
     tracciaAscoltata?.removeEventListener('ended', terminata)
     tracciaAscoltata = null
-    await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
-    await catena.chiudi()
-    for (const t of stream.getTracks()) t.stop()
+    chiusura = inFila(async () => {
+      await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
+      await catena.chiudi()
+      for (const t of streamCorrente.getTracks()) t.stop()
+    })
+    return chiusura
   }
 
   const pubblicato: SchermoPubblicato = {
@@ -540,43 +820,78 @@ export async function pubblicaSoloAudio(
       pubblicato.muto = muto
       applicaVolume()
     },
-    cambiaSorgente: async (nuovoStream, _preset, _limiti, nuovaEtichetta) => {
-      if (chiuso) {
-        for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error(frase('This share has already ended.'))
-      }
+    cambiaSorgente: (nuovoStream, _preset, _limiti, nuovaEtichetta) =>
+      inFila(async () => {
+        if (chiuso) {
+          audioRimandato.delete(nuovoStream)
+          for (const t of nuovoStream.getTracks()) t.stop()
+          throw new Error(frase('This share has already ended.'))
+        }
 
-      // Chromium consegna comunque il video: per una traccia audio non deve
-      // mai arrivare ne' a LiveKit ne' al contatore delle condivisioni video.
-      for (const t of nuovoStream.getVideoTracks()) t.stop()
-      const nuovoIngresso = nuovoStream.getAudioTracks()[0]
-      if (!nuovoIngresso) {
-        for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error(frase('The new source gives no audio.'))
-      }
+        // Chromium consegna comunque il video: per una traccia audio non deve
+        // mai arrivare ne' a LiveKit ne' al contatore delle condivisioni video.
+        for (const t of nuovoStream.getVideoTracks()) t.stop()
 
-      const nuovaCatena = await creaCatenaAudioCondiviso(nuovoIngresso)
-      tracciaAscoltata?.removeEventListener('ended', terminata)
-      try {
-        await traccia.replaceTrack(nuovaCatena.uscita, { userProvidedTrack: false })
-      } catch (errore) {
-        await nuovaCatena.chiudi()
+        // Da uno schermo intero a un altro: l'audio di sistema e' gia' nostro,
+        // e la cattura vecchia va spenta prima di poter chiedere la nuova.
+        const ingressoPrima = catena.ingresso
+        await sciogliAudioRimandato(nuovoStream, ingressoPrima)
+        const nuovoIngresso = tieniUnSoloAudio(nuovoStream)
+        if (!nuovoIngresso || chiuso) {
+          for (const t of nuovoStream.getTracks()) t.stop()
+          // Se per fare posto si e' spenta la cattura vecchia, questa
+          // condivisione non ha piu' niente da mandare: finisce, invece di
+          // restare in stanza a trasmettere silenzio.
+          if (!chiuso && ingressoPrima.readyState === 'ended') {
+            void chiudi()
+            quandoFinisce?.(audio.trackSid)
+          }
+          throw new Error(frase('The new source gives no audio.'))
+        }
+
+        let nuovaCatena: CatenaAudioCondiviso
+        try {
+          nuovaCatena = await creaCatenaAudioCondiviso(nuovoIngresso)
+        } catch (errore) {
+          for (const t of nuovoStream.getTracks()) t.stop()
+          throw errore
+        }
+        if (chiuso) {
+          // Chiusa mentre la catena nuova nasceva: non c'e' piu' niente da
+          // scambiare, e la catena non deve restare accesa per nessuno.
+          await nuovaCatena.chiudi()
+          for (const t of nuovoStream.getTracks()) t.stop()
+          throw new Error(frase('This share has already ended.'))
+        }
+        tracciaAscoltata?.removeEventListener('ended', terminata)
+        try {
+          await traccia.replaceTrack(nuovaCatena.uscita, { userProvidedTrack: false })
+        } catch (errore) {
+          await nuovaCatena.chiudi()
+          for (const t of nuovoStream.getTracks()) t.stop()
+          if (!chiuso) ascoltaFine(catena.ingresso)
+          throw errore
+        }
+
+        // Da qui la catena nuova e' quella in uso, chiusa o no: se una
+        // chiusura e' arrivata durante lo scambio, aspetta in fila dietro a
+        // questo giro e spegne lei quella giusta, cioe' questa.
+        const vecchiaCatena = catena
+        catena = nuovaCatena
+        const vecchioStream = streamCorrente
+        streamCorrente = nuovoStream
+        applicaVolume()
+        await vecchiaCatena.chiudi()
+        for (const t of vecchioStream.getTracks()) t.stop()
+        for (const t of nuovoStream.getTracks()) {
+          if (t !== catena.ingresso) t.stop()
+        }
+        if (chiuso) return
         ascoltaFine(catena.ingresso)
-        throw errore
-      }
-
-      const vecchiaCatena = catena
-      catena = nuovaCatena
-      applicaVolume()
-      ascoltaFine(catena.ingresso)
-      await vecchiaCatena.chiudi()
-      for (const t of nuovoStream.getTracks()) {
-        if (t !== catena.ingresso) t.stop()
-      }
-      if (nuovaEtichetta) {
-        pubblicato.etichetta = nuovaEtichetta
-      }
-    },
+        if (nuovaEtichetta) {
+          pubblicato.etichetta = nuovaEtichetta
+        }
+      }),
     chiudi
   }
 
@@ -638,30 +953,43 @@ export async function pubblicaSchermo(
 
   const traccia = new LocalVideoTrack(mediaVideo, undefined, false)
 
-  const video = await stanza.localParticipant.publishTrack(traccia, {
-    source: Track.Source.ScreenShare,
-    // Il nome distingue il primo schermo dal secondo. LiveKit lascia
-    // pubblicare piu' tracce con la stessa sorgente; senza un nome, dall'altra
-    // parte sarebbero due riquadri identici senza modo di dire quale sia quale.
-    name: etichetta,
-    videoCodec: codecPerWebRtc(preset.codec),
-    videoEncoding: {
-      maxBitrate: preset.bitrate,
-      maxFramerate: preset.fps,
-      priority: 'high'
-    },
-    // Niente simulcast sullo schermo. LiveKit lo accenderebbe da solo, e
-    // produrrebbe due copie ridotte che costano meta' della banda e che
-    // nessuno guarda: chi condivide uno schermo lo condivide per farlo leggere.
-    simulcast: false,
-    // Per VP9 e AV1 restano i livelli temporali, che invece servono: chi ha la
-    // linea lenta riceve meno fotogrammi, non meno pixel.
-    scalabilityMode: preset.codec === 'vp9' || preset.codec === 'av1' ? 'L1T3' : undefined,
-    degradationPreference: preferenza(preset.degradazione),
-    // Un secondo codec di scorta raddoppia il lavoro del codificatore per
-    // servire i browser vecchi. Qui i client li scegliamo noi.
-    backupCodec: false
-  })
+  // Se il video non parte, la condivisione non c'e': tutto cio' che lo stream
+  // porta va spento qui, audio compreso. L'audio di un processo e' un
+  // eseguibile acceso che sta registrando qualcuno, e per lo schermo intero
+  // tiene occupato l'audio di sistema: lasciato vivo, ogni condivisione dopo
+  // partirebbe muta dicendo che il suono lo sta gia' mandando un'altra.
+  let video: LocalTrackPublication
+  try {
+    video = await stanza.localParticipant.publishTrack(traccia, {
+      source: Track.Source.ScreenShare,
+      // Il nome distingue il primo schermo dal secondo. LiveKit lascia
+      // pubblicare piu' tracce con la stessa sorgente; senza un nome, dall'altra
+      // parte sarebbero due riquadri identici senza modo di dire quale sia quale.
+      name: etichetta,
+      videoCodec: codecPerWebRtc(preset.codec),
+      videoEncoding: {
+        maxBitrate: preset.bitrate,
+        maxFramerate: preset.fps,
+        priority: 'high'
+      },
+      // Niente simulcast sullo schermo. LiveKit lo accenderebbe da solo, e
+      // produrrebbe due copie ridotte che costano meta' della banda e che
+      // nessuno guarda: chi condivide uno schermo lo condivide per farlo leggere.
+      simulcast: false,
+      // Per VP9 e AV1 restano i livelli temporali, che invece servono: chi ha la
+      // linea lenta riceve meno fotogrammi, non meno pixel.
+      scalabilityMode: preset.codec === 'vp9' || preset.codec === 'av1' ? 'L1T3' : undefined,
+      degradationPreference: preferenza(preset.degradazione),
+      // Un secondo codec di scorta raddoppia il lavoro del codificatore per
+      // servire i browser vecchi. Qui i client li scegliamo noi.
+      backupCodec: false
+    })
+  } catch (errore) {
+    audioRimandato.delete(stream)
+    await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
+    for (const t of stream.getTracks()) t.stop()
+    throw errore
+  }
 
   await forzaParametri(traccia, {
     bitrate: preset.bitrate,
@@ -682,27 +1010,53 @@ export async function pubblicaSchermo(
 
   // L'audio di sistema, se c'e'. Sempre alla massima qualita' e sempre stereo:
   // non e' una voce, e' la colonna sonora di quello che si sta mostrando.
+  //
+  // Passa dalla stessa catena della condivisione di solo audio — un
+  // GainNode e niente altro, vedi `creaCatenaAudioCondiviso` — invece di
+  // andare a LiveKit cosi' com'e'. Prima le due strade erano diverse, e la
+  // differenza si pagava cambiando sorgente: una strada scambiava la traccia
+  // grezza, l'altra la catena, e solo una delle due sapeva ripartire pulita.
+  //
+  // Una sola traccia audio per condivisione, sempre: un secondo audio nello
+  // stesso stream — un browser che ne consegna due, un audio di processo
+  // aggiunto sopra a uno gia' presente — sarebbe un secondo ScreenShareAudio
+  // pubblicato, cioe' lo stesso suono due volte.
+  const rimandato = audioRimandato.get(stream)
+  if (rimandato) {
+    // Una condivisione nuova non prende l'audio di sistema a un'altra.
+    audioRimandato.delete(stream)
+    rimandato.rifiutato?.(traduciOra(AUDIO_DI_SISTEMA_OCCUPATO))
+  }
+
   let audio: LocalTrackPublication | null = null
   let tracciaAudio: LocalAudioTrack | null = null
-  let mediaAudioCorrente: MediaStreamTrack | null = stream.getAudioTracks()[0] ?? null
-  if (mediaAudioCorrente) {
-    tracciaAudio = new LocalAudioTrack(mediaAudioCorrente, undefined, false)
+  let catenaAudio: CatenaAudioCondiviso | null = null
+  const ingressoIniziale = tieniUnSoloAudio(stream)
+  if (ingressoIniziale) {
     try {
+      catenaAudio = await creaCatenaAudioCondiviso(ingressoIniziale)
+      tracciaAudio = new LocalAudioTrack(catenaAudio.uscita, undefined, false, catenaAudio.contesto)
       audio = await stanza.localParticipant.publishTrack(
         tracciaAudio,
         opzioniAudioCondiviso(nomeAudioDi(etichetta), limiti)
       )
     } catch (errore) {
+      if (tracciaAudio) {
+        await stanza.localParticipant.unpublishTrack(tracciaAudio, true).catch(() => {})
+      }
+      await catenaAudio?.chiudi()
       await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
       for (const t of stream.getTracks()) t.stop()
       throw errore
     }
   }
 
+  const inFila = creaFila()
   let streamCorrente = stream
   let mediaVideoCorrente = mediaVideo
   let tracciaAscoltata: MediaStreamTrack | null = null
   let chiuso = false
+  let chiusura: Promise<void> | null = null
 
   // Chi ferma la condivisione dalla barra di Windows invece che dalla nostra:
   // la traccia finisce, e la stanza deve accorgersene da sola.
@@ -717,18 +1071,205 @@ export async function pubblicaSchermo(
     tracciaAscoltata.addEventListener('ended', terminata, { once: true })
   }
 
-  const chiudi = async (): Promise<void> => {
-    if (chiuso) return
+  /** Toglie l'audio dalla stanza e spegne la sua catena, se c'e'. */
+  const togliAudio = async (): Promise<void> => {
+    const vecchiaTraccia = tracciaAudio
+    const vecchiaCatena = catenaAudio
+    tracciaAudio = null
+    catenaAudio = null
+    audio = null
+    pubblicato.audio = null
+    if (vecchiaTraccia) {
+      await stanza.localParticipant.unpublishTrack(vecchiaTraccia, true).catch(() => {})
+    }
+    await vecchiaCatena?.chiudi()
+  }
+
+  /**
+   * Un audio che finisce da solo esce dalla stanza; il video resta.
+   *
+   * Succede quando l'eseguibile della cattura per processo muore — vedi
+   * `audioProcesso.ts`, che in quel caso fa finire la traccia davvero — o
+   * quando il browser smette di dare l'audio della scheda. Senza questo la
+   * catena restava pubblicata a mandare silenzio con il nome di un audio vivo.
+   * In fila, e solo se quella catena e' ancora la nostra: un cambio di sorgente
+   * nel frattempo l'ha gia' sostituita, e la nuova non va toccata.
+   */
+  const ascoltaFineAudio = (catena: CatenaAudioCondiviso): void => {
+    catena.ingresso.addEventListener(
+      'ended',
+      () => {
+        if (chiuso || catenaAudio !== catena) return
+        void inFila(async () => {
+          if (!chiuso && catenaAudio === catena) await togliAudio()
+        })
+      },
+      { once: true }
+    )
+  }
+
+  /**
+   * La chiusura si segna subito e si fa in fila.
+   *
+   * Subito, perche' un `cambiaSorgente` a meta' strada deve accorgersene al
+   * prossimo passo e non pubblicare niente di nuovo. In fila, perche' cio' che
+   * quel cambio lascia — una catena appena nata, un audio appena pubblicato —
+   * lo trova la chiusura e lo spegne, invece di restare acceso per nessuno.
+   */
+  const chiudi = (): Promise<void> => {
+    if (chiusura) return chiusura
     chiuso = true
     tracciaAscoltata?.removeEventListener('ended', terminata)
     tracciaAscoltata = null
-    if (tracciaAudio) {
-      await stanza.localParticipant.unpublishTrack(tracciaAudio, true).catch(() => {})
+    chiusura = inFila(async () => {
+      await togliAudio()
+      await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
+      mediaVideoCorrente.stop()
+      for (const t of streamCorrente.getTracks()) t.stop()
+    })
+    return chiusura
+  }
+
+  const cambia = async (
+    nuovoStream: MediaStream,
+    nuovoPresetGrezzo: PresetSchermo,
+    nuoviLimiti: Limiti,
+    nuovaEtichetta?: string
+  ): Promise<void> => {
+    if (chiuso) {
+      audioRimandato.delete(nuovoStream)
+      for (const t of nuovoStream.getTracks()) t.stop()
+      throw new Error(frase('This share has already ended.'))
     }
-    await stanza.localParticipant.unpublishTrack(traccia, true).catch(() => {})
-    mediaVideoCorrente.stop()
-    mediaAudioCorrente?.stop()
-    for (const t of streamCorrente.getTracks()) t.stop()
+
+    const nuovoVideo = nuovoStream.getVideoTracks()[0]
+    if (!nuovoVideo) {
+      audioRimandato.delete(nuovoStream)
+      for (const t of nuovoStream.getTracks()) t.stop()
+      throw new Error(frase('The new capture returned no video.'))
+    }
+
+    const nuovoPreset = entroILimiti(nuovoPresetGrezzo, nuoviLimiti)
+    nuovoVideo.contentHint = nuovoPreset.indizio
+    const vecchioStream = streamCorrente
+    const vecchioVideo = mediaVideoCorrente
+
+    // Togliere il nostro listener prima di replaceTrack e' essenziale:
+    // LiveKit ferma la vecchia MediaStreamTrack dopo lo scambio, e quel
+    // normale cleanup altrimenti sembrerebbe una richiesta di chiusura.
+    tracciaAscoltata?.removeEventListener('ended', terminata)
+    tracciaAscoltata = null
+    try {
+      await traccia.replaceTrack(nuovoVideo, { userProvidedTrack: false })
+    } catch (errore) {
+      audioRimandato.delete(nuovoStream)
+      for (const t of nuovoStream.getTracks()) t.stop()
+      if (vecchioVideo.readyState === 'live') ascoltaFine(vecchioVideo)
+      throw errore
+    }
+
+    mediaVideoCorrente = nuovoVideo
+    streamCorrente = nuovoStream
+    ascoltaFine(nuovoVideo)
+    await forzaParametri(traccia, {
+      bitrate: nuovoPreset.bitrate,
+      fps: nuovoPreset.fps,
+      degradazione: nuovoPreset.degradazione
+    })
+    setTimeout(() => {
+      if (!chiuso && mediaVideoCorrente === nuovoVideo) {
+        void forzaParametri(traccia, {
+          bitrate: nuovoPreset.bitrate,
+          fps: nuovoPreset.fps,
+          degradazione: nuovoPreset.degradazione
+        })
+      }
+    }, 800)
+
+    // Da uno schermo intero a un altro, con l'audio di sistema gia' nostro:
+    // e' qui che la cattura vecchia si spegne e parte quella nuova.
+    await sciogliAudioRimandato(nuovoStream, catenaAudio?.ingresso ?? null)
+
+    // L'audio puo' esserci nella vecchia sorgente, nella nuova, in entrambe
+    // o in nessuna. Se c'e' gia' una publication se ne scambia la traccia —
+    // la catena nuova nasce prima, e solo a scambio fatto si spegne la
+    // vecchia — cosi' anche il suo trackSid resta fermo. Se nasce o sparisce
+    // si tocca solo la publication audio: il video non viene mai interrotto.
+    const nuovoAudio = chiuso ? null : tieniUnSoloAudio(nuovoStream)
+    if (nuovoAudio && tracciaAudio) {
+      let nuovaCatena: CatenaAudioCondiviso | null = null
+      try {
+        nuovaCatena = await creaCatenaAudioCondiviso(nuovoAudio)
+        await tracciaAudio.replaceTrack(nuovaCatena.uscita, { userProvidedTrack: false })
+        const vecchiaCatena = catenaAudio
+        catenaAudio = nuovaCatena
+        ascoltaFineAudio(nuovaCatena)
+        await vecchiaCatena?.chiudi()
+      } catch {
+        if (catenaAudio !== nuovaCatena) {
+          await nuovaCatena?.chiudi()
+          nuovoAudio.stop()
+        }
+      }
+    } else if (nuovoAudio) {
+      let nuovaCatena: CatenaAudioCondiviso | null = null
+      let nuovaTracciaAudio: LocalAudioTrack | null = null
+      try {
+        nuovaCatena = await creaCatenaAudioCondiviso(nuovoAudio)
+        nuovaTracciaAudio = new LocalAudioTrack(
+          nuovaCatena.uscita,
+          undefined,
+          false,
+          nuovaCatena.contesto
+        )
+        // Nato dentro a una condivisione zittita: resta zitto anche lui, e
+        // prima di entrare in stanza. Zittirlo dopo la pubblicazione lasciava
+        // passare il primo pezzo di suono a chi ascoltava, e la stanza lo
+        // annunciava acceso per un istante.
+        if (pubblicato.muto) await nuovaTracciaAudio.mute()
+        // Le stesse opzioni della prima pubblicazione, dallo stesso posto:
+        // qui prima erano riscritte a mano, e un audio nato cambiando
+        // sorgente ignorava il profilo e i limiti del server.
+        const nuovaPubblicazione = await stanza.localParticipant.publishTrack(
+          nuovaTracciaAudio,
+          opzioniAudioCondiviso(nomeAudioDi(nuovaEtichetta || pubblicato.etichetta), nuoviLimiti)
+        )
+        catenaAudio = nuovaCatena
+        tracciaAudio = nuovaTracciaAudio
+        audio = nuovaPubblicazione
+        pubblicato.audio = nuovaPubblicazione
+        ascoltaFineAudio(nuovaCatena)
+        // Zittita o riaccesa mentre si pubblicava: vale l'ultima parola.
+        if (pubblicato.muto !== nuovaTracciaAudio.isMuted) {
+          void (pubblicato.muto ? nuovaTracciaAudio.mute() : nuovaTracciaAudio.unmute())
+        }
+      } catch {
+        if (nuovaTracciaAudio && tracciaAudio !== nuovaTracciaAudio) {
+          await stanza.localParticipant.unpublishTrack(nuovaTracciaAudio, true).catch(() => {})
+        }
+        if (catenaAudio !== nuovaCatena) await nuovaCatena?.chiudi()
+        nuovoAudio.stop()
+      }
+    } else if (tracciaAudio) {
+      await togliAudio()
+    }
+
+    // Una catena il cui ingresso e' morto — la cattura vecchia spenta per far
+    // posto alla nuova, e la nuova poi non partita — manderebbe silenzio per
+    // sempre con il nome di un audio vivo. Meglio toglierla.
+    if (catenaAudio && catenaAudio.ingresso.readyState === 'ended') await togliAudio()
+
+    // Si fermano tutte le catture vecchie tranne l'audio rimasto in uso
+    // perche' il suo scambio e' fallito. Anche le tracce extra della nuova
+    // MediaStream vengono tolte: ne pubblichiamo al massimo una per tipo.
+    const audioVivo = catenaAudio?.ingresso ?? null
+    for (const t of vecchioStream.getTracks()) {
+      if (t !== audioVivo) t.stop()
+    }
+    for (const t of nuovoStream.getTracks()) {
+      if (t !== mediaVideoCorrente && t !== audioVivo) t.stop()
+    }
+    if (nuovaEtichetta) pubblicato.etichetta = nuovaEtichetta
   }
 
   const pubblicato: SchermoPubblicato = {
@@ -747,113 +1288,22 @@ export async function pubblicaSchermo(
       const corrente = tracciaAudio
       if (corrente) void (valore ? corrente.mute() : corrente.unmute())
     },
-    cambiaSorgente: async (nuovoStream, nuovoPresetGrezzo, nuoviLimiti, nuovaEtichetta) => {
-      if (chiuso) {
-        for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error(frase('This share has already ended.'))
-      }
-
-      const nuovoVideo = nuovoStream.getVideoTracks()[0]
-      if (!nuovoVideo) {
-        for (const t of nuovoStream.getTracks()) t.stop()
-        throw new Error(frase('The new capture returned no video.'))
-      }
-
-      const nuovoPreset = entroILimiti(nuovoPresetGrezzo, nuoviLimiti)
-      nuovoVideo.contentHint = nuovoPreset.indizio
-      const vecchioStream = streamCorrente
-      const vecchioVideo = mediaVideoCorrente
-      const vecchioAudio = mediaAudioCorrente
-
-      // Togliere il nostro listener prima di replaceTrack e' essenziale:
-      // LiveKit ferma la vecchia MediaStreamTrack dopo lo scambio, e quel
-      // normale cleanup altrimenti sembrerebbe una richiesta di chiusura.
-      tracciaAscoltata?.removeEventListener('ended', terminata)
-      tracciaAscoltata = null
-      try {
-        await traccia.replaceTrack(nuovoVideo, { userProvidedTrack: false })
-      } catch (errore) {
-        for (const t of nuovoStream.getTracks()) t.stop()
-        if (vecchioVideo.readyState === 'live') ascoltaFine(vecchioVideo)
-        throw errore
-      }
-
-      mediaVideoCorrente = nuovoVideo
-      streamCorrente = nuovoStream
-      ascoltaFine(nuovoVideo)
-      await forzaParametri(traccia, {
-        bitrate: nuovoPreset.bitrate,
-        fps: nuovoPreset.fps,
-        degradazione: nuovoPreset.degradazione
-      })
-      setTimeout(() => {
-        if (!chiuso && mediaVideoCorrente === nuovoVideo) {
-          void forzaParametri(traccia, {
-            bitrate: nuovoPreset.bitrate,
-            fps: nuovoPreset.fps,
-            degradazione: nuovoPreset.degradazione
-          })
-        }
-      }, 800)
-
-      // L'audio puo' esserci nella vecchia sorgente, nella nuova, in entrambe
-      // o in nessuna. Se c'e' gia' una publication se ne scambia la traccia;
-      // cosi' anche il suo trackSid resta fermo. Se nasce o sparisce si tocca
-      // solo la publication audio: il video non viene mai interrotto.
-      const nuovoAudio = nuovoStream.getAudioTracks()[0] ?? null
-      if (nuovoAudio && tracciaAudio) {
-        try {
-          await tracciaAudio.replaceTrack(nuovoAudio, { userProvidedTrack: false })
-          mediaAudioCorrente = nuovoAudio
-        } catch {
-          nuovoAudio.stop()
-          mediaAudioCorrente = vecchioAudio
-        }
-      } else if (nuovoAudio) {
-        const nuovaTracciaAudio = new LocalAudioTrack(nuovoAudio, undefined, false)
-        try {
-          // Le stesse opzioni della prima pubblicazione, dallo stesso posto:
-          // qui prima erano riscritte a mano, e un audio nato cambiando
-          // sorgente ignorava il profilo e i limiti del server.
-          const nuovaPubblicazione = await stanza.localParticipant.publishTrack(
-            nuovaTracciaAudio,
-            opzioniAudioCondiviso(nomeAudioDi(nuovaEtichetta || pubblicato.etichetta), nuoviLimiti)
-          )
-          tracciaAudio = nuovaTracciaAudio
-          audio = nuovaPubblicazione
-          pubblicato.audio = nuovaPubblicazione
-          mediaAudioCorrente = nuovoAudio
-        } catch {
-          nuovoAudio.stop()
-          mediaAudioCorrente = null
-        }
-      } else if (tracciaAudio) {
-        await stanza.localParticipant.unpublishTrack(tracciaAudio, true).catch(() => {})
-        tracciaAudio = null
-        audio = null
-        pubblicato.audio = null
-        mediaAudioCorrente = null
-      } else {
-        mediaAudioCorrente = null
-      }
-
-      // Si fermano tutte le catture vecchie tranne l'eventuale audio rimasto
-      // in uso perche' il suo replaceTrack e' fallito. Anche le tracce extra
-      // della nuova MediaStream vengono tolte: ne pubblichiamo al massimo una
-      // per tipo.
-      for (const t of vecchioStream.getTracks()) {
-        if (t !== mediaAudioCorrente) t.stop()
-      }
-      for (const t of nuovoStream.getTracks()) {
-        if (t !== mediaVideoCorrente && t !== mediaAudioCorrente) t.stop()
-      }
-      if (vecchioAudio && vecchioAudio !== mediaAudioCorrente) vecchioAudio.stop()
-      if (nuovaEtichetta) pubblicato.etichetta = nuovaEtichetta
-    },
+    cambiaSorgente: (nuovoStream, nuovoPreset, nuoviLimiti, nuovaEtichetta) =>
+      inFila(() => cambia(nuovoStream, nuovoPreset, nuoviLimiti, nuovaEtichetta)),
     chiudi
   }
 
   ascoltaFine(mediaVideoCorrente)
+  if (catenaAudio) {
+    ascoltaFineAudio(catenaAudio)
+    // Finito mentre si pubblicava il resto: l'evento e' gia' passato.
+    if (catenaAudio.ingresso.readyState === 'ended') {
+      const catena = catenaAudio
+      void inFila(async () => {
+        if (!chiuso && catenaAudio === catena) await togliAudio()
+      })
+    }
+  }
   return pubblicato
 }
 

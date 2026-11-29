@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { avviaProva, type Prova } from './provaMicrofono'
-import { catenaViva, livelloMicrofono, microfonoPassa } from './microfono'
+import { avviaProva, type ComeLaChiamata, type Prova } from './provaMicrofono'
+import { catenaViva, livelloMicrofono, microfonoPassa, suCambioCatena } from './microfono'
 
 /**
  * Il livello del microfono, da qualunque parte arrivi.
@@ -31,21 +31,41 @@ export interface Misuratore {
   passa(): boolean
   /** Vero quando si sta usando il microfono della chiamata invece di uno nuovo. */
   daChiamata: boolean
+  /**
+   * Il ritorno in cuffia, solo sul microfono di prova.
+   *
+   * Sta qui e non in una seconda prova accanto, ed e' la stessa regola di
+   * sopra: prima il pannello apriva un getUserMedia per la barra e un altro per
+   * il ritorno, due catture dello stesso dispositivo con due elaborazioni
+   * che non erano dette essere uguali.
+   */
+  sentiti?(acceso: boolean): void
   chiudi(): Promise<void>
 }
 
 /**
  * Quanto il cancello resta aperto dopo l'ultima sillaba sopra soglia.
  *
- * Lo stesso valore della catena vera (pubblica.ts): il misuratore deve mostrare
+ * Lo stesso valore della catena vera (microfono.ts): il misuratore deve mostrare
  * la stessa cosa che succede, non una sua approssimazione piu' nervosa.
  */
 const CODA_MS = 350
 
+/**
+ * Come aprire il microfono di prova, e con che manopola leggerlo.
+ *
+ * `guadagno` e' una funzione per la stessa ragione della soglia: si muove a
+ * pannello aperto, e non deve riaprire il dispositivo.
+ */
+export interface ComeMisurare extends Omit<ComeLaChiamata, 'soglia'> {
+  guadagno: () => number
+}
+
 export async function apriMisuratore(
   dispositivoId: string | null,
   dispositivoNome: string | null,
-  soglia: () => number
+  soglia: () => number,
+  come?: ComeMisurare
 ): Promise<Misuratore> {
   if (catenaViva()) {
     return {
@@ -58,12 +78,26 @@ export async function apriMisuratore(
     }
   }
 
-  const prova: Prova = await avviaProva(dispositivoId, dispositivoNome)
+  // Con la stessa elaborazione della chiamata, RNNoise compreso: la soglia si
+  // tara qui, e deve valere di la'. Senza `come` resta la prova grezza di
+  // prima, per chi la chiede apposta.
+  const prova: Prova = come
+    ? await avviaProva(dispositivoId, dispositivoNome, {
+        modo: come.modo,
+        eco: come.eco,
+        rumore: come.rumore,
+        soglia: soglia()
+      })
+    : await avviaProva(dispositivoId, dispositivoNome)
   let apertoFino = 0
 
   return {
     livello() {
-      const valore = prova.livello()
+      // Per la manopola, come `livelloMicrofono`: la soglia e il misuratore
+      // vivono sulla scala di cio' che esce, non di cio' che entra. Senza,
+      // con il volume d'entrata al cinquanta per cento la barra fuori dalla
+      // chiamata mostrava il doppio di quello che poi passava il cancello.
+      const valore = Math.min(1, prova.livello() * (come ? come.guadagno() : 1))
       if (valore >= soglia() && soglia() > 0) apertoFino = performance.now() + CODA_MS
       return valore
     },
@@ -71,6 +105,7 @@ export async function apriMisuratore(
       return soglia() <= 0 || performance.now() < apertoFino
     },
     daChiamata: false,
+    sentiti: (acceso) => prova.sentiti(acceso),
     chiudi: () => prova.chiudi()
   }
 }
@@ -87,7 +122,15 @@ export function usaMisuratore(
   attivo: boolean,
   dispositivoId: string | null,
   dispositivoNome: string | null,
-  soglia: number
+  soglia: number,
+  /** Come la chiamata: modo, eco, rumore e manopola. Senza, la prova grezza. */
+  come?: { modo: ComeMisurare['modo']; eco: ComeMisurare['eco']; rumore: ComeMisurare['rumore']; guadagno: number },
+  /**
+   * Se c'e' una chiamata aperta. Cambiando, il misuratore si riapre: una
+   * prova rimasta accesa mentre parte una chiamata e' la seconda cattura
+   * dello stesso dispositivo, proprio quella che qui sopra non deve esserci.
+   */
+  inChiamata = false
 ): {
   misuratore: Misuratore | null
   errore: string | null
@@ -98,6 +141,30 @@ export function usaMisuratore(
   // spostare il cursore non richiude e riapre il microfono a ogni pixel.
   const sogliaRef = useRef(soglia)
   sogliaRef.current = soglia
+  const guadagnoRef = useRef(come?.guadagno ?? 1)
+  guadagnoRef.current = come?.guadagno ?? 1
+  const modo = come?.modo
+  const eco = come?.eco
+  const rumore = come?.rumore
+  // Accendere o spegnere l'automute cambia il guadagno automatico, che si
+  // decide aprendo: quello si', riapre. Muovere la soglia no.
+  const cancelloAcceso = soglia > 0
+
+  // La catena della chiamata nasce un istante dopo che la chiamata risulta
+  // aperta — il microfono si apre a collegamento fatto — e muore un istante
+  // dopo che e' chiusa. Riaprire solo su `inChiamata` cadrebbe quasi sempre
+  // nel momento sbagliato: si ritroverebbe senza catena, e riaprirebbe la
+  // prova. Allora si guarda anche lei, e si riapre quando il misuratore
+  // aperto non e' piu' del tipo giusto.
+  const [giro, setGiro] = useState(0)
+  const daChiamataRef = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (!attivo) return
+    return suCambioCatena(() => {
+      const aperto = daChiamataRef.current
+      if (aperto !== null && aperto !== catenaViva()) setGiro((g) => g + 1)
+    })
+  }, [attivo])
 
   useEffect(() => {
     if (!attivo) return
@@ -105,12 +172,15 @@ export function usaMisuratore(
     let vivo = true
     let aperto: Misuratore | null = null
 
-    void apriMisuratore(dispositivoId, dispositivoNome, () => sogliaRef.current)
+    const scelta: ComeMisurare | undefined =
+      modo && eco && rumore ? { modo, eco, rumore, guadagno: () => guadagnoRef.current } : undefined
+    void apriMisuratore(dispositivoId, dispositivoNome, () => sogliaRef.current, scelta)
       .then((nuovo) => {
         aperto = nuovo
         // Chiuso mentre si apriva: si spegne subito, o resterebbe acceso il
         // microfono di un pannello che non c'e' piu'.
         if (!vivo) return void nuovo.chiudi()
+        daChiamataRef.current = nuovo.daChiamata
         setMisuratore(nuovo)
         setErrore(null)
       })
@@ -120,10 +190,11 @@ export function usaMisuratore(
 
     return () => {
       vivo = false
+      daChiamataRef.current = null
       setMisuratore(null)
       void aperto?.chiudi()
     }
-  }, [attivo, dispositivoId, dispositivoNome])
+  }, [attivo, dispositivoId, dispositivoNome, modo, eco, rumore, cancelloAcceso, inChiamata, giro])
 
   return { misuratore, errore }
 }

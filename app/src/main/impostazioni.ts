@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { IMPOSTAZIONI_INIZIALI, type Impostazioni } from '@shared/tipi'
+import { IMPOSTAZIONI_INIZIALI, SOPPRESSIONI_RUMORE, type Impostazioni } from '@shared/tipi'
 import { frase } from '@shared/lingue'
 import {
   collegaNellElenco,
@@ -182,6 +182,12 @@ export function leggiImpostazioni(): Impostazioni {
   // «Solo a loro» non esiste piu': passava dal loopback di tutto il sistema, e
   // chi l'aveva scelto continua a condividere l'audio con l'unica strada rimasta.
   if ((cache.audioSistema as string) === 'soloRemoto') cache.audioSistema = 'condiviso'
+  // Un valore che questa versione non conosce - scritto a mano, o da una
+  // versione futura tornata indietro - non deve arrivare alla catena del
+  // microfono, che non saprebbe cosa farne: si torna ad `auto`, che e' il
+  // comportamento di sempre.
+  if (!SOPPRESSIONI_RUMORE.includes(cache.soppressioneRumore)) cache.soppressioneRumore = 'auto'
+  if (!['auto', 'accesa', 'spenta'].includes(cache.cancellazioneEco)) cache.cancellazioneEco = 'auto'
   return cache
 }
 

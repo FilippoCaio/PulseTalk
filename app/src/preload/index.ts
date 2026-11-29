@@ -80,7 +80,9 @@ const api = {
    * questa strada la condivisione parte lo stesso, con il vecchio loopback di
    * tutto il sistema. Vedi `main/audioProcesso.ts`.
    */
-  avviaAudioProcesso: (sorgenteId: string): Promise<{ id: string } | { errore: string }> =>
+  avviaAudioProcesso: (
+    sorgenteId: string
+  ): Promise<{ id: string; avvisi?: string[] } | { errore: string }> =>
     ipcRenderer.invoke(IPC.audioProcessoAvvia, sorgenteId),
 
   fermaAudioProcesso: (id: string): void => ipcRenderer.send(IPC.audioProcessoFerma, id),

@@ -968,8 +968,10 @@ export default function App(): React.JSX.Element {
     canale: inVoce,
     mutoNellaGrande: sessione.sussurroInCorso,
     ascoltaAnche: sessione.ascoltaAnche,
-    microfonoId: impostazioni?.microfonoId,
-    altoparlanteId: impostazioni?.altoparlanteId
+    // Il microfono e l'uscita non si passano piu': la voce e' un'uscita della
+    // catena della chiamata, e l'altoparlante e' quello gia' risolto in
+    // `uscitaAudio.ts`. Il volume si', perche' la sordina vale anche qui.
+    volume: sessione.sordina ? 0 : sessione.volumeGenerale
   })
   /**
    * Le restrizioni vocali del canale in cui si sta parlando.

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Impostazioni, Utente } from '@shared/tipi'
 import Personaggio from './sala/Personaggio'
 import { avviaProva, type Prova } from './lib/provaMicrofono'
-import { PROFILI_AUDIO } from '@shared/qualita'
 import { PASSO_BOCCA_MS, SOGLIA_BOCCA, boccaDaMisura, passoBocca, type Rapporti } from './lib/vociAttive'
 import {
   ASSI,
@@ -329,6 +328,9 @@ export default function BancoDiProva({
     vicini: { chiave: string; distanza: number }[]
   } | null>(null)
   const provaRef = useRef<Prova | null>(null)
+  // L'automute acceso spegne il guadagno automatico, che si sceglie aprendo:
+  // accenderlo o spegnerlo riapre la prova, muoverne la soglia no.
+  const automuteAcceso = (impostazioni.sogliaMicrofono ?? 0) > 0
   useEffect(() => {
     if (!dalVivo) return
     let vivo = true
@@ -338,13 +340,17 @@ export default function BancoDiProva({
     // Con la **stessa** elaborazione della chiamata: la taratura registra
     // com'e' fatto uno spettro in questa voce, e uno spettro pulito non e' lo
     // stesso spettro di uno passato per la soppressione del rumore. Vedi
-    // `Elaborazione` in `lib/provaMicrofono.ts`.
-    const profilo = PROFILI_AUDIO[impostazioni.modoAudio ?? 'voce']
-    const eco = impostazioni.cancellazioneEco ?? 'auto'
+    // `Elaborazione` in `lib/provaMicrofono.ts`. Adesso e' davvero la stessa:
+    // gli stessi vincoli della catena (`vincoliMicrofono`, con la regola del
+    // guadagno automatico spento sotto l'automute) e lo stesso RNNoise davanti
+    // all'analizzatore quando la soppressione e' quella forte. Prima qui il
+    // conto era rifatto a mano, e il guadagno automatico restava acceso anche
+    // con l'automute: si tarava una voce che in chiamata non esisteva.
     void avviaProva(impostazioni.microfonoId ?? null, impostazioni.microfonoNome ?? null, {
-      echoCancellation: eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa',
-      noiseSuppression: profilo.soppressioneRumore,
-      autoGainControl: profilo.guadagnoAutomatico
+      modo: impostazioni.modoAudio ?? 'voce',
+      eco: impostazioni.cancellazioneEco ?? 'auto',
+      rumore: impostazioni.soppressioneRumore ?? 'auto',
+      soglia: impostazioni.sogliaMicrofono ?? 0
     })
       .then((prova) => {
         if (!vivo) return void prova.chiudi()
@@ -378,7 +384,9 @@ export default function BancoDiProva({
     impostazioni.microfonoId,
     impostazioni.microfonoNome,
     impostazioni.modoAudio,
-    impostazioni.cancellazioneEco
+    impostazioni.cancellazioneEco,
+    impostazioni.soppressioneRumore,
+    automuteAcceso
   ])
 
   // -- La taratura ------------------------------------------------------------
@@ -407,7 +415,8 @@ export default function BancoDiProva({
     setPasso(null)
     setPreso({})
   }, [dalVivo, impostazioni.microfonoId, impostazioni.microfonoNome,
-    impostazioni.modoAudio, impostazioni.cancellazioneEco])
+    impostazioni.modoAudio, impostazioni.cancellazioneEco, impostazioni.soppressioneRumore,
+    automuteAcceso])
 
   const registra = (): void => {
     const prova = provaRef.current

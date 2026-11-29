@@ -149,6 +149,12 @@ export interface ProfiloAudio {
   bitrate: number
   stereo: boolean
   cancellazioneEco: boolean
+  /**
+   * Cosa vuol dire `auto` nella soppressione del rumore del microfono: vero
+   * e' il filtro forte (RNNoise), falso e' nessun filtro. Chi ha scelto a mano
+   * nelle impostazioni passa sopra a questo valore. Vedi `SoppressioneRumore`
+   * in `tipi.ts` e `vincoliMicrofono` in `microfono.ts`.
+   */
   soppressioneRumore: boolean
   guadagnoAutomatico: boolean
   /** Smette di trasmettere nei silenzi. Fa risparmiare banda e taglia le code

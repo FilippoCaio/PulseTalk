@@ -51,7 +51,13 @@ const TIPI: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
-  '.map': 'application/json; charset=utf-8'
+  '.map': 'application/json; charset=utf-8',
+  // Il soppressore del rumore (RNNoise) arriva come WebAssembly. Senza il tipo
+  // giusto il file partirebbe come `application/octet-stream`: `fetch` lo
+  // scaricherebbe lo stesso, ma `WebAssembly.compileStreaming` lo rifiuta, e
+  // il giorno che la libreria passasse a quella strada il microfono
+  // ripiegherebbe in silenzio sulla soppressione di Chromium.
+  '.wasm': 'application/wasm'
 }
 
 export interface Sito {

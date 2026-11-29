@@ -42,9 +42,13 @@
 // processo principale di Electron resta acceso per tutta la chiamata.
 //
 // Il PCM esce da stdout: 48000 Hz, 2 canali, 16 bit interi con segno,
-// interlacciati. Stderr porta le diagnostiche, una riga per volta, e la prima
-// e' sempre `PRONTO` oppure `ERRORE <codice> <cosa>`: chi ci parla dall'altra
-// parte aspetta quella riga prima di credere che la cattura sia partita.
+// interlacciati. Stderr porta le diagnostiche, una riga per volta, e la riga
+// che decide e' `PRONTO` oppure `ERRORE <codice> <cosa>`: chi ci parla
+// dall'altra parte aspetta quella prima di credere che la cattura sia partita.
+// Prima di lei, con `--escludi`, possono arrivare `MIXER <eseguibile> ...` (cosa
+// c'e' nel mixer, solo diagnostica) e `AVVISO <tipo> <nome>` (qualcosa che
+// rimette il microfono di chi condivide dentro all'audio: vedi
+// `avvisaMicrofonoNelSistema`). Non sono errori, e la cattura parte lo stesso.
 //
 // Si spegne da solo quando stdin si chiude. E' il modo di dire "il padre non
 // c'e' piu'" che funziona anche quando il padre e' morto male, senza lasciare
@@ -328,6 +332,178 @@ DWORD applicazioneNelMixer(DWORD pid) {
   return radice;
 }
 
+/** Da UTF-16 a UTF-8, per le righe di stderr che il padre legge come testo. */
+std::string utf8(const std::wstring& testo) {
+  if (testo.empty()) return std::string();
+  const int quanti = WideCharToMultiByte(CP_UTF8, 0, testo.c_str(), static_cast<int>(testo.size()),
+                                         nullptr, 0, nullptr, nullptr);
+  std::string fuori(quanti > 0 ? quanti : 0, '\0');
+  if (quanti > 0) {
+    WideCharToMultiByte(CP_UTF8, 0, testo.c_str(), static_cast<int>(testo.size()), &fuori[0],
+                        quanti, nullptr, nullptr);
+  }
+  // Una riga per avviso: un a capo dentro a un nome la spezzerebbe in due.
+  for (auto& c : fuori) {
+    if (c == '\n' || c == '\r') c = ' ';
+  }
+  return fuori;
+}
+
+// Le chiavi scritte qui invece che prese da `functiondiscoverykeys_devpkey.h`:
+// quell'intestazione le dichiara soltanto, e per averle davvero andrebbe
+// incluso INITGUID nel punto giusto. Due costanti costano meno.
+//
+// PKEY_Device_FriendlyName: il nome che Windows mostra, "Microfono (USB Audio)".
+const PROPERTYKEY CHIAVE_NOME = {
+    {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+// La spunta "Ascolta questo dispositivo" nella scheda Ascolto delle proprieta'
+// di un microfono. Non e' documentata: e' la chiave che il pannello audio
+// scrive nell'archivio delle proprieta' dell'endpoint (si vede nel registro,
+// sotto MMDevices\Audio\Capture\{id}\Properties), e il valore e' un VT_BOOL.
+// La ,0 accanto e' l'uscita su cui riprodurlo, che qui non serve: dovunque
+// vada, se e' acceso il microfono esce da qualche uscita.
+const PROPERTYKEY CHIAVE_ASCOLTA = {
+    {0x24dbb0fc, 0x9311, 0x4b3d, {0x9c, 0xf0, 0x18, 0xff, 0x15, 0x56, 0x39, 0xd4}}, 1};
+
+/**
+ * I microfoni con "Ascolta questo dispositivo" acceso.
+ *
+ * E' il modo piu' comune di rimettere il proprio microfono dentro a uno
+ * schermo condiviso senza saperlo: qualcuno lo ha acceso anni fa per sentirsi
+ * in cuffia, e da allora Windows riproduce il microfono sulle casse. Lo
+ * schermo intero prende tutto tranne PulseTalk, e quella riproduzione non e'
+ * di PulseTalk: chi guarda sente chi condivide due volte, la seconda senza
+ * cancellazione dell'eco e in ritardo. Non lo si spegne da qui — e' una
+ * scelta dell'utente, e cambiarla di nascosto sarebbe peggio — lo si dice.
+ */
+void avvisaAscoltoAcceso(IMMDeviceEnumerator* elenco) {
+  ComPtr<IMMDeviceCollection> ingressi;
+  if (FAILED(elenco->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &ingressi))) return;
+  UINT quanti = 0;
+  ingressi->GetCount(&quanti);
+  for (UINT i = 0; i < quanti; i++) {
+    ComPtr<IMMDevice> ingresso;
+    ComPtr<IPropertyStore> proprieta;
+    if (FAILED(ingressi->Item(i, &ingresso))) continue;
+    if (FAILED(ingresso->OpenPropertyStore(STGM_READ, &proprieta))) continue;
+
+    PROPVARIANT ascolta;
+    PropVariantInit(&ascolta);
+    bool acceso = false;
+    if (SUCCEEDED(proprieta->GetValue(CHIAVE_ASCOLTA, &ascolta))) {
+      if (ascolta.vt == VT_BOOL) acceso = ascolta.boolVal != VARIANT_FALSE;
+      else if (ascolta.vt == VT_UI4 || ascolta.vt == VT_I4) acceso = ascolta.ulVal != 0;
+    }
+    PropVariantClear(&ascolta);
+    if (!acceso) continue;
+
+    std::wstring nome = L"?";
+    PROPVARIANT testo;
+    PropVariantInit(&testo);
+    if (SUCCEEDED(proprieta->GetValue(CHIAVE_NOME, &testo)) && testo.vt == VT_LPWSTR &&
+        testo.pwszVal) {
+      nome = testo.pwszVal;
+    }
+    PropVariantClear(&testo);
+    diagnostica("AVVISO ascolto %s", utf8(nome).c_str());
+  }
+}
+
+/**
+ * Vero se questo eseguibile e' di un programma che di mestiere riproduce il
+ * microfono: un mixer virtuale, un filtro della voce, il monitor di OBS.
+ *
+ * Un elenco di nomi e non una regola, perche' una regola non c'e': dal mixer
+ * di Windows una sessione che suona un microfono e una che suona musica sono
+ * uguali. I nomi sono quelli degli eseguibili, minuscoli, e si confrontano per
+ * inizio — Voicemeeter ne ha uno per edizione (`voicemeeter.exe`,
+ * `voicemeeterpro.exe`, `voicemeeter8x64.exe`), e cosi' Wave Link.
+ */
+bool instradaIlMicrofono(const std::wstring& nome) {
+  static const wchar_t* const prefissi[] = {
+      L"voicemeeter",        // VB-Audio Voicemeeter, Banana, Potato
+      L"steelseriessonar",   // SteelSeries Sonar
+      L"wavelink",           // Elgato Wave Link
+      L"nvidia broadcast",   // NVIDIA Broadcast
+      L"obs64.exe",          // OBS con il monitoraggio dell'audio acceso
+      L"obs32.exe",
+  };
+  for (const wchar_t* prefisso : prefissi) {
+    if (nome.rfind(prefisso, 0) == 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Le sessioni del mixer che lo schermo intero sta per prendere, e quelle fra
+ * loro che possono portarci dentro il microfono.
+ *
+ * Ogni sessione viene scritta su stderr come `MIXER`, che il padre non usa se
+ * non per la diagnostica: quando qualcuno dice "mi sentono doppio solo quando
+ * condivido", e' l'elenco di cosa c'era dentro. Quelle di un programma che
+ * riproduce il microfono diventano un `AVVISO mixer <eseguibile>`, una volta
+ * per programma. Solo le sessioni attive: un Voicemeeter installato e spento
+ * non manda niente a nessuno.
+ */
+void avvisaMixer(IMMDeviceEnumerator* elenco, DWORD escluso) {
+  const auto processi = fotografiaProcessi();
+  std::set<std::wstring> gia;
+  ComPtr<IMMDeviceCollection> uscite;
+  if (FAILED(elenco->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &uscite))) return;
+  UINT quanteUscite = 0;
+  uscite->GetCount(&quanteUscite);
+  for (UINT u = 0; u < quanteUscite; u++) {
+    ComPtr<IMMDevice> uscita;
+    ComPtr<IAudioSessionManager2> gestore;
+    ComPtr<IAudioSessionEnumerator> sessioni;
+    if (FAILED(uscite->Item(u, &uscita))) continue;
+    if (FAILED(uscita->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &gestore))) {
+      continue;
+    }
+    if (FAILED(gestore->GetSessionEnumerator(&sessioni))) continue;
+    int quanteSessioni = 0;
+    sessioni->GetCount(&quanteSessioni);
+    for (int s = 0; s < quanteSessioni; s++) {
+      ComPtr<IAudioSessionControl> sessione;
+      ComPtr<IAudioSessionControl2> dettagli;
+      if (FAILED(sessioni->GetSession(s, &sessione))) continue;
+      if (FAILED(sessione.As(&dettagli))) continue;
+      if (dettagli->IsSystemSoundsSession() == S_OK) continue;
+      DWORD pid = 0;
+      if (FAILED(dettagli->GetProcessId(&pid)) || pid == 0) continue;
+      // Noi siamo fuori dalla cattura: le nostre sessioni non c'entrano.
+      if (discendeDa(processi, pid, escluso)) continue;
+      AudioSessionState stato = AudioSessionStateInactive;
+      sessione->GetState(&stato);
+      auto voce = processi.find(pid);
+      const std::wstring nome = voce != processi.end() ? voce->second.nome : nomeProcesso(pid);
+      diagnostica("MIXER %s pid=%lu %s", utf8(nome).c_str(), pid,
+                  stato == AudioSessionStateActive ? "attiva" : "ferma");
+      if (stato != AudioSessionStateActive || !instradaIlMicrofono(nome)) continue;
+      if (gia.insert(nome).second) diagnostica("AVVISO mixer %s", utf8(nome).c_str());
+    }
+  }
+}
+
+/**
+ * Prima di prendere tutto il sistema: cosa, dentro a "tutto", e' il microfono
+ * di chi condivide.
+ *
+ * Gira prima di PRONTO apposta. Il padre raccoglie gli avvisi fino a PRONTO e
+ * li consegna insieme alla risposta: niente attese in piu', niente secondo
+ * canale. Costa qualche millesimo — due elenchi di dispositivi — una volta per
+ * condivisione.
+ */
+void avvisaMicrofonoNelSistema(DWORD escluso) {
+  ComPtr<IMMDeviceEnumerator> elenco;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                              IID_PPV_ARGS(&elenco)))) {
+    return;
+  }
+  avvisaAscoltoAcceso(elenco.Get());
+  avvisaMixer(elenco.Get(), escluso);
+}
+
 /**
  * Il thread che guarda stdin: quando si chiude, il padre non c'e' piu'.
  *
@@ -437,6 +613,9 @@ int wmain(int argc, wchar_t** argv) {
   }
 
   if (finestra) pid = applicazioneNelMixer(pid);
+  if (!tuttoIlSistema && modo == PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE) {
+    avvisaMicrofonoNelSistema(pid);
+  }
 
   ComPtr<IAudioClient> cliente;
 

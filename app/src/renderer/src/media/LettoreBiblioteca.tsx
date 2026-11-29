@@ -5,6 +5,7 @@ import type { SessioniMedia } from '../lib/usaSessioniMedia'
 import { Avviso, Bottone } from '../ui'
 import { Nota, Play } from '../icone'
 import { usaT } from '../lib/usaLingua'
+import { seguiUscitaElemento } from '../lib/uscitaAudio'
 
 /**
  * Il lettore della biblioteca del server.
@@ -196,6 +197,16 @@ export function LettoreBiblioteca({
   useEffect(() => {
     if (elemento.current) elemento.current.volume = volume
   }, [volume, biglietto])
+
+  // La musica esce dallo stesso dispositivo delle voci della chiamata. Sul
+  // predefinito di Windows — le casse, mentre la chiamata e' in cuffia — il
+  // microfono la raccoglierebbe e la cancellazione dell'eco non la toglierebbe:
+  // tutti la sentirebbero due volte, la seconda sporca e in ritardo.
+  useEffect(() => {
+    const audio = elemento.current
+    if (!audio) return
+    return seguiUscitaElemento(audio)
+  }, [])
 
   // -- Quando il brano finisce ----------------------------------------------
 

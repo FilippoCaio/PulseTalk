@@ -8,7 +8,6 @@ import {
   Track,
   VideoQuality,
   type LocalTrack,
-  type LocalParticipant,
   type Participant,
   type RemoteTrack,
   type RemoteParticipant,
@@ -18,7 +17,6 @@ import {
   type VideoTrack
 } from 'livekit-client'
 import type { Impostazioni, Ingresso, ModoAudioSistema, Sorgente, Stereo } from '@shared/tipi'
-import type { ModoAudio } from '@shared/qualita'
 import { PRESET_CAMERA, PRESET_SCHERMO, type Limiti, type PresetSchermo } from '@shared/qualita'
 import {
   accendiCamera,
@@ -32,14 +30,21 @@ import {
   type SchermoPubblicato
 } from './pubblica'
 import {
-  accendiMicrofono,
+  aggiornaMicrofono,
+  avviaMicrofono,
   boccaMicrofono,
   chiudiCatenaMicrofono,
   impostaGuadagnoMicrofono,
+  impostaMutoMicrofono,
+  impostaSilenzioForzato,
   impostaSogliaMicrofono,
   livelloMicrofono,
-  microfonoPassa
+  microfonoInOnda,
+  microfonoPassa,
+  suCambioCatena,
+  type ImpostazioniMicrofono
 } from './microfono'
+import { impostaUscitaAudio } from './uscitaAudio'
 import { usaAvvisoEffimero } from './usaAvvisoEffimero'
 import { configuraSuoni, suona } from './suoni'
 import { coloreDi } from './avatar'
@@ -454,6 +459,25 @@ function aggiungiLaMiaVoce(stanza: Room, anello: Riascolto | null): void {
   anello.aggiungi(stanza.localParticipant.identity, mia)
 }
 
+/**
+ * Se una cattura porta l'audio di tutto il sistema, e non di una finestra.
+ *
+ * In Electron lo si sa prima di catturare: uno schermo intero si prende col
+ * loopback di processo in modo «tutto tranne PulseTalk», una finestra in modo
+ * «solo quel programma». Dal browser (`sorgente` nulla) lo si sa solo dopo,
+ * dalla superficie che la persona ha scelto nel selettore: `monitor` e' lo
+ * schermo intero. Senza flusso e senza sorgente non lo si sa: si risponde di
+ * si', che e' la risposta prudente.
+ */
+function portaAudioDiSistema(sorgente: Sorgente | null, flusso?: MediaStream): boolean {
+  if (sorgente) return sorgente.tipo === 'schermo'
+  if (!flusso) return true
+  const impostazioni = flusso.getVideoTracks()[0]?.getSettings() as
+    | (MediaTrackSettings & { displaySurface?: string })
+    | undefined
+  return impostazioni?.displaySurface === undefined || impostazioni.displaySurface === 'monitor'
+}
+
 /** Se questo id e' una condivisione di solo audio di qualcun altro. */
 function soloAudioRemoto(stanza: Room, id: string): boolean {
   for (const partecipante of stanza.remoteParticipants.values()) {
@@ -769,8 +793,16 @@ export interface Sessione {
    * Spento e non «finto spento»: la traccia smette davvero di salire. Per gli
    * altri e' uno che ha chiuso il microfono, che e' la verita' — non li sta
    * ingannando nessuno, sta solo parlando altrove.
+   *
+   * `mutaSussurro` e' come si zittisce e si riaccende la traccia della
+   * stanzetta, e serve perche' finche' si sussurra il microfono «vero» e'
+   * quello: il pulsante del microfono e il push-to-talk agiscono li' invece
+   * che nella stanza grande. La stanzetta pubblica la sua traccia zittita e la
+   * accende da qui, **dopo** che la stanza grande e' stata spenta davvero:
+   * vedi la promessa, che va aspettata. Al contrario, per qualche centinaio di
+   * millisecondi la stessa voce usciva da due stanze.
    */
-  sussurroInCorso(attivo: boolean): void
+  sussurroInCorso(attivo: boolean, mutaSussurro?: (muto: boolean) => Promise<void>): Promise<void>
   /**
    * Da' in pasto al rilevatore una traccia che non viene dalla stanza grande.
    *
@@ -810,6 +842,41 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   const stanzaRef = useRef<Room | null>(null)
   const schermiRef = useRef<Map<string, SchermoPubblicato>>(new Map())
   const limitiRef = useRef<Limiti | null>(null)
+  /**
+   * Le impostazioni dell'ultimo disegno, lette dai gesti.
+   *
+   * Il pulsante del microfono, il push-to-talk e la fine di un sussurro sono
+   * funzioni che altri si tengono in tasca a lungo — `usaPremiPerParlare` le
+   * mette in un ref, gli ascoltatori della stanza le catturano all'ingresso —
+   * e leggere `impostazioni` dalla chiusura voleva dire riaprire il microfono
+   * con l'eco o il dispositivo di prima. Da qui si legge sempre l'ultimo.
+   */
+  const impostazioniRef = useRef(impostazioni)
+  impostazioniRef.current = impostazioni
+
+  /**
+   * Come va aperto il microfono adesso, nel formato di `microfono.ts`.
+   *
+   * Una funzione sola e non quattro liste di argomenti copiate in quattro
+   * posti: finche' erano copie, una delle quattro si dimenticava l'eco o il
+   * nome del dispositivo, e quella era la strada da cui il microfono si
+   * riapriva diverso da come lo si era scelto. Nulla fuori da una chiamata:
+   * i limiti li da' l'ingresso, e senza non c'e' niente da aprire.
+   */
+  const impostazioniMicrofono = useCallback((): ImpostazioniMicrofono | null => {
+    const limiti = limitiRef.current
+    if (!limiti) return null
+    const imp = impostazioniRef.current
+    return {
+      modo: imp.modoAudio,
+      limiti,
+      dispositivoId: imp.microfonoId ?? null,
+      dispositivoNome: imp.microfonoNome ?? null,
+      guadagno: imp.volumeMicrofono ?? 1,
+      eco: imp.cancellazioneEco ?? 'auto',
+      rumore: imp.soppressioneRumore ?? 'auto'
+    }
+  }, [])
   // Gli elementi <audio> di chi parla.
   //
   // Fuori da React di proposito: un <audio> che React rimonta perche' una lista
@@ -991,6 +1058,18 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   const [puntatori, setPuntatori] = useState<Puntatore[]>([])
   /** Il monitor dietro a ogni schermo che sto condividendo io. */
   const schermiSuMonitorRef = useRef<Map<string, string | null>>(new Map())
+  /**
+   * Le proprie condivisioni che portano l'audio di TUTTO il sistema.
+   *
+   * Sono quelle di uno schermo intero (o, dal browser, di un monitor): in
+   * Electron l'audio arriva dal loopback di processo in modo «tutto tranne
+   * PulseTalk», e due condivisioni cosi' mandano due volte la stessa cosa —
+   * la musica, il gioco, e qualunque programma che rimette in uscita il
+   * microfono (l'«Ascolta questo dispositivo» di Windows, il sidetone delle
+   * cuffie, Voicemeeter, Sonar...). Per chi ascolta e' la voce due volte.
+   * Una per persona, allora: la seconda parte senza audio, e lo si dice.
+   */
+  const audioDiSistemaRef = useRef<Set<string>>(new Set())
   const [riascoltoAttivo, setRiascoltoAttivo] = useState(false)
   const [riascoltoInCorso, setRiascoltoInCorso] = useState<{ fino: number; durata: number } | null>(
     null
@@ -1080,8 +1159,17 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // Le condivisioni di solo audio restano fuori da questa regola: non
         // hanno un video da mettere a fuoco, e zittirle vorrebbe dire
         // spegnere la musica ogni volta che qualcuno ingrandisce uno schermo.
+        const suoVideo = videoDellAudio(partecipante, pubblicazione) !== null
+        //
+        // Senza nessuna a fuoco, invece, suonano tutte quelle che si sono
+        // aperte. Qui c'era una regola in piu' — della stessa persona si
+        // sentiva solo l'ultimo schermo arrivato, contro l'eco di due audio di
+        // sistema uguali — ma da questa parte non si puo' sapere se due audio
+        // sono davvero tutto il sistema o due finestre diverse, e la regola
+        // contava anche quelli che non si stavano ascoltando: uno schermo
+        // nuovo, mai aperto, zittiva quello che si stava seguendo. Il doppio
+        // lo toglie chi manda (vedi `audioDiSistemaRef`), che lo sa.
         if (nomeAFuoco !== null) {
-          const suoVideo = videoDellAudio(partecipante, pubblicazione) !== null
           if (suoVideo && pubblicazione.trackName !== nomeAudioDi(nomeAFuoco)) muto = true
         }
 
@@ -1269,7 +1357,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         }
       })
     })
+    // Aperto o chiuso qualcosa, i volumi si riscrivono: un elemento appena
+    // attaccato li prende gia' da `attaccaRiproduzioneAudio`, ma quelli
+    // rimasti devono sapere chi se n'e' andato.
+    applicaAudio()
   }, [
+    applicaAudio,
     attaccaRiproduzioneAudio,
     fermaDiagnosticaAudio,
     rimuoviRiproduzioneAudio,
@@ -1391,7 +1484,13 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // parla e' proprio chi sta parlando. Agli altri non arriva niente lo
       // stesso: loro il livello se lo misurano sull'audio che ricevono, e da
       // qui non ne ricevono piu'.
-      if (!locale.isMicrophoneEnabled && !sussurroAttivo.current) return 0
+      //
+      // E nel sussurro conta la traccia della stanzetta: zittita quella, la
+      // bocca si ferma come si fermerebbe qui.
+      const inOnda = sussurroAttivo.current
+        ? voceNelSussurro.current && !sordinaRef.current
+        : microfonoInOnda(stanza)
+      if (!inOnda) return 0
       if (!microfonoPassa()) return 0
       return livelloMicrofono()
     },
@@ -1451,6 +1550,26 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     }
   }, [])
 
+  /**
+   * Dimentica cio' che del microfono valeva per la stanza di adesso.
+   *
+   * Una funzione sola per le due uscite — quella chiesta (`esci`) e quella
+   * subita (cacciati, linea caduta) — perche' finche' erano due elenchi a
+   * mano uno dei due restava indietro: si veniva cacciati con un sussurro
+   * aperto, e chiudendolo dopo si riapriva il microfono di una chiamata che
+   * non c'era piu'. `stanzaRef` lo lascia a chi chiama, che sa se la stanza
+   * da lasciare e' ancora quella.
+   */
+  const dimenticaLaStanza = useCallback((): Promise<void> => {
+    limitiRef.current = null
+    sussurroAttivo.current = false
+    mutaSussurroRef.current = null
+    voceNelSussurro.current = false
+    microfonoVoluto.current = false
+    pttGiu.current = false
+    return chiudiCatenaMicrofono()
+  }, [])
+
   const aggancia = useCallback(
     (stanza: Room) => {
       const eventi: RoomEvent[] = [
@@ -1508,7 +1627,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // Una condivisione appena aperta da qualcun altro non si scarica finche'
       // non la si apre. Qui e' il primo momento in cui la si vede esistere, ed
       // e' anche il momento in cui `autoSubscribe` la prenderebbe.
-      stanza.on(RoomEvent.TrackPublished, () => potaCondivisioni(stanza))
+      stanza.on(RoomEvent.TrackPublished, () => {
+        potaCondivisioni(stanza)
+      })
 
       // Chi smette di condividere libera il posto che teneva occupato: senza
       // questo, due condivisioni chiuse lasciavano il tetto pieno e nessuna da
@@ -1521,6 +1642,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // "non voglio sentirla": se la stessa persona ne apre un'altra, quella
         // e' un'altra cosa e va sentita.
         nonAscoltateRef.current.delete(pubblicazione.trackSid)
+        // Chiuso lo schermo a fuoco, gli altri tornano a sentirsi.
+        applicaAudio()
       })
 
       stanza.on(RoomEvent.ConnectionStateChanged, (nuovo) => {
@@ -1557,6 +1680,22 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // sentire la risposta senza la domanda mente piu' del silenzio.
         if (pubblicazione.source === Track.Source.Microphone) {
           aggiungiLaMiaVoce(stanza, riascoltoRef.current)
+
+          // Due microfoni pubblicati insieme sono il guasto del «mi sentite
+          // doppio»: adesso `avviaMicrofono` toglie i vecchi prima di mettere
+          // il nuovo, e qui non si dovrebbe arrivare mai. Se ci si arriva lo
+          // si scrive nella diagnostica, che e' l'unico posto da cui lo si
+          // puo' sapere senza che qualcuno lo racconti a voce.
+          const microfoni = [...stanza.localParticipant.trackPublications.values()].filter(
+            (p) => p.source === Track.Source.Microphone
+          )
+          if (microfoni.length > 1) {
+            ponte.diagnosticaAudio(
+              `microfono locale pubblicato ${microfoni.length} volte: ${microfoni
+                .map((p) => p.trackSid)
+                .join(', ')}`
+            )
+          }
         }
       })
       stanza.on(RoomEvent.LocalTrackUnpublished, (pubblicazione) => {
@@ -1619,6 +1758,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         fermaDiagnosticaAudio(`remoto:${pubblicazione.trackSid}`)
         if (pubblicazione.source === Track.Source.ScreenShareAudio) {
           volumiAudioRemotiRef.current.delete(pubblicazione.trackSid)
+          // Un audio di schermo in meno cambia chi deve suonare fra quelli
+          // rimasti: i volumi si riscrivono per tutti.
+          applicaAudio()
         }
         if (pubblicazione.source === Track.Source.Microphone) {
           const restaUnaVoce = [...riproduzioniAudioRef.current.values()].some(
@@ -1682,13 +1824,27 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           setMotivoUscita(null)
         }
         schermiRef.current.clear()
+        audioDiSistemaRef.current.clear()
         volumiAudioRemotiRef.current.clear()
         fermaTuttoAudio()
         // Anche qui, e non solo in `esci`: da una stanza si esce anche perche'
         // un moderatore ti ha cacciato o perche' e' caduta la linea, e in quei
         // due casi nessuno passa da li'. Senza, il microfono resterebbe aperto
         // — spia accesa, dispositivo occupato — fino alla chiusura dell'app.
-        void chiudiCatenaMicrofono()
+        //
+        // E con la catena le memorie che valevano per questa stanza: un
+        // sussurro che si chiude dopo, un tasto del push-to-talk rimasto giu',
+        // non devono riaprire niente su una stanza morta. La stanza si lascia
+        // andare solo se in `stanzaRef` c'e' ancora lei: `entra` stacca i
+        // gestori della vecchia prima di chiuderla, ma un'uscita arrivata lo
+        // stesso non deve portarsi via la chiamata nuova. Il motivo resta
+        // quello scritto qui sopra, `stato` passa a Disconnected da
+        // `ConnectionStateChanged`, e chi rientra passa da `entra`, che parte
+        // proprio da una stanza nulla.
+        if (stanzaRef.current === stanza) {
+          stanzaRef.current = null
+          void dimenticaLaStanza()
+        }
         spegniRiascolto()
         ridisegna()
       })
@@ -1757,6 +1913,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       applicaAudio,
       avviaDiagnosticaAudio,
       fermaDiagnosticaAudio,
+      dimenticaLaStanza,
       fermaTuttoAudio,
       potaCondivisioni,
       rimuoviRiproduzioneAudio,
@@ -1795,6 +1952,23 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       setMotivoUscita(null)
       setMessaggi([])
       volumiAudioRemotiRef.current.clear()
+      audioDiSistemaRef.current.clear()
+      // Le impostazioni con cui si entra sono quelle che valgono da adesso:
+      // il microfono si apre leggendole da qui, e un disegno che non e' ancora
+      // arrivato non deve far aprire quelle di prima.
+      impostazioniRef.current = config
+      // Un sussurro della stanza di prima non attraversa il cambio: la
+      // stanzetta la chiude `usaSussurro` quando vede la stanza nuova, e quel
+      // «rimetti il microfono» non deve accendere niente qui.
+      sussurroAttivo.current = false
+      mutaSussurroRef.current = null
+      voceNelSussurro.current = false
+      pttGiu.current = false
+      // Il desiderio per il microfono si decide qui, prima del collegamento:
+      // un pulsante premuto mentre ci si collega lo cambia, e `avviaMicrofono`
+      // qui sotto parte da quello che c'e' scritto a quel punto.
+      microfonoVoluto.current =
+        config.microfonoAllIngresso !== false && config.premiPerParlare !== true
       // Le condivisioni aperte valgono per la stanza da cui si esce, non per
       // quella in cui si entra: entrando altrove si riparte da nessuna, e i
       // due posti sono di nuovo liberi.
@@ -1805,6 +1979,23 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // prima alle voci.
       segnalaChiamata(true)
       limitiRef.current = ingresso.limiti
+
+      // L'uscita si risolve PRIMA di costruire la stanza, come il microfono.
+      //
+      // L'id salvato e' quello del giorno in cui lo si e' scelto: le cuffie
+      // ricollegate, un aggiornamento dei driver, e Windows ne da' un altro.
+      // Passato com'e', LiveKit chiedeva un dispositivo che non esiste e le
+      // voci uscivano dal predefinito di Windows — cioe' spesso dalle casse,
+      // mentre la cancellazione dell'eco ascoltava le cuffie. E' l'eco che si
+      // sentiva in cuffia: le voci uscivano da dove l'AEC non guardava.
+      //
+      // E lo stesso id lo prendono tutti gli altri suoni locali (riascolto,
+      // suoni dell'app, soundboard, biblioteca): vedi `uscitaAudio.ts`.
+      const uscita =
+        (await idDaAprire('altoparlante', config.altoparlanteId, config.altoparlanteNome).catch(
+          () => undefined
+        )) ?? null
+      impostaUscitaAudio(uscita)
 
       const stanza = new Room({
         // Spento di serie, ed e' una posizione.
@@ -1823,7 +2014,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         disconnectOnPageLeave: true,
         // I riquadri li mettiamo noi negli elementi <video>: senza questo,
         // livekit-client ne creerebbe di suoi in un angolo del documento.
-        audioOutput: config.altoparlanteId ? { deviceId: config.altoparlanteId } : undefined
+        audioOutput: uscita ? { deviceId: uscita } : undefined
       })
 
       aggancia(stanza)
@@ -1876,19 +2067,26 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // spento all'ingresso vuol dire che la prima frase di ogni chiamata e'
       // qualcun altro che dice "non ti sento". Chi preferisce il contrario
       // spegne l'interruttore nelle impostazioni: allora la traccia si pubblica
-      // zittita, e zittita davvero — vedi `accendiMicrofono`.
+      // zittita, e zittita davvero — vedi `avviaMicrofono`.
+      //
+      // Sotto sordina si entra zittiti anche col microfono acceso di serie:
+      // la sordina attraversa le stanze (qui sopra), e un microfono in onda in
+      // una stanza in cui non si sente niente e' la cosa che la sordina deve
+      // impedire. Il desiderio resta scritto, e lo rimette chi la toglie.
       if (ingresso.permessi.puoTrasmettere) {
+        const imp = impostazioniMicrofono()
         try {
-          await accendiMicrofono(
-            stanza,
-            config.modoAudio,
-            ingresso.limiti,
-            config.microfonoId,
-            config.microfonoAllIngresso === false || config.premiPerParlare === true,
-            config.volumeMicrofono ?? 1,
-            config.microfonoNome,
-            config.cancellazioneEco ?? 'auto'
-          )
+          // La soglia prima della catena: decide il guadagno automatico, che
+          // si fissa aprendo il dispositivo. L'effetto che la porta la' gira
+          // dopo, e la catena si sarebbe aperta con quella di prima.
+          impostaSogliaMicrofono(config.sogliaMicrofono ?? 0)
+          if (imp) {
+            await avviaMicrofono(
+              stanza,
+              imp,
+              !microfonoVoluto.current || sordinaRef.current || sussurroAttivo.current
+            )
+          }
         } catch (e) {
           setErrore(traduciOra('The microphone does not start: {errore}', { errore: (e as Error).message }))
         }
@@ -1916,7 +2114,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       suona('entrato')
       ridisegna()
     },
-    [aggancia, applicaAudio, potaCondivisioni, ridisegna]
+    [aggancia, applicaAudio, impostazioniMicrofono, potaCondivisioni, ridisegna]
   )
 
   const esci = useCallback(async () => {
@@ -1925,20 +2123,24 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       await schermo.chiudi().catch(() => {})
     }
     schermiRef.current.clear()
+    audioDiSistemaRef.current.clear()
     volumiAudioRemotiRef.current.clear()
     guardateRef.current.clear()
     nonAscoltateRef.current.clear()
     setQuanteGuardate(0)
     segnalaChiamata(false)
     await stanzaRef.current?.disconnect()
-    await chiudiCatenaMicrofono()
-    spegniRiascolto()
     stanzaRef.current = null
-    limitiRef.current = null
+    // La catena si chiude e si dimentica com'era aperta: la prossima chiamata
+    // riparte dalle impostazioni, non da un confronto con una catena morta.
+    // E con la stanza se ne vanno le memorie del microfono che valevano per
+    // lei: vedi `dimenticaLaStanza`.
+    await dimenticaLaStanza()
+    spegniRiascolto()
     setStato(ConnectionState.Disconnected)
     setMessaggi([])
     ridisegna()
-  }, [ridisegna])
+  }, [dimenticaLaStanza, ridisegna])
 
   // Chiudere la finestra durante una chiamata deve valere come uscire, non
   // come sparire: gli altri devono vedere il posto vuoto subito.
@@ -1954,127 +2156,104 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
   // impostazioni, si continuava a parlare in quello vecchio, e non lo diceva
   // nessuno.
   //
-  // Cambiare dispositivo e cambiare modo sembrano due cose diverse, e per un
-  // po' hanno avuto due strade diverse: il modo ripubblicava la traccia, il
-  // dispositivo si limitava a `switchActiveDevice`, che pareva la mossa
-  // elegante — nessuna rinegoziazione, nessun buco di suono per gli altri.
+  // La traccia che pubblichiamo NON e' quella del microfono: e' l'uscita della
+  // catena audio (vedi `avviaMicrofono`), con dentro soppressione del rumore,
+  // cancello, guadagno e limitatore. `switchActiveDevice` di LiveKit non lo sa
+  // — aprirebbe il dispositivo per conto suo e metterebbe in onda quello
+  // grezzo — quindi la strada e' una sola: `aggiornaMicrofono`, che rifa' la
+  // catena e scambia la traccia dentro alla STESSA pubblicazione.
   //
-  // Non lo era, perche' la traccia che pubblichiamo NON e' quella del
-  // microfono: e' l'uscita della catena audio (vedi `accendiMicrofono`), con
-  // dentro il guadagno e il cancello del rumore. `switchActiveDevice` non lo
-  // sa: apre il dispositivo per conto suo e sostituisce la traccia pubblicata
-  // con quella grezza. Da li' in poi il cursore del volume non muoveva piu'
-  // niente, il cancello non tagliava piu' niente, il misuratore leggeva il
-  // dispositivo vecchio — rimasto aperto, con la sua spia accesa — e i vincoli
-  // del profilo (stereo, bitrate, eco) sparivano.
+  // E soprattutto: questo effetto non guarda piu' `stato`. Ci guardava, e a
+  // ogni riconnessione — Connected dopo SignalReconnecting, cioe' ogni volta
+  // che la linea tossisce — toglieva il microfono e ne riapriva un altro da
+  // capo. Una catena nuova e' una cancellazione dell'eco che ricomincia a
+  // imparare da zero: per qualche secondo chi parlava dalle casse si sentiva
+  // ritornare in cuffia, ed e' l'eco di cui ci si lamentava. Una
+  // riconnessione ripubblica da se' la stessa traccia fornita da noi; qui si
+  // reagisce soltanto a quello che e' cambiato davvero nelle impostazioni.
   //
-  // E soprattutto: livekit chiede il dispositivo con `exact`, quindi quando
-  // l'id salvato non si risolveva noi gli passavamo `'default'` — il
-  // predefinito di Windows, imposto di proposito, mentre le impostazioni
-  // continuavano a mostrare il microfono scelto. E' *questo* il microfono
-  // sbagliato che si sentiva.
+  // Il confronto fine — cosa costringe a riaprire e cosa no — lo fa
+  // `aggiornaMicrofono` contro quello che ha applicato lui: chiamarlo al
+  // primo giro, o con valori uguali, non rifa' niente.
   //
-  // Una strada sola, allora: si rifa' la catena da capo, che e' l'unica cosa
-  // che sa mettere insieme dispositivo, profilo e guadagno.
-  //
-  // Il primo giro non fa niente: la traccia e' appena stata creata con questi
-  // stessi valori, e ripubblicarla subito sarebbe un secondo di silenzio
-  // regalato a ogni ingresso.
-  const audioApplicato = useRef<{
-    microfono: string | null
-    modo: ModoAudio
-    eco: Impostazioni['cancellazioneEco']
-    cancello: boolean
-  } | null>(null)
-
   // L'automute acceso o spento, e non la soglia: e' il passaggio da zero a
-  // qualcosa che accende o spegne il guadagno automatico — vedi
-  // `accendiMicrofono` — e quello si decide solo aprendo il dispositivo.
-  // Muovere la soglia restando sopra zero non rifa' niente, e regolarla
-  // guardando il misuratore non apre buchi nel suono per gli altri.
+  // qualcosa che accende o spegne il guadagno automatico, e quello si decide
+  // solo aprendo il dispositivo. Muovere la soglia restando sopra zero non
+  // rifa' niente, e regolarla guardando il misuratore non apre buchi nel
+  // suono per gli altri.
   const cancelloAcceso = (impostazioni.sogliaMicrofono ?? 0) > 0
 
   useEffect(() => {
     const stanza = stanzaRef.current
-    if (!stanza || stato !== ConnectionState.Connected) return
+    if (!stanza) return
+    const imp = impostazioniMicrofono()
+    if (!imp) return
 
-    const prima = audioApplicato.current
-    const adesso = {
-      microfono: impostazioni.microfonoId ?? null,
-      modo: impostazioni.modoAudio,
-      eco: impostazioni.cancellazioneEco ?? ('auto' as const),
-      cancello: cancelloAcceso
-    }
-    audioApplicato.current = adesso
-    if (!prima) return
+    // La soglia la porta sulla catena un effetto piu' sotto, che gira dopo
+    // questo: senza questa riga la catena nuova potrebbe leggere quella
+    // vecchia, e aprirsi col guadagno automatico sbagliato.
+    impostaSogliaMicrofono(impostazioniRef.current.sogliaMicrofono ?? 0)
 
-    void (async () => {
-      try {
-        const locale = stanza.localParticipant
-        const vecchia = locale.getTrackPublication(Track.Source.Microphone)
-
-        // Nessuna traccia pubblicata: il microfono in questa chiamata non e'
-        // mai stato acceso, e all'accensione leggera' da se' l'impostazione
-        // nuova. Non c'e' niente da rifare.
-        if (!vecchia) return
-
-        // Zittito resta zittito. Rifare la catena e ritrovarsi accesi senza
-        // aver premuto niente vorrebbe dire mandare fuori una stanza intera
-        // solo perche' si e' cambiato microfono nelle impostazioni.
-        const eraMuto = vecchia.track?.isMuted ?? !locale.isMicrophoneEnabled
-
-        // Si TOGLIE la traccia vecchia, non la si mette in muto.
-        //
-        // setMicrophoneEnabled(false) la lascia pubblicata e silenziosa: la
-        // nuova si aggiungeva accanto, e chi cambiava modo si sentiva due
-        // volte. In muto se ne sentiva una sola, che e' il sintomo da cui si
-        // capisce che le tracce vive erano due.
-        if (vecchia.track) {
-          await locale.unpublishTrack(vecchia.track, true)
-        } else {
-          await locale.setMicrophoneEnabled(false)
-        }
-
-        // La soglia la porta sulla catena un effetto piu' sotto, che gira
-        // dopo questo: senza questa riga la catena nuova potrebbe leggere
-        // quella vecchia, e aprirsi col guadagno automatico sbagliato.
-        impostaSogliaMicrofono(impostazioni.sogliaMicrofono ?? 0)
-
-        await accendiMicrofono(
-          stanza,
-          adesso.modo,
-          limitiRef.current!,
-          adesso.microfono,
-          eraMuto,
-          impostazioni.volumeMicrofono ?? 1,
-          impostazioni.microfonoNome,
-          adesso.eco
-        )
+    void aggiornaMicrofono(stanza, imp)
+      .then(() => {
+        // La traccia e' la stessa, ma dentro c'e' un'altra MediaStreamTrack:
+        // l'anello del riascolto teneva quella vecchia, che adesso tace.
+        if (stanzaRef.current === stanza) aggiungiLaMiaVoce(stanza, riascoltoRef.current)
         ridisegna()
-      } catch (e) {
-        setErrore(traduciOra('I could not switch microphone: {errore}', { errore: (e as Error).message }))
-      }
-    })()
+      })
+      .catch((e: Error) => {
+        setErrore(traduciOra('I could not switch microphone: {errore}', { errore: e.message }))
+      })
   }, [
     impostazioni.cancellazioneEco,
+    impostazioni.soppressioneRumore,
     impostazioni.microfonoId,
+    impostazioni.microfonoNome,
     impostazioni.modoAudio,
     cancelloAcceso,
-    stato,
+    impostazioniMicrofono,
     ridisegna
   ])
 
+  // Ogni volta che la catena rinasce — un cambio d'impostazione qui sopra, o
+  // una riapertura decisa da `microfono.ts` — la propria voce nell'anello del
+  // riascolto va ripresa: era appesa alla traccia della catena morta.
+  useEffect(
+    () =>
+      suCambioCatena(() => {
+        const stanza = stanzaRef.current
+        if (stanza) aggiungiLaMiaVoce(stanza, riascoltoRef.current)
+      }),
+    []
+  )
+
   // L'altoparlante invece e' innocuo: cambia solo dove esce il suono gia'
   // ricevuto, quindi si applica sempre, anche al primo giro.
+  //
+  // E vale per tutto, non solo per le voci: lo stesso id risolto va a
+  // `uscitaAudio.ts`, da cui lo prendono il riascolto, i suoni dell'app, la
+  // soundboard e la biblioteca. Finche' quelli suonavano dal predefinito di
+  // Windows e la chiamata da un'altra uscita, rientravano nel microfono da
+  // dove la cancellazione dell'eco non guardava. Anche fuori da una chiamata:
+  // la biblioteca suona anche li'.
   useEffect(() => {
-    const stanza = stanzaRef.current
-    if (!stanza || stato !== ConnectionState.Connected) return
+    let annullato = false
     void idDaAprire('altoparlante', impostazioni.altoparlanteId, impostazioni.altoparlanteNome)
-      .then((vero) => stanza.switchActiveDevice('audiooutput', vero ?? 'default'))
+      .catch(() => undefined)
+      .then((vero) => {
+        if (annullato) return
+        impostaUscitaAudio(vero ?? null)
+        const stanza = stanzaRef.current
+        if (!stanza || stato !== ConnectionState.Connected) return
+        return stanza.switchActiveDevice('audiooutput', vero ?? 'default')
+      })
       .catch(() => {
         // Non tutti i sistemi lasciano scegliere l'uscita: se non si puo', si
         // resta su quella di Windows senza dire niente. Non e' un guasto.
       })
+    return () => {
+      annullato = true
+    }
   }, [impostazioni.altoparlanteId, impostazioni.altoparlanteNome, stato])
 
   // E la camera, ma solo se e' accesa: se e' spenta se ne riparla
@@ -2090,73 +2269,187 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
 
   // -- Le azioni --------------------------------------------------------------
 
+  // -- Il microfono: chi lo vuole acceso, e dove --------------------------------
+  //
+  // Le memorie stanno qui in cima perche' le leggono tutti i gesti sotto.
+  //
+  // C'e' un solo microfono e tre posti che lo vorrebbero comandare: il
+  // pulsante (o il push-to-talk), la sordina e il sussurro. Finche' ognuno
+  // accendeva e spegneva per conto suo, uno dei tre accendeva la traccia della
+  // stanza grande mentre si sussurrava — e chi stava sussurrando si sentiva
+  // due volte, una nell'orecchio e una davanti a tutti. Adesso la regola e':
+  // sotto sordina o dentro a un sussurro il pulsante non accende la stanza
+  // grande, **scrive il desiderio**; e il desiderio lo rimette chi chiude la
+  // sordina o il sussurro.
+
+  /**
+   * Il microfono della stanza grande come lo vuole l'utente: il pulsante, o
+   * il tasto del push-to-talk.
+   *
+   * E' il desiderio, non lo stato. Prima le memorie erano due — com'era prima
+   * della sordina, com'era prima del sussurro — e ognuna si scriveva leggendo
+   * `microfonoInOnda`, cioe' lo stato del momento: con una coda di lavori in
+   * mezzo quello stato e' gia' vecchio quando lo si legge, e due pressioni
+   * ravvicinate del pulsante facevano lo stesso gesto due volte invece di
+   * annullarsi. Adesso c'e' una memoria sola, la si cambia subito, in modo
+   * sincrono, e chi chiude la sordina o il sussurro rimette questa.
+   */
+  const microfonoVoluto = useRef(false)
+  /** Se si sta sussurrando: lo legge il misuratore del proprio livello. */
+  const sussurroAttivo = useRef(false)
+  /**
+   * Se nel sussurro si vuole parlare: e' il microfono «vero» finche' dura.
+   *
+   * Parte acceso — si apre un sussurro per dire qualcosa — tranne col
+   * push-to-talk, dove a decidere e' il tasto anche li'.
+   */
+  const voceNelSussurro = useRef(false)
+  /** Come si zittisce la traccia della stanzetta: la da' `usaSussurro`. */
+  const mutaSussurroRef = useRef<((muto: boolean) => Promise<void>) | null>(null)
+  /** Il tasto del push-to-talk e' giu' adesso. */
+  const pttGiu = useRef(false)
+
+  /**
+   * La stanza, se il microfono si puo' toccare adesso.
+   *
+   * Una stanza chiusa — usciti, cacciati, linea caduta — non va toccata:
+   * mettere in coda un lavoro su di lei vorrebbe dire riaprire la catena
+   * appena chiusa, con la spia accesa e nessuno dall'altra parte. Una che
+   * si sta ancora collegando nemmeno: il microfono lo apre `entra` quando
+   * il collegamento torna, leggendo `microfonoVoluto`, e un lavoro messo in
+   * coda prima pubblicherebbe su una stanza che non c'e' ancora. La
+   * riconnessione invece va bene: la stanza e' quella, e il lavoro la
+   * aspetta.
+   */
+  const stanzaPerMicrofono = useCallback((): Room | null => {
+    const stanza = stanzaRef.current
+    if (!stanza) return null
+    if (stanza.state === ConnectionState.Disconnected) return null
+    if (stanza.state === ConnectionState.Connecting) return null
+    return stanza
+  }, [])
+
+  /**
+   * Il microfono della stanza grande com'e' giusto che sia adesso.
+   *
+   * Sempre in coda, anche quando sembra gia' a posto: i lavori sono
+   * idempotenti, e il «sembra» lo direbbe `microfonoInOnda`, che non sa cosa
+   * c'e' ancora in coda davanti. Sotto sordina o nel sussurro resta spento —
+   * e anche se qui ci si sbagliasse lo terrebbe spento `impostaSilenzioForzato`.
+   */
+  const applicaMicrofono = useCallback(
+    (stanza: Room): Promise<void> => {
+      const acceso = microfonoVoluto.current && !sordinaRef.current && !sussurroAttivo.current
+      const imp = acceso ? (impostazioniMicrofono() ?? undefined) : undefined
+      return impostaMutoMicrofono(stanza, !acceso, imp)
+    },
+    [impostazioniMicrofono]
+  )
+
+  // Finche' si sussurra o si e' sotto sordina la stanza grande non deve
+  // sentire niente, e la regola la deve sapere anche la coda del microfono:
+  // un'accensione messa in coda un istante prima, o una ripubblicazione dopo
+  // un cambio d'impostazione, gira quando gira — e trovandola gia' scritta
+  // lassu' non apre niente.
+  useEffect(() => {
+    impostaSilenzioForzato(() => sussurroAttivo.current || sordinaRef.current)
+    return () => impostaSilenzioForzato(null)
+  }, [])
+
   const alternaMicrofono = useCallback(async () => {
     const stanza = stanzaRef.current
     if (!stanza) return
-    const locale: LocalParticipant = stanza.localParticipant
-    if (!locale.isMicrophoneEnabled && !locale.getTrackPublication(Track.Source.Microphone)) {
-      // Prima accensione dentro alla chiamata: passa dal profilo giusto invece
-      // che dai valori di serie di livekit-client.
-      await accendiMicrofono(
-        stanza,
-        impostazioni.modoAudio,
-        limitiRef.current!,
-        impostazioni.microfonoId,
-        false,
-        impostazioni.volumeMicrofono ?? 1,
-        impostazioni.microfonoNome,
-        impostazioni.cancellazioneEco ?? 'auto'
-      )
-    } else {
-      await locale.setMicrophoneEnabled(!locale.isMicrophoneEnabled)
+
+    // Nel sussurro il pulsante comanda la stanzetta: e' li' che si sta
+    // parlando. La stanza grande resta spenta, e quello che si e' scelto
+    // vale anche per dopo — chi si zittisce nel sussurro non si ritrova in
+    // onda davanti a tutti quando lo chiude.
+    if (sussurroAttivo.current) {
+      const vuole = !voceNelSussurro.current
+      voceNelSussurro.current = vuole
+      microfonoVoluto.current = vuole
+      if (!sordinaRef.current) await mutaSussurroRef.current?.(!vuole).catch(() => {})
+      suona(vuole ? 'microfonoAcceso' : 'microfonoSpento')
+      ridisegna()
+      return
     }
-    suona(locale.isMicrophoneEnabled ? 'microfonoAcceso' : 'microfonoSpento')
+
+    // Sotto sordina non si va in onda: si scrive il desiderio, e lo si dice,
+    // perche' un pulsante che suona «acceso» e non accende niente, senza una
+    // riga di spiegazione, sembra un guasto.
+    if (sordinaRef.current) {
+      const vuole = !microfonoVoluto.current
+      microfonoVoluto.current = vuole
+      if (vuole) {
+        setErrore(traduciOra('Deafen is on: the microphone will turn on when you turn deafen off.'))
+      }
+      suona(vuole ? 'microfonoAcceso' : 'microfonoSpento')
+      ridisegna()
+      return
+    }
+
+    // Fuori da tutto, il pulsante e basta. Si rovescia il desiderio, non lo
+    // stato: due pressioni ravvicinate si annullano anche se la prima e'
+    // ancora in coda. La prima accensione dentro alla chiamata — nessuna
+    // traccia ancora — la fa `impostaMutoMicrofono` con la catena completa, e
+    // mai con i valori di serie di livekit-client.
+    const vuole = !microfonoVoluto.current
+    microfonoVoluto.current = vuole
+    const viva = stanzaPerMicrofono()
+    if (viva) {
+      try {
+        await applicaMicrofono(viva)
+      } catch (e) {
+        // Un microfono che non parte non e' un desiderio da tenere da parte:
+        // la prossima pressione deve riprovare ad accenderlo, non spegnerlo.
+        if (vuole) microfonoVoluto.current = false
+        setErrore(traduciOra('The microphone does not start: {errore}', { errore: (e as Error).message }))
+      }
+    }
+    suona(microfonoVoluto.current ? 'microfonoAcceso' : 'microfonoSpento')
     ridisegna()
-  }, [
-    impostazioni.modoAudio,
-    impostazioni.microfonoId,
-    impostazioni.volumeMicrofono,
-    ridisegna
-  ])
+  }, [applicaMicrofono, ridisegna, stanzaPerMicrofono])
 
   /**
    * Il microfono a comando, per il push-to-talk. Vedi l'interfaccia.
    *
-   * La prima apertura dentro alla chiamata passa dal profilo giusto come fa
-   * `alternaMicrofono`, altrimenti la prima frase detta col tasto premuto
-   * uscirebbe con i valori di serie di livekit-client.
+   * Le stesse regole del pulsante: nel sussurro il tasto apre la stanzetta e
+   * non la stanza grande, sotto sordina scrive soltanto il desiderio. Le
+   * impostazioni le legge dal ref, perche' `usaPremiPerParlare` si tiene
+   * questa funzione in tasca fra un ridisegno e l'altro.
    */
   const impostaMicrofono = useCallback(
     async (acceso: boolean) => {
       const stanza = stanzaRef.current
       if (!stanza) return
-      const locale: LocalParticipant = stanza.localParticipant
-      if (locale.isMicrophoneEnabled === acceso) return
+      pttGiu.current = acceso
+      microfonoVoluto.current = acceso
 
-      if (acceso && !locale.getTrackPublication(Track.Source.Microphone)) {
-        await accendiMicrofono(
-          stanza,
-          impostazioni.modoAudio,
-          limitiRef.current!,
-          impostazioni.microfonoId,
-          false,
-          impostazioni.volumeMicrofono ?? 1,
-          impostazioni.microfonoNome,
-          impostazioni.cancellazioneEco ?? 'auto'
-        )
-      } else {
-        await locale.setMicrophoneEnabled(acceso)
+      if (sussurroAttivo.current) {
+        voceNelSussurro.current = acceso
+        if (!sordinaRef.current) await mutaSussurroRef.current?.(!acceso).catch(() => {})
+        ridisegna()
+        return
+      }
+
+      if (sordinaRef.current) return
+
+      // Nessun «e' gia' cosi'»: lo stato che si leggerebbe non sa cosa c'e'
+      // ancora in coda. Tasto giu' e su in fretta, col controllo, lasciavano
+      // passare il giu' e scartare il su — il microfono restava aperto a
+      // tasto alzato. Il lavoro si mette sempre, e la coda li fa in ordine.
+      const viva = stanzaPerMicrofono()
+      if (!viva) return
+      try {
+        await applicaMicrofono(viva)
+      } catch (e) {
+        if (acceso) {
+          setErrore(traduciOra('The microphone does not start: {errore}', { errore: (e as Error).message }))
+        }
       }
       ridisegna()
     },
-    [
-      impostazioni.cancellazioneEco,
-      impostazioni.modoAudio,
-      impostazioni.microfonoId,
-      impostazioni.microfonoNome,
-      impostazioni.volumeMicrofono,
-      ridisegna
-    ]
+    [applicaMicrofono, ridisegna, stanzaPerMicrofono]
   )
 
   const alternaCamera = useCallback(async () => {
@@ -2173,13 +2466,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     ridisegna()
   }, [impostazioni.cameraId, impostazioni.presetCamera, ridisegna])
 
-  // Non si disiscrivono le tracce: si azzera il volume. Disiscriversi farebbe
-  // smettere di ricevere, e riaccendere costerebbe una rinegoziazione e due
-  // secondi di silenzio in piu'.
-  // Il microfono com'era prima della sordina, per rimetterlo com'era dopo.
-  const microfonoPrimaDellaSordina = useRef(false)
-  /** E com'era prima di mettersi a sussurrare: due memorie, due cause diverse. */
-  const microfonoPrimaDelSussurro = useRef(false)
+  const ascoltaAnche = useCallback((identita: string, traccia: MediaStreamTrack | null) => {
+    if (traccia) rilevatore.current?.aggiungi(identita, traccia)
+    else rilevatore.current?.togli(identita)
+  }, [])
 
   /**
    * Spegne il microfono qui dentro finche' si sussurra, e poi lo rimette.
@@ -2189,29 +2479,63 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
    * rimetterebbe in onda qualcuno che non l'aveva chiesto. E non si riaccende
    * mai sotto sordina, che vuol dire proprio «fuori dalla conversazione in
    * tutti e due i versi».
+   *
+   * L'ordine all'apertura e' voluto: prima si spegne qui, **aspettando** che
+   * sia spento davvero, e solo dopo si accende la stanzetta. Prima i due
+   * gesti partivano insieme e per qualche centinaio di millisecondi la stessa
+   * voce usciva da due stanze: l'altro del sussurro la sentiva due volte, e
+   * la stanza grande sentiva proprio la frase che doveva restare privata.
+   *
+   * E la riaccensione passa da `impostaMutoMicrofono`, mai da
+   * `setMicrophoneEnabled(true)`: quella, senza una traccia pubblicata, apre
+   * il dispositivo per conto suo con i valori di serie — niente cancello,
+   * niente guadagno, niente soppressione — e la mette accanto a quella della
+   * catena. Due microfoni in onda, di cui uno grezzo.
    */
-  /** Se si sta sussurrando: lo legge il misuratore del proprio livello. */
-  const sussurroAttivo = useRef(false)
-
-  const ascoltaAnche = useCallback((identita: string, traccia: MediaStreamTrack | null) => {
-    if (traccia) rilevatore.current?.aggiungi(identita, traccia)
-    else rilevatore.current?.togli(identita)
-  }, [])
-
   const sussurroInCorso = useCallback(
-    (attivo: boolean) => {
-      sussurroAttivo.current = attivo
-      const stanza = stanzaRef.current
-      if (!stanza) return
-      const locale = stanza.localParticipant
+    async (attivo: boolean, mutaSussurro?: (muto: boolean) => Promise<void>) => {
       if (attivo) {
-        microfonoPrimaDelSussurro.current = locale.isMicrophoneEnabled
-        if (locale.isMicrophoneEnabled) void locale.setMicrophoneEnabled(false).then(ridisegna)
-      } else if (microfonoPrimaDelSussurro.current && !sordinaRef.current) {
-        void locale.setMicrophoneEnabled(true).then(ridisegna)
+        const giaDentro = sussurroAttivo.current
+        sussurroAttivo.current = true
+        mutaSussurroRef.current = mutaSussurro ?? null
+        if (!giaDentro) {
+          // Il desiderio per la stanza grande resta in `microfonoVoluto`, e
+          // lo si rimette chiudendo. Nella stanzetta si parte accesi — ci si
+          // entra per dire qualcosa — tranne col push-to-talk.
+          voceNelSussurro.current = impostazioniRef.current.premiPerParlare
+            ? pttGiu.current
+            : true
+        }
+        // Sempre, e aspettando: non «se e' in onda». Un'accensione ancora in
+        // coda non si vede da `microfonoInOnda`, e sarebbe arrivata dopo,
+        // aprendo la stanza grande mentre si sussurra. Questo lavoro le passa
+        // dietro, e solo quando ha finito si apre la stanzetta.
+        const stanza = stanzaPerMicrofono()
+        if (stanza) await impostaMutoMicrofono(stanza, true).catch(() => {})
+        // Il sussurro puo' essersi chiuso mentre si aspettava.
+        if (!sussurroAttivo.current) return
+        if (!sordinaRef.current && voceNelSussurro.current) {
+          await mutaSussurroRef.current?.(false).catch(() => {})
+        }
+        ridisegna()
+        return
       }
+
+      // Una chiusura senza apertura — la stanzetta che si smonta dopo un
+      // cambio di stanza, per esempio — non deve riaccendere niente.
+      if (!sussurroAttivo.current) return
+      sussurroAttivo.current = false
+      mutaSussurroRef.current = null
+      voceNelSussurro.current = false
+
+      // Sotto sordina il desiderio resta li', e lo rimettera' chi la toglie;
+      // fuori, la stanza grande torna come la si voleva.
+      const stanza = stanzaPerMicrofono()
+      if (!stanza || sordinaRef.current) return
+      await applicaMicrofono(stanza).catch(() => {})
+      ridisegna()
     },
-    [ridisegna]
+    [applicaMicrofono, ridisegna, stanzaPerMicrofono]
   )
 
   const alternaSordina = useCallback(() => {
@@ -2223,16 +2547,29 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     // sento loro e non mi sentono. Mutare solo l'ascolto lascia la parte
     // peggiore delle due, quella in cui uno continua a parlare a gente che non
     // lo puo' sentire rispondere.
+    //
+    // Dentro a un sussurro il microfono che conta e' quello della stanzetta:
+    // si spegne quello, e la stanza grande — gia' spenta — resta com'e'.
+    //
+    // Il desiderio non si tocca: sta in `microfonoVoluto`, e togliendo la
+    // sordina si rimette quello — chi era gia' muto prima resta muto.
     const stanza = stanzaRef.current
-    if (stanza) {
-      const locale = stanza.localParticipant
+    const viva = stanzaPerMicrofono()
+    if (viva) {
       if (sordinaRef.current) {
-        microfonoPrimaDellaSordina.current = locale.isMicrophoneEnabled
-        if (locale.isMicrophoneEnabled) void locale.setMicrophoneEnabled(false).then(ridisegna)
-      } else if (microfonoPrimaDellaSordina.current) {
-        // Si riaccende solo se era acceso: chi era gia' muto prima resta muto,
-        // altrimenti togliere la sordina lo farebbe parlare per sbaglio.
-        void locale.setMicrophoneEnabled(true).then(ridisegna)
+        // La stanza grande si spegne sempre, anche nel sussurro e anche se
+        // sembra gia' spenta: un'accensione ancora in coda non si vede, e
+        // questo lavoro le passa dietro.
+        void impostaMutoMicrofono(viva, true).catch(() => {}).then(ridisegna)
+        if (sussurroAttivo.current) {
+          void mutaSussurroRef.current?.(true).catch(() => {}).then(ridisegna)
+        }
+      } else if (sussurroAttivo.current) {
+        if (voceNelSussurro.current) {
+          void mutaSussurroRef.current?.(false).catch(() => {}).then(ridisegna)
+        }
+      } else {
+        void applicaMicrofono(viva).catch(() => {}).then(ridisegna)
       }
     }
 
@@ -2254,7 +2591,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       })
 
     suona(sordinaRef.current ? 'sordinaAccesa' : 'sordinaSpenta')
-  }, [applicaAudio, ridisegna])
+  }, [applicaAudio, applicaMicrofono, ridisegna, stanzaPerMicrofono])
 
   /**
    * Come ci si fa vedere a camera spenta, detto agli altri.
@@ -2411,6 +2748,13 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     setErrore(traduciOra('The share is going out without audio: {errore}', { errore }))
   }, [])
 
+  // Gli avvisi dell'eseguibile che cattura l'audio: qualcosa sul computer di
+  // chi condivide rimanda il suo microfono alle casse, e la condivisione lo
+  // porterebbe agli altri una seconda volta. Arrivano gia' tradotti.
+  const avvisaAudioCondiviso = useCallback((avvisi: string[]) => {
+    if (avvisi.length) setErrore(avvisi.join(' '))
+  }, [])
+
   /**
    * Cambia finestra o monitor senza togliere la publication dalla stanza.
    *
@@ -2434,17 +2778,55 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         presetRichiesto ?? PRESET_SCHERMO.find((p) => p.id === presetId) ?? PRESET_SCHERMO[0]
       if (!preset) return
 
+      // La stessa regola di `condividi`: passando a uno schermo intero, se
+      // un'altra condivisione porta gia' l'audio di sistema questa lo perde
+      // (o, se e' di solo audio, non cambia).
+      const altraDiSistema = [...audioDiSistemaRef.current].some(
+        (id) => id !== idTraccia && schermiRef.current.has(id)
+      )
+      let modoAudio: ModoAudioSistema =
+        pubblicato.tipo === 'solo-audio' ? 'condiviso' : (audioSistema ?? impostazioni.audioSistema)
+      let tolto = false
+      if (altraDiSistema && modoAudio === 'condiviso' && sorgente?.tipo === 'schermo') {
+        if (pubblicato.tipo === 'solo-audio') {
+          setErrore(traduciOra('You are already sharing the sound of a whole screen. Stop that share first: two would send the same sound twice.'))
+          return
+        }
+        modoAudio = 'niente'
+        tolto = true
+      }
+
       setErrore(null)
       try {
-        const stream = await catturaSchermo(
-          sorgente,
-          preset,
-          pubblicato.tipo === 'solo-audio'
-            ? 'condiviso'
-            : (audioSistema ?? impostazioni.audioSistema),
-          avvisaAudioRifiutato
-        )
+        const stream = await catturaSchermo(sorgente, preset, modoAudio, avvisaAudioRifiutato, avvisaAudioCondiviso)
+        const diSistema = stream.getAudioTracks().length > 0 && portaAudioDiSistema(sorgente, stream)
+        if (diSistema && altraDiSistema) {
+          if (pubblicato.tipo === 'solo-audio') {
+            stream.getTracks().forEach((t) => t.stop())
+            setErrore(traduciOra('You are already sharing the sound of a whole screen. Stop that share first: two would send the same sound twice.'))
+            return
+          }
+          for (const traccia of stream.getAudioTracks()) {
+            traccia.stop()
+            stream.removeTrack(traccia)
+          }
+          tolto = true
+        }
+        if (tolto) {
+          setErrore(traduciOra('This share goes out without sound: you are already sharing the sound of a whole screen, and a second one would send it twice.'))
+        }
         await pubblicato.cambiaSorgente(stream, preset, limiti, sorgente?.nome)
+        // Il segno si decide da quello che e' uscito davvero, non dallo
+        // stream di partenza. In Electron l'audio di uno schermo intero arriva
+        // rimandato (vedi `catturaSchermo` in `pubblica.ts`): lo stream qui
+        // sopra non ha tracce audio, `diSistema` e' falso, e il segno se ne
+        // andava proprio mentre `cambiaSorgente` l'audio di sistema lo
+        // pubblicava — e la condivisione dopo lo avrebbe mandato due volte.
+        if (pubblicato.audio && !tolto && portaAudioDiSistema(sorgente, stream)) {
+          audioDiSistemaRef.current.add(idTraccia)
+        } else {
+          audioDiSistemaRef.current.delete(idTraccia)
+        }
         presetSchermiRef.current.set(idTraccia, preset.id)
         if (pubblicato.tipo === 'video') {
           schermiSuMonitorRef.current.set(
@@ -2685,6 +3067,27 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         return
       }
 
+      // Un solo audio di sistema per persona: vedi `audioDiSistemaRef`.
+      //
+      // Se ce n'e' gia' uno in onda, un secondo schermo intero parte muto e
+      // lo si dice; un secondo «solo audio» di uno schermo intero invece non
+      // parte affatto, perche' senza audio non resterebbe niente da mandare.
+      // Le finestre non c'entrano: il loro audio e' solo quello del loro
+      // programma, e due finestre diverse sono due suoni diversi.
+      const giaDiSistema = [...audioDiSistemaRef.current].some((id) => schermiRef.current.has(id))
+      let modoAudio: ModoAudioSistema = soloAudio
+        ? 'condiviso'
+        : (audioSistema ?? impostazioni.audioSistema)
+      let tolto = false
+      if (giaDiSistema && modoAudio === 'condiviso' && sorgente?.tipo === 'schermo') {
+        if (soloAudio) {
+          setErrore(traduciOra('You are already sharing the sound of a whole screen. Stop that share first: two would send the same sound twice.'))
+          return
+        }
+        modoAudio = 'niente'
+        tolto = true
+      }
+
       setErrore(null)
       try {
         // La scelta fatta nel selettore vince su quella di serie: si puo'
@@ -2693,12 +3096,27 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // Senza immagine l'audio va chiesto comunque: Chromium non cattura
         // l'audio di una sorgente senza catturarne anche il video, e la
         // traccia video la butteremo via subito dopo.
-        const stream = await catturaSchermo(
-          sorgente,
-          preset,
-          soloAudio ? 'condiviso' : (audioSistema ?? impostazioni.audioSistema),
-          avvisaAudioRifiutato
-        )
+        const stream = await catturaSchermo(sorgente, preset, modoAudio, avvisaAudioRifiutato, avvisaAudioCondiviso)
+
+        // Dal browser la superficie la sceglie la persona nel selettore, e la
+        // si conosce solo adesso: uno schermo intero col suo audio, accanto a
+        // un altro, perde l'audio qui.
+        const diSistema = stream.getAudioTracks().length > 0 && portaAudioDiSistema(sorgente, stream)
+        if (diSistema && giaDiSistema) {
+          if (soloAudio) {
+            stream.getTracks().forEach((t) => t.stop())
+            setErrore(traduciOra('You are already sharing the sound of a whole screen. Stop that share first: two would send the same sound twice.'))
+            return
+          }
+          for (const traccia of stream.getAudioTracks()) {
+            traccia.stop()
+            stream.removeTrack(traccia)
+          }
+          tolto = true
+        }
+        if (tolto) {
+          setErrore(traduciOra('This share goes out without sound: you are already sharing the sound of a whole screen, and a second one would send it twice.'))
+        }
         const etichetta = sorgente?.nome ?? traduciOra('Screen {numero}', { numero: schermiRef.current.size + 1 })
 
         const finita = (idTraccia: string): void => {
@@ -2707,6 +3125,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           // si chiude dal pulsante, perche' per chi guarda e' successa
           // esattamente la stessa cosa.
           schermiRef.current.delete(idTraccia)
+          audioDiSistemaRef.current.delete(idTraccia)
           schermiSuMonitorRef.current.delete(idTraccia)
           presetSchermiRef.current.delete(idTraccia)
           senzaInterazioneRef.current.delete(idTraccia)
@@ -2732,6 +3151,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           }
         )
         schermiRef.current.set(pubblicato.id, pubblicato)
+        // Dal risultato, come in `cambiaSorgenteCondivisione`: un audio
+        // arrivato per una strada diversa dallo stream di partenza conta lo
+        // stesso.
+        if (pubblicato.audio && !tolto && portaAudioDiSistema(sorgente, stream)) {
+          audioDiSistemaRef.current.add(pubblicato.id)
+        }
         // Serve a sapere quale voce e' spuntata nel menu, e a non riapplicare
         // una qualita' che c'e' gia'.
         presetSchermiRef.current.set(pubblicato.id, preset.id)
@@ -2780,11 +3205,13 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       }
       if (id) {
         schermiRef.current.delete(id)
+        audioDiSistemaRef.current.delete(id)
         presetSchermiRef.current.delete(id)
         senzaInterazioneRef.current.delete(id)
         schermiSuMonitorRef.current.delete(id)
       } else {
         schermiRef.current.clear()
+        audioDiSistemaRef.current.clear()
         schermiSuMonitorRef.current.clear()
       }
 
@@ -3123,7 +3550,11 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     boccaVoce,
     applausoVoce,
     applaudi,
-    microfonoAcceso: !!stanza?.localParticipant.isMicrophoneEnabled,
+    // Nel sussurro il pulsante comanda la stanzetta (vedi `alternaMicrofono`),
+    // e deve mostrare quella: altrimenti resterebbe spento mentre si parla.
+    microfonoAcceso: sussurroAttivo.current
+      ? voceNelSussurro.current && !sordina
+      : !!stanza && microfonoInOnda(stanza),
     cameraAccesa: !!stanza?.localParticipant.isCameraEnabled,
     sordina,
     volumeGenerale,

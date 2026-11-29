@@ -185,6 +185,32 @@ export interface Sorgente {
 export type ModoAudioSistema = 'niente' | 'condiviso'
 
 /**
+ * Come si toglie il rumore di fondo dal microfono.
+ *
+ *   auto      decide il modo: `forte` in `voce`, `spenta` in `musica`
+ *   forte     RNNoise, una rete neurale piccola che gira in WebAssembly dentro
+ *             all'AudioWorklet del microfono. Toglie anche i rumori che
+ *             cambiano - tastiera, cane, piatti - che il filtro di Chromium
+ *             lascia passare perche' sa togliere solo quelli costanti
+ *   standard  il filtro di Chromium e nient'altro: la ventola e il soffio si'
+ *   spenta    niente, il microfono com'e'
+ *
+ * Con `forte` la soppressione di Chromium si spegne, e non per prudenza: due
+ * filtri in fila si contraddicono. Quello di Chromium lima lo spettro, RNNoise
+ * vede una voce gia' limata e la scambia in parte per rumore: il risultato e'
+ * una voce metallica e a buchi, peggiore di ciascuno dei due da solo.
+ */
+export type SoppressioneRumore = 'auto' | 'forte' | 'standard' | 'spenta'
+
+/** I valori validi, per chi legge impostazioni scritte da un'altra versione. */
+export const SOPPRESSIONI_RUMORE: readonly SoppressioneRumore[] = [
+  'auto',
+  'forte',
+  'standard',
+  'spenta'
+]
+
+/**
  * Come stanno i due occhi dentro a un fotogramma stereoscopico.
  *
  * Non e' una cosa che si puo' indovinare guardando il video: un'immagine
@@ -356,6 +382,16 @@ export interface Impostazioni {
    * avrebbero voluto dire tre modi di rompersi l'audio senza sapere quale.
    */
   cancellazioneEco: 'auto' | 'accesa' | 'spenta'
+
+  /**
+   * La soppressione del rumore, sopra al modo audio come l'eco.
+   *
+   * Prima non era un'impostazione: la decideva il modo, ed era solo il filtro
+   * di Chromium, che toglie bene la ventola e lascia passare intera la
+   * tastiera. Chi si lamentava del rumore non aveva niente da girare. Vedi
+   * `SoppressioneRumore` per cosa fa ciascun valore.
+   */
+  soppressioneRumore: SoppressioneRumore
 
   /**
    * Il microfono si apre solo mentre si tiene premuto un tasto.
@@ -822,6 +858,7 @@ export const IMPOSTAZIONI_INIZIALI: Impostazioni = {
 
   modoAudio: 'voce',
   cancellazioneEco: 'auto',
+  soppressioneRumore: 'auto',
   premiPerParlare: false,
   // Control sinistro: e' il tasto che usa mezzo mondo per questa cosa, sta
   // sotto al mignolo senza spostare la mano, e da solo non scrive niente.

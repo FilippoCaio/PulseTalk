@@ -1,4 +1,9 @@
 import { configuraAnalizzatoreVoce } from './spettroVoce'
+import type { ModoAudio } from '@shared/qualita'
+import type { SoppressioneRumore } from '@shared/tipi'
+import { vincoliMicrofono, type SceltaEco } from './microfono'
+import { creaDenoiser, type Denoiser } from './denoiser'
+import { seguiUscita } from './uscitaAudio'
 /**
  * La prova del microfono, indipendente dalla chiamata.
  *
@@ -9,7 +14,11 @@ import { configuraAnalizzatoreVoce } from './spettroVoce'
  *
  * Il ritorno all'orecchio ("sentiti") e' spento di partenza: senza cuffie
  * innesca un fischio in due secondi, ed e' il primo modo in cui una prova del
- * microfono fa scappare chi la stava provando.
+ * microfono fa scappare chi la stava provando. Quando e' acceso suona
+ * sull'uscita scelta nelle impostazioni (`seguiUscita`), e non sul
+ * predefinito di Windows: se la chiamata e la cancellazione dell'eco stanno su
+ * un dispositivo e il ritorno su un altro, il ritorno rientra nel microfono
+ * come un'eco che nessun filtro sa di dover togliere.
  */
 import { apriMicrofonoScelto } from './usaDispositivi'
 import { boccaDaSpettro, rapportiDaSpettro, type Rapporti } from './vociAttive'
@@ -61,24 +70,76 @@ const SENZA_ELABORAZIONE: Elaborazione = {
   autoGainControl: false
 }
 
+/**
+ * Aprire il microfono esattamente come lo apre la chiamata.
+ *
+ * E' la strada giusta per tutto cio' che si tara: la soglia dell'automute e
+ * la faccia. Gli stessi vincoli (`vincoliMicrofono`, lo stesso conto della
+ * catena vera, guadagno automatico compreso) e, se la soppressione e' quella
+ * forte, lo stesso RNNoise davanti all'analizzatore. Una soglia messa su un
+ * segnale che in chiamata non esiste e' una soglia sbagliata.
+ */
+export interface ComeLaChiamata {
+  modo: ModoAudio
+  eco: SceltaEco
+  rumore: SoppressioneRumore
+  /** La soglia dell'automute: decide se il guadagno automatico e' acceso. */
+  soglia: number
+}
+
+function comeLaChiamata(x: Elaborazione | ComeLaChiamata): x is ComeLaChiamata {
+  return 'modo' in x
+}
+
 export async function avviaProva(
   dispositivoId: string | null,
   dispositivoNome: string | null = null,
-  elaborazione: Elaborazione = SENZA_ELABORAZIONE
+  elaborazione: Elaborazione | ComeLaChiamata = SENZA_ELABORAZIONE
 ): Promise<Prova> {
+  // A 48 kHz come la catena della chiamata: e' la frequenza a cui lavora
+  // RNNoise, e lo spettro letto qui deve avere le bande dove le ha di la'.
+  let contesto: AudioContext
+  try {
+    contesto = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  } catch {
+    contesto = new AudioContext()
+  }
+  if (contesto.state === 'suspended') await contesto.resume().catch(() => {})
+
+  let vincoli: MediaTrackConstraints = elaborazione as Elaborazione
+  let denoiser: Denoiser | null = null
+  if (comeLaChiamata(elaborazione)) {
+    const { modo, eco, rumore, soglia } = elaborazione
+    const scelta = vincoliMicrofono(modo, eco, rumore, soglia)
+    vincoli = scelta.cattura
+    if (scelta.denoiser) {
+      try {
+        denoiser = await creaDenoiser(contesto, modo === 'musica' ? 2 : 1)
+      } catch {
+        // Come in chiamata: senza RNNoise si ripiega sul filtro di Chromium.
+        vincoli = vincoliMicrofono(modo, eco, 'standard', soglia).cattura
+      }
+    }
+  }
+
   // Dalla stessa porta da cui passa la chiamata, e non e' un dettaglio: qui si
   // regola la soglia guardando una barra, e se questa apre un dispositivo
   // diverso da quello che poi parlera' si sta tarando la cosa sbagliata.
-  const { flusso: grezzo } = await apriMicrofonoScelto(
-    elaborazione,
-    dispositivoId,
-    dispositivoNome
-  )
-
-  const contesto = new AudioContext()
-  if (contesto.state === 'suspended') await contesto.resume().catch(() => {})
+  let grezzo: MediaStream
+  try {
+    grezzo = (await apriMicrofonoScelto(vincoli, dispositivoId, dispositivoNome)).flusso
+  } catch (errore) {
+    denoiser?.distruggi()
+    await contesto.close().catch(() => {})
+    throw errore
+  }
 
   const sorgente = contesto.createMediaStreamSource(grezzo)
+  let pulito: AudioNode = sorgente
+  if (denoiser) {
+    sorgente.connect(denoiser.nodo)
+    pulito = denoiser.nodo
+  }
   const analizzatore = contesto.createAnalyser()
   // Duemilaquarantotto come per le voci degli altri, e per la stessa ragione:
   // una finestra lunga un periodo glottidale misura dove e' capitata invece del
@@ -86,14 +147,15 @@ export async function avviaProva(
   // `fftSize` — e i due devono restare uguali, o la faccia tarata qui non
   // sarebbe la faccia che si vede in chiamata.
   configuraAnalizzatoreVoce(analizzatore)
-  sorgente.connect(analizzatore)
+  pulito.connect(analizzatore)
 
   // Il ritorno passa da un guadagno a zero invece che da un collegamento da
   // fare e disfare: attaccare e staccare nodi mentre il contesto gira produce
   // uno scoppio, e su un ritorno in cuffia lo scoppio arriva dritto in testa.
   const ritorno = contesto.createGain()
   ritorno.gain.value = 0
-  sorgente.connect(ritorno).connect(contesto.destination)
+  pulito.connect(ritorno).connect(contesto.destination)
+  const smettiDiSeguire = seguiUscita(contesto)
 
   // Come nella catena della chiamata: lo smorzamento di serie di questo nodo
   // e' un ritardo da cento millisecondi appeso allo spettro.
@@ -133,6 +195,8 @@ export async function avviaProva(
     async chiudi() {
       if (chiusa) return
       chiusa = true
+      smettiDiSeguire()
+      denoiser?.distruggi()
       // Fermare le tracce e' cio' che spegne la spia del microfono: chiudere
       // il solo contesto la lascerebbe accesa finche' non si chiude l'app.
       for (const traccia of grezzo.getTracks()) traccia.stop()

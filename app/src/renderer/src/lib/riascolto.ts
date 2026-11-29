@@ -33,6 +33,8 @@
  * ogni 85 millisecondi, che non si misura.
  */
 
+import { seguiUscita } from './uscitaAudio'
+
 export interface Riascolto {
   /** Quanti secondi tiene questo anello: serve a sapere se va rifatto. */
   readonly secondi: number
@@ -50,6 +52,11 @@ export interface Riascolto {
 export function creaRiascolto(secondiMassimi: number): Riascolto {
   const contesto = new AudioContext()
   const frequenza = contesto.sampleRate
+  // Il riascolto suona sullo stesso dispositivo delle voci: altrove — le
+  // casse, se la chiamata e' in cuffia — il microfono lo raccoglierebbe e la
+  // cancellazione dell'eco, che guarda solo l'uscita della chiamata, lo
+  // lascerebbe passare a tutti. Vedi `uscitaAudio.ts`.
+  const smettiDiSeguire = seguiUscita(contesto)
 
   const anello = new Int16Array(Math.ceil(secondiMassimi * frequenza))
   let indice = 0
@@ -157,6 +164,7 @@ export function creaRiascolto(secondiMassimi: number): Riascolto {
 
     chiudi() {
       inCorso?.stop()
+      smettiDiSeguire()
       raccoglitore.onaudioprocess = null
       for (const sorgente of sorgenti.values()) sorgente.disconnect()
       sorgenti.clear()

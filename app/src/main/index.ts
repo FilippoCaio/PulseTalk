@@ -256,6 +256,21 @@ function esciPerFineSessione(motivi: string[]): void {
 // quella vera. Senza, Windows la lascia sulla integrata "per risparmiare".
 app.commandLine.appendSwitch('force_high_performance_gpu')
 
+// Il guadagno automatico di WebRTC, su Windows, non si limita a scalare i
+// campioni: gira proprio il volume del microfono nel mixer di sistema. Con
+// l'automute acceso e' un guasto silenzioso: dopo qualche minuto di voce forte
+// Chromium ha abbassato il cursore di Windows, la voce scende sotto la soglia
+// tarata guardando il misuratore, e il cancello comincia a mangiare le parole
+// senza che nessuno abbia toccato niente in PulseTalk. E il cursore resta
+// abbassato anche dopo aver chiuso l'app, in ogni altro programma.
+//
+// Spento il ritocco del volume di sistema, il guadagno automatico (quando e'
+// acceso, cioe' senza automute) lavora solo sui campioni, come ci si aspetta.
+// Un solo `disable-features`: Chromium tiene l'ultimo, e una seconda riga
+// altrove cancellerebbe questa. Se ne serve un altro, si aggiunge qui con una
+// virgola.
+app.commandLine.appendSwitch('disable-features', 'WebRtcAllowInputVolumeAdjustment')
+
 async function creaFinestra(): Promise<void> {
   /**
    * Si sta riaprendo dopo un aggiornamento? Allora si dice.
@@ -546,7 +561,15 @@ function agganciaPermessi(): void {
             // `https:`: uno script iniettato da un'altra parte resta bloccato
             // come prima. Il video vero sta dentro all'iframe, che ha
             // un'origine sua e non vede niente di questa pagina.
-            "script-src 'self' https://www.youtube.com https://s.ytimg.com",
+            //
+            // `'wasm-unsafe-eval'` e' il soppressore del rumore: RNNoise e' un
+            // modulo WebAssembly compilato dentro all'AudioWorklet del
+            // microfono, e senza questa parola Chromium rifiuta di compilarlo.
+            // Non apre `eval` ne' script in linea: consente solo di compilare
+            // WebAssembly, e il binario arriva da `'self'` come ogni altro file
+            // dell'interfaccia. Il worklet eredita la politica della pagina e
+            // `worker-src` ricade su `script-src`: non serve altro.
+            "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com",
             "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
             "object-src 'none'",
             "base-uri 'none'"

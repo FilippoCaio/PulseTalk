@@ -17,6 +17,8 @@
  * un altro e' una notizia e non deve interrompere.
  */
 
+import { seguiUscita } from './uscitaAudio'
+
 export type Suono =
   | 'microfonoAcceso'
   | 'microfonoSpento'
@@ -267,7 +269,14 @@ export function suona(quale: Suono, { sempre = false }: { sempre?: boolean } = {
   const forza = sempre ? Math.max(volume, 0.5) : volume
 
   try {
-    contesto ??= new AudioContext()
+    if (!contesto) {
+      contesto = new AudioContext()
+      // Sull'uscita della chiamata, non sul predefinito di Windows: un suono
+      // che esce dalle casse mentre la chiamata e' in cuffia torna nel
+      // microfono, e l'eco non lo toglie. Il contesto vive quanto la finestra,
+      // quindi l'aggancio non si scioglie mai.
+      seguiUscita(contesto)
+    }
     if (contesto.state === 'suspended') void contesto.resume()
 
     const adesso = contesto.currentTime

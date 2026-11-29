@@ -60,7 +60,38 @@ export interface AudioDiProcesso {
   traccia: MediaStreamTrack
   /** Vero se e' l'audio di una sola applicazione, falso se e' tutto tranne noi. */
   soloQuestaApplicazione: boolean
+  /**
+   * Quello che l'eseguibile ha trovato prima di partire e che puo' rimettere il
+   * microfono dentro alla condivisione, una voce per riga: `ascolto <nome del
+   * microfono>` oppure `mixer <eseguibile>`. Vuoto quasi sempre.
+   */
+  avvisi: string[]
   chiudi(): Promise<void>
+  /**
+   * Chiamata quando l'eseguibile muore per conto suo — il servizio audio
+   * riavviato, l'applicazione catturata chiusa, un crash — e non perche'
+   * qualcuno ha chiuso la cattura. Torna la funzione per smettere di ascoltare.
+   *
+   * La traccia a quel punto e' gia' finita davvero, con tanto di evento
+   * 'ended': chi la guarda con quello non ha bisogno anche di questo, che
+   * serve a chi deve dire *perche'* il suono se n'e' andato.
+   */
+  onFinita(fn: () => void): () => void
+}
+
+/**
+ * Quante catture di tutto il sistema sono vive in questa pagina.
+ *
+ * La regola vera sta nel processo principale, che rifiuta la seconda. Saperlo
+ * anche qui serve a `pubblica.ts` per non chiederla nemmeno quando e' chiaro
+ * che verrebbe rifiutata — e per capire, cambiando schermo a una condivisione
+ * che l'audio di sistema lo ha gia', che la cattura vecchia va spenta prima di
+ * chiedere quella nuova.
+ */
+let catturediSistemaVive = 0
+
+export function audioDiSistemaInUso(): boolean {
+  return catturediSistemaVive > 0
 }
 
 /** Il nodo che suona la coda, e come spegnerlo. */
@@ -243,19 +274,67 @@ export async function catturaAudioDiProcesso(
     void chiudi()
   }
 
+  const soloQuestaApplicazione = sorgenteId.startsWith('window:')
+  let postoTenuto = !soloQuestaApplicazione
+  if (postoTenuto) catturediSistemaVive++
+  const liberaPosto = (): void => {
+    if (!postoTenuto) return
+    postoTenuto = false
+    catturediSistemaVive--
+  }
+  // L'eseguibile puo' anche morire da solo: in quel caso il processo
+  // principale ha gia' liberato il posto, e qui deve succedere lo stesso.
+  //
+  // E la traccia deve finire davvero. Prima restava viva e muta: il worklet
+  // continuava a mandare silenzio, la condivisione risultava "con audio" e
+  // nessuno sapeva che non arrivava piu' niente. `stop()` da solo non manda
+  // 'ended' — per le specifiche lo manda solo una fine che non viene da chi
+  // usa la traccia — e allora lo si manda a mano: e' l'evento su cui
+  // `pubblica.ts` toglie l'audio o chiude la condivisione.
+  const aspettanoLaFine = new Set<() => void>()
+  const smettiDiGuardareLaFine = ponte.onAudioProcessoFinito((quale) => {
+    if (quale !== id) return
+    liberaPosto()
+    if (chiusa) return
+    void chiudi()
+    traccia.dispatchEvent(new Event('ended'))
+    for (const fn of [...aspettanoLaFine]) {
+      try {
+        fn()
+      } catch {
+        // Uno che non sa gestirla non deve impedire agli altri di saperlo.
+      }
+    }
+    aspettanoLaFine.clear()
+  })
+
   let chiusa = false
   const chiudi = async (): Promise<void> => {
     if (chiusa) return
     chiusa = true
+    // Subito, prima di qualunque attesa: chi chiude per poi chiedere una
+    // cattura nuova deve trovare il posto gia' libero.
+    liberaPosto()
+    smettiDiGuardareLaFine()
     fermaDavvero()
     await spegniTutto()
   }
 
+  // I campi in piu' non passano dal tipo del ponte, che resta quello di prima
+  // per non toccare chi non li usa: si leggono qui, dove servono.
+  const avvisi = (esito as { avvisi?: unknown }).avvisi
   return {
     audio: {
       traccia,
-      soloQuestaApplicazione: sorgenteId.startsWith('window:'),
-      chiudi
+      soloQuestaApplicazione,
+      avvisi: Array.isArray(avvisi) ? avvisi.filter((a): a is string => typeof a === 'string') : [],
+      chiudi,
+      onFinita: (fn) => {
+        aspettanoLaFine.add(fn)
+        return () => {
+          aspettanoLaFine.delete(fn)
+        }
+      }
     }
   }
 }

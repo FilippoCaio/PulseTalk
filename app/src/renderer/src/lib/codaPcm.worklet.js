@@ -20,6 +20,14 @@
 
 const BYTE_PER_QUADRO = 4
 
+/**
+ * Quanti quadri dura una dissolvenza: poco piu' di un millesimo a 48 kHz.
+ *
+ * Abbastanza da togliere lo scalino nella forma d'onda — che e' il click — e
+ * troppo poco perche' l'orecchio senta un abbassamento di volume.
+ */
+const DISSOLVENZA = 64
+
 class CodaPcm extends AudioWorkletProcessor {
   constructor(opzioni) {
     super()
@@ -34,6 +42,18 @@ class CodaPcm extends AudioWorkletProcessor {
     this.quadriInCoda = 0
     this.scorre = false
     this.chiusa = false
+    /** L'ultimo campione suonato, per spegnersi piano quando la coda si vuota. */
+    this.ultimoS = 0
+    this.ultimoD = 0
+    /** Quanti quadri sono passati dalla ripartenza: sotto DISSOLVENZA si sale piano. */
+    this.entrata = DISSOLVENZA
+    /**
+     * I primi quadri del passato buttato via da `torna`, da mescolare con il
+     * presente mentre sfuma: un salto nella musica senza il colpo secco.
+     */
+    this.vecchio = new Float32Array(DISSOLVENZA * 2)
+    this.vecchiQuadri = 0
+    this.passoVecchio = 0
     /**
      * I byte di un campione spezzato fra due pacchetti. La pipe taglia dove
      * capita: senza tenerli, i due canali si scambierebbero di posto per il
@@ -88,6 +108,26 @@ class CodaPcm extends AudioWorkletProcessor {
    * va fuori sincrono piano piano e non ci torna piu'.
    */
   torna() {
+    // Prima di buttare: si mettono da parte i prossimi quadri che si sarebbero
+    // suonati, per farli sfumare dentro a quelli nuovi invece di saltare di
+    // netto da un punto all'altro dell'onda.
+    this.vecchiQuadri = 0
+    this.passoVecchio = 0
+    let pezzo = 0
+    let dentro = this.lettiDalPrimo
+    while (this.vecchiQuadri < DISSOLVENZA && pezzo < this.coda.length) {
+      const campioni = this.coda[pezzo]
+      if (dentro * 2 >= campioni.length) {
+        pezzo++
+        dentro = 0
+        continue
+      }
+      this.vecchio[this.vecchiQuadri * 2] = campioni[dentro * 2] / 32768
+      this.vecchio[this.vecchiQuadri * 2 + 1] = campioni[dentro * 2 + 1] / 32768
+      this.vecchiQuadri++
+      dentro++
+    }
+
     let daButtare = this.quadriInCoda - this.cuscino
     while (daButtare > 0 && this.coda.length) {
       const disponibili = this.coda[0].length / 2 - this.lettiDalPrimo
@@ -111,21 +151,46 @@ class CodaPcm extends AudioWorkletProcessor {
     const destro = uscita[1] ?? uscita[0]
     const quanti = sinistro.length
 
-    if (!this.scorre && this.quadriInCoda >= this.cuscino) this.scorre = true
+    if (!this.scorre && this.quadriInCoda >= this.cuscino) {
+      this.scorre = true
+      this.entrata = 0
+    }
 
     for (let i = 0; i < quanti; i++) {
       if (!this.scorre || this.quadriInCoda === 0) {
         // Coda vuota: si rifa' il cuscino invece di restare sul filo, a
         // suonare un pezzetto e lasciare un buco per tutto il resto.
         if (this.scorre) this.scorre = false
-        sinistro[i] = 0
-        destro[i] = 0
+        // Non a zero di colpo: l'ultimo campione si spegne in un paio di
+        // millesimi. Lo scalino da un valore qualunque a zero e' uno
+        // schiocco, e su un buco della coda e' l'unica cosa che si sente.
+        this.ultimoS *= 0.93
+        this.ultimoD *= 0.93
+        sinistro[i] = this.ultimoS
+        destro[i] = this.ultimoD
         continue
       }
       const primo = this.coda[0]
       const posizione = this.lettiDalPrimo * 2
-      sinistro[i] = primo[posizione] / 32768
-      destro[i] = primo[posizione + 1] / 32768
+      let s = primo[posizione] / 32768
+      let d = primo[posizione + 1] / 32768
+      if (this.entrata < DISSOLVENZA) {
+        // Si riparte dal valore in cui ci si era spenti, non da zero.
+        const k = this.entrata / DISSOLVENZA
+        s = s * k + this.ultimoS * (1 - k)
+        d = d * k + this.ultimoD * (1 - k)
+        this.entrata++
+      }
+      if (this.passoVecchio < this.vecchiQuadri) {
+        const k = this.passoVecchio / this.vecchiQuadri
+        s = s * k + this.vecchio[this.passoVecchio * 2] * (1 - k)
+        d = d * k + this.vecchio[this.passoVecchio * 2 + 1] * (1 - k)
+        this.passoVecchio++
+      }
+      sinistro[i] = s
+      destro[i] = d
+      this.ultimoS = s
+      this.ultimoD = d
       this.lettiDalPrimo++
       this.quadriInCoda--
       if (this.lettiDalPrimo * 2 >= primo.length) {
