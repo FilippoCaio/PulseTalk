@@ -670,6 +670,9 @@ async function creaCatenaAudioCondiviso(ingresso: MediaStreamTrack): Promise<Cat
     await contesto.close().catch(() => {})
     throw new Error(frase('I could not prepare the audio for the share.'))
   }
+  // Il suggerimento messo sulla cattura non attraversa WebAudio: va rimesso
+  // sulla traccia che si pubblica davvero.
+  uscita.contentHint = 'music'
 
   let chiusa = false
   return {

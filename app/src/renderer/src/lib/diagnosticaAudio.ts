@@ -14,6 +14,12 @@ export interface DiagnosticaAudio {
   codec: string | null
   clockCodec: number | null
   canaliCodec: number | null
+  /**
+   * Se Opus viaggia davvero in stereo: `stereo=1` nella riga fmtp negoziata.
+   * `canaliCodec` per Opus e' sempre 2 (RFC 7587) e non lo dice: anche una
+   * voce mono si presenta come `OPUS/48000Hz/2ch`.
+   */
+  stereoNegoziato: boolean | null
   frequenzaTraccia: number | null
   canaliTraccia: number | null
   jitterMs: number | null
@@ -142,6 +148,8 @@ export function estraiDiagnosticaAudio(
       codec: nomeCodec(codec?.mimeType),
       clockCodec: typeof codec?.clockRate === 'number' ? codec.clockRate : null,
       canaliCodec: typeof codec?.channels === 'number' ? codec.channels : null,
+      stereoNegoziato:
+        typeof codec?.sdpFmtpLine === 'string' ? /(^|;)s*stereo=1/.test(codec.sdpFmtpLine) : null,
       frequenzaTraccia:
         typeof impostazioniTraccia.sampleRate === 'number' ? impostazioniTraccia.sampleRate : null,
       canaliTraccia:
@@ -168,7 +176,8 @@ function descrivi(misura: DiagnosticaAudio): string {
     : 'sconosciuto'
   const traccia = `${misura.frequenzaTraccia ?? '?'}Hz/${misura.canaliTraccia ?? '?'}ch`
   return (
-    `direzione=${misura.direzione} codec=${codec} traccia=${traccia} ` +
+    `direzione=${misura.direzione} codec=${codec} ` +
+    `stereo=${misura.stereoNegoziato == null ? '?' : misura.stereoNegoziato ? 'si' : 'no'} traccia=${traccia} ` +
     `jitter=${cifra(misura.jitterMs)}ms buffer=${cifra(misura.bufferJitterMs)}ms ` +
     `loss=${cifra(misura.perditaPercento, 2)}% concealment=${cifra(misura.concealmentPercento, 2)}% ` +
     `clockCorrection=${cifra(misura.correzioneClockPercento, 2)}% rtt=${cifra(misura.roundTripMs)}ms`

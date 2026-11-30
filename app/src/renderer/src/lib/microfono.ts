@@ -636,28 +636,57 @@ function smontaCatena(c: CatenaMicrofono): Promise<void> {
 }
 
 /**
+ * La voce portata a un canale solo, subito dopo il dispositivo.
+ *
+ * `channelCount: 1` e' una richiesta, non una promessa. Un'interfaccia come la
+ * Focusrite ("Analogue 1 + 2") e' un dispositivo a due canali con il microfono
+ * su uno solo, e Chromium puo' consegnarla com'e' — con l'eco di sistema
+ * (`'all'`) passa dal driver e non dal suo filtro — anche quando
+ * `getSettings()` dice 1. A valle due nodi lavorano sul primo canale e
+ * lasciano l'altro zitto: RNNoise aperto per un canale (`maxChannels: 1`) e il
+ * cancello. La traccia usciva con la voce a sinistra e il silenzio a destra, e
+ * dall'altra parte si sentiva da un orecchio solo.
+ *
+ * Qui il segnale diventa mono davvero, mescolando i canali (`speakers`: la
+ * media). Il resto della catena vede un canale, e `MediaStreamDestination` lo
+ * rimette uguale sui due lati. Un microfono che arriva gia' mono passa intatto.
+ */
+export function unCanale(contesto: BaseAudioContext, sorgente: AudioNode): AudioNode {
+  const mono = contesto.createGain()
+  mono.channelCount = 1
+  mono.channelCountMode = 'explicit'
+  mono.channelInterpretation = 'speakers'
+  sorgente.connect(mono)
+  return mono
+}
+
+/**
  * Impara dalle capacita' della traccia se l'eco di sistema esiste, e se esiste
  * prova a chiederla subito.
  *
- * Il tentativo sulla traccia gia' aperta puo' fallire - non tutte le versioni
- * accettano di riconfigurare la cancellazione dell'eco al volo - e fallire qui
- * non costa niente: resta `true`, che e' cio' che c'era sempre stato, e la
- * prossima apertura chiede `'all'` dall'inizio.
+ * Risponde `true` quando la traccia va riaperta: l'eco di sistema c'e', e'
+ * stata chiesta `true` perche' non lo si sapeva ancora, e la traccia aperta
+ * non ha accettato di cambiare al volo. Su Electron 43 succede sempre — il log
+ * lo mostra a ogni primo avvio, `chiesto[eco=on] ottenuto[eco=true]` — e
+ * aspettare «la prossima apertura» voleva dire tutta la prima chiamata con
+ * l'eco della sola pagina: il video o il gioco che esce dalle casse rientrava
+ * nel microfono, e dall'altra parte si sentiva tutto due volte.
  */
-async function imparaEcoDiSistema(grezza: MediaStreamTrack, ecoChiesta: unknown): Promise<void> {
-  if (ecoDiSistema !== null) return
+async function imparaEcoDiSistema(grezza: MediaStreamTrack, ecoChiesta: unknown): Promise<boolean> {
+  if (ecoDiSistema !== null) return false
   const capacita = (grezza.getCapabilities?.() ?? {}) as { echoCancellation?: unknown }
   const valori = capacita.echoCancellation
   ecoDiSistema = Array.isArray(valori) && valori.includes('all')
-  if (!ecoDiSistema || ecoChiesta !== true) return
+  if (!ecoDiSistema || ecoChiesta !== true) return false
   try {
     await grezza.applyConstraints({
       ...grezza.getConstraints(),
       echoCancellation: 'all'
     } as unknown as MediaTrackConstraints)
   } catch {
-    // resta l'eco della pagina, come prima
+    // si riapre, sotto
   }
+  return (grezza.getSettings() as { echoCancellation?: unknown }).echoCancellation !== 'all'
 }
 
 /** Le tre lavorazioni di Chrome: chieste e ottenute sono la stessa cosa? */
@@ -733,8 +762,41 @@ async function costruisciCatena(
     return null
   }
 
-  const tracciaGrezza = grezzo.getAudioTracks()[0]
-  if (tracciaGrezza) await imparaEcoDiSistema(tracciaGrezza, vincoli.cattura.echoCancellation)
+  let tracciaGrezza = grezzo.getAudioTracks()[0]
+  if (tracciaGrezza && (await imparaEcoDiSistema(tracciaGrezza, vincoli.cattura.echoCancellation))) {
+    // Si chiude e si riapre con `'all'` prima che la catena vada in onda.
+    // Se la riapertura fallisce si torna a quella di prima: meglio l'eco della
+    // pagina che niente microfono.
+    const conEcoDiSistema = {
+      ...vincoli,
+      cattura: { ...vincoli.cattura, echoCancellation: 'all' } as typeof vincoli.cattura,
+      descrizione: vincoli.descrizione.replace('eco=on', 'eco=all')
+    }
+    for (const t of grezzo.getTracks()) t.stop()
+    try {
+      const riaperto = await apriMicrofonoScelto(
+        conEcoDiSistema.cattura,
+        imp.dispositivoId,
+        imp.dispositivoNome
+      )
+      grezzo = riaperto.flusso
+      vincoli = conEcoDiSistema
+    } catch {
+      try {
+        grezzo = (
+          await apriMicrofonoScelto(vincoli.cattura, imp.dispositivoId, imp.dispositivoNome)
+        ).flusso
+      } catch (errore) {
+        await smonta({ contesto, denoiser })
+        throw errore
+      }
+    }
+    if (superata()) {
+      await smonta({ contesto, grezzo, denoiser })
+      return null
+    }
+    tracciaGrezza = grezzo.getAudioTracks()[0]
+  }
 
   let sorgente: MediaStreamAudioSourceNode
   try {
@@ -754,9 +816,11 @@ async function costruisciCatena(
     if (superata()) return null
     return costruisciCatena(imp, mia)
   }
-  let pulito: AudioNode = sorgente
+  // In `musica` si resta a due canali: e' l'unico modo che li vuole.
+  const ingressoCatena: AudioNode = profilo.stereo ? sorgente : unCanale(contesto, sorgente)
+  let pulito: AudioNode = ingressoCatena
   if (denoiser) {
-    sorgente.connect(denoiser.nodo)
+    ingressoCatena.connect(denoiser.nodo)
     pulito = denoiser.nodo
   }
 

@@ -1,7 +1,7 @@
 import { configuraAnalizzatoreVoce } from './spettroVoce'
 import type { ModoAudio } from '@shared/qualita'
 import type { SoppressioneRumore } from '@shared/tipi'
-import { vincoliMicrofono, type SceltaEco } from './microfono'
+import { unCanale, vincoliMicrofono, type SceltaEco } from './microfono'
 import { creaDenoiser, type Denoiser } from './denoiser'
 import { seguiUscita } from './uscitaAudio'
 /**
@@ -135,9 +135,12 @@ export async function avviaProva(
   }
 
   const sorgente = contesto.createMediaStreamSource(grezzo)
-  let pulito: AudioNode = sorgente
+  // Come la chiamata: la voce a un canale solo. Vedi `unCanale`.
+  const ingresso: AudioNode =
+    (vincoli as { channelCount?: unknown }).channelCount === 2 ? sorgente : unCanale(contesto, sorgente)
+  let pulito: AudioNode = ingresso
   if (denoiser) {
-    sorgente.connect(denoiser.nodo)
+    ingresso.connect(denoiser.nodo)
     pulito = denoiser.nodo
   }
   const analizzatore = contesto.createAnalyser()
