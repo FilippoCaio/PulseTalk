@@ -168,7 +168,7 @@ function disegna(lato) {
   // 16 px una linea di mezzo pixel sparirebbe del tutto. E' lo stesso per il
   // profilo e per le lineette — un disegno a tratto con due spessori diversi
   // sembra due disegni accostati.
-  const spessore = Math.max(2.2 / lato, 0.036) / 2
+  const spessore = Math.max(2.2 / lato, 0.052) / 2
 
   // Specchiato: il viso guarda a sinistra e la voce gli esce da quella parte.
   //
