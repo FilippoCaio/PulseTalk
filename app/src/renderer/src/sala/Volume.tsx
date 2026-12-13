@@ -69,7 +69,7 @@ export function PannelloVolume({ voci }: { voci: VoceVolume[] }): React.JSX.Elem
               voce.muto ? 'text-male' : 'text-testo-3'
             }`}
           >
-            {voce.muto ? 'muto' : `${Math.round(voce.volume * 100)}%`}
+            {voce.muto ? t('muted') : `${Math.round(voce.volume * 100)}%`}
           </span>
         </div>
       ))}

@@ -161,7 +161,7 @@ function dentroAUnCampo(bersaglio: EventTarget | null): boolean {
 
 /** Come si scrive un `KeyboardEvent.code` per farlo leggere a una persona. */
 export function nomeTasto(code: string): string {
-  if (!code) return 'nessuno'
+  if (!code) return frase('none')
   const noti: Record<string, string> = {
     ControlLeft: frase('Left Ctrl'),
     ControlRight: frase('Right Ctrl'),

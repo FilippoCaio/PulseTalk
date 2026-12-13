@@ -132,7 +132,7 @@ export default function SchedaBrowserSource({
                 })}
               </div>
 
-              {sorgenti.errore && <p className="text-xs text-male">{sorgenti.errore}</p>}
+              {sorgenti.errore && <p className="text-xs text-male">{t(sorgenti.errore)}</p>}
             </>
           )}
         </Sezione>

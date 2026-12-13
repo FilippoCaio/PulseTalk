@@ -14,6 +14,7 @@ import {
   bitrateLeggibile,
   PRESET_CAMERA,
   PRESET_SCHERMO,
+  unDecimale,
   PROFILI_AUDIO,
   type ModoAudio
 } from '@shared/qualita'
@@ -112,7 +113,7 @@ export default function PannelloImpostazioni({
   /** Con quale sezione aprirsi. Senza, quella di sempre. */
   paginaIniziale?: Pagina
 }): React.JSX.Element {
-  const { t } = usaT()
+  const { t, codice } = usaT()
   // L'elenco arriva dall'hook, che ne teneva gia' una copia identica per la
   // barra della chiamata — con in piu' l'ascolto di `devicechange`, che qui
   // mancava: le cuffie attaccate a pannello aperto adesso compaiono da sole.
@@ -503,7 +504,7 @@ export default function PannelloImpostazioni({
                   </Campo>
 
                   <Numero come="p">
-                    {t('now:')} {bitrateLeggibile(profilo.bitrate)} ·{' '}
+                    {t('now:')} {bitrateLeggibile(profilo.bitrate, codice)} ·{' '}
                     {profilo.stereo ? t('stereo') : t('mono')} ·{' '}
                     {rumoreAdesso === 'forte'
                       ? t('noise removed by AI')
@@ -590,7 +591,7 @@ export default function PannelloImpostazioni({
                     >
                       {DURATE_RIASCOLTO.map(({ secondi, nome }) => (
                         <option key={secondi} value={secondi}>
-                          {t(nome)} — {memoria(secondi)}
+                          {t(nome)} — {memoria(secondi, codice)}
                         </option>
                       ))}
                     </Tendina>
@@ -651,7 +652,7 @@ export default function PannelloImpostazioni({
                     >
                       {PRESET_CAMERA.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.nome} — {bitrateLeggibile(p.bitrate)}
+                          {p.nome} — {bitrateLeggibile(p.bitrate, codice)}
                         </option>
                       ))}
                     </Tendina>
@@ -738,8 +739,8 @@ export default function PannelloImpostazioni({
                     >
                       {PRESET_SCHERMO.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.nome} — {p.altezza === 0 ? 'nativa' : `${p.altezza}p`} {p.fps},{' '}
-                          {bitrateLeggibile(p.bitrate)}, {p.codec.toUpperCase()}
+                          {t(p.nome)} — {p.altezza === 0 ? t('native') : `${p.altezza}p`} {p.fps},{' '}
+                          {bitrateLeggibile(p.bitrate, codice)}, {p.codec.toUpperCase()}
                         </option>
                       ))}
                     </Tendina>
@@ -1007,9 +1008,9 @@ const DURATE_RIASCOLTO = [
  * alloca `creaRiascolto`. La frequenza vera la decide la scheda audio e puo'
  * essere 44,1 kHz — allora e' un po' meno di cosi', mai di piu'.
  */
-function memoria(secondi: number): string {
+function memoria(secondi: number, lingua: string): string {
   const mb = (secondi * 48000 * 2) / (1024 * 1024)
-  return mb < 10 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(mb)} MB`
+  return mb < 10 ? `${unDecimale(mb, lingua)} MB` : `${Math.round(mb)} MB`
 }
 
 type Pagina =
@@ -1779,7 +1780,7 @@ function Email({ api }: { api: Api }): React.JSX.Element | null {
  * e' si', la si chiude da qui senza cambiare password a nessuno.
  */
 function Sessioni({ api }: { api: Api }): React.JSX.Element {
-  const { t } = usaT()
+  const { t, codice } = usaT()
   const [sessioni, setSessioni] = useState<Sessione[] | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
 
@@ -1792,8 +1793,8 @@ function Sessioni({ api }: { api: Api }): React.JSX.Element {
 
   useEffect(carica, [api])
 
-  const quando = (t: number | null): string =>
-    t ? new Date(t * 1000).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+  const quando = (istante: number | null): string =>
+    istante ? new Date(istante * 1000).toLocaleString(codice, { dateStyle: 'short', timeStyle: 'short' }) : '—'
 
   return (
     <Sezione titolo={t('Connected devices')}>
@@ -2265,9 +2266,9 @@ function StatoDiProfilo({
               style={{ background: STATI[quale].colore }}
             />
             <span className="min-w-0">
-              <span className="block text-sm text-testo">{STATI[quale].nome}</span>
+              <span className="block text-sm text-testo">{t(STATI[quale].nome)}</span>
               {STATI[quale].sotto && (
-                <Didascalia className="block">{STATI[quale].sotto}</Didascalia>
+                <Didascalia className="block">{t(STATI[quale].sotto)}</Didascalia>
               )}
             </span>
           </button>
@@ -2306,7 +2307,7 @@ function StatoDiProfilo({
                       : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
                   }`}
                 >
-                  {d.nome}
+                  {t(d.nome)}
                 </button>
               )
             })}

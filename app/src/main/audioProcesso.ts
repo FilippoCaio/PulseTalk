@@ -196,7 +196,7 @@ export function avviaAudioProcesso(
   sorgenteId: string
 ): Promise<{ id: string; avvisi?: string[] } | { errore: string }> {
   const eseguibile = percorsoEseguibile()
-  if (!eseguibile) return Promise.resolve({ errore: 'Per-application capture is not available.' })
+  if (!eseguibile) return Promise.resolve({ errore: frase('Per-application capture is not available.') })
 
   const handle = finestraDi(sorgenteId)
 
@@ -252,7 +252,7 @@ export function avviaAudioProcesso(
       if (deciso) return
       deciso = true
       processo.kill()
-      risolvi({ errore: 'The audio capture did not start.' })
+      risolvi({ errore: frase('The audio capture did not start.') })
     }, 6000)
 
     processo.stderr?.on('data', (pezzo: Buffer) => {
@@ -288,7 +288,7 @@ export function avviaAudioProcesso(
             deciso = true
             clearTimeout(scadenza)
             processo.kill()
-            risolvi({ errore: 'PulseTalk’s own audio cannot be shared.' })
+            risolvi({ errore: frase('PulseTalk’s own audio cannot be shared.') })
             return
           }
 
@@ -316,7 +316,7 @@ export function avviaAudioProcesso(
           // pagina che quell'id non lo conosce.
           if (finestra.isDestroyed() || proprietario.isDestroyed() || !avvii.has(id)) {
             processo.kill()
-            risolvi({ errore: 'No window to send the audio to.' })
+            risolvi({ errore: frase('No window to send the audio to.') })
             return
           }
           const { port1, port2 } = new MessageChannelMain()
@@ -364,7 +364,7 @@ export function avviaAudioProcesso(
       if (deciso) return
       deciso = true
       clearTimeout(scadenza)
-      risolvi({ errore: 'I could not start the audio capture.' })
+      risolvi({ errore: frase('I could not start the audio capture.') })
     })
 
     processo.on('exit', () => {
@@ -380,7 +380,7 @@ export function avviaAudioProcesso(
       if (deciso) return
       deciso = true
       clearTimeout(scadenza)
-      risolvi({ errore: 'The audio capture closed straight away.' })
+      risolvi({ errore: frase('The audio capture closed straight away.') })
     })
   })
 }

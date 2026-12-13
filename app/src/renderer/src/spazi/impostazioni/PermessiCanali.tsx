@@ -261,9 +261,9 @@ function BloccoOverride({
           return (
             <div key={p} className="flex items-center gap-2 py-0.5">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-testo-2">{nomePermesso(p)}</span>
+                <span className="block truncate text-sm text-testo-2">{t(nomePermesso(p))}</span>
                 {stato !== 'niente' && sottoPermesso(p) && (
-                  <Didascalia className="block truncate">{sottoPermesso(p)}</Didascalia>
+                  <Didascalia className="block truncate">{t(sottoPermesso(p))}</Didascalia>
                 )}
               </span>
 
@@ -271,15 +271,15 @@ function BloccoOverride({
               <div className="flex shrink-0 overflow-hidden rounded-lg border border-bordo">
                 {(
                   [
-                    ['nega', '✕', 'Nega', 'text-male'],
+                    ['nega', '✕', frase('Deny'), 'text-male'],
                     ['niente', '—', frase('Let the level above decide'), 'text-testo-3'],
-                    ['consenti', '✓', 'Consenti', 'text-ok']
+                    ['consenti', '✓', frase('Allow'), 'text-ok']
                   ] as [Stato, string, string, string][]
                 ).map(([quale, segno, titolo, colore]) => (
                   <button
                     key={quale}
-                    title={titolo}
-                    aria-label={`${nomePermesso(p)}: ${titolo}`}
+                    title={t(titolo)}
+                    aria-label={`${t(nomePermesso(p))}: ${t(titolo)}`}
                     onClick={() => cambia(p, quale)}
                     className={`w-8 py-1 text-xs transition-colors ${
                       stato === quale ? `bg-fondo-3 ${colore}` : 'text-testo-3 hover:bg-fondo-3/50'

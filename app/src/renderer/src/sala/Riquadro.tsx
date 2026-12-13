@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { bitrateLeggibile } from '@shared/qualita'
+import { bitrateLeggibile, unDecimale } from '@shared/qualita'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { osserva, type Statistiche } from '../lib/statistiche'
 import { diceCheParla, registraRiquadro } from '../lib/sguardo'
@@ -1081,7 +1081,7 @@ function Numeri({
   statistiche: Statistiche
   locale: boolean
 }): React.JSX.Element {
-  const { t } = usaT()
+  const { t, codice } = usaT()
   const { larghezza, altezza, fps, bitrate, codec, perdita, motivoRiduzione } = statistiche
 
   return (
@@ -1098,12 +1098,12 @@ function Numeri({
       )}
       {bitrate != null && (
         <div>
-          {bitrateLeggibile(bitrate)}
+          {bitrateLeggibile(bitrate, codice)}
           {codec && <span className="text-white/45"> · {codec}</span>}
         </div>
       )}
       {perdita != null && perdita > 1 && (
-        <div className="text-attenzione">{perdita.toFixed(1).replace('.', ',')}% {t('lost')}</div>
+        <div className="text-attenzione">{unDecimale(perdita, codice)}% {t('lost')}</div>
       )}
       {/* La riga che risponde a "perche' si vede male" senza doverlo dedurre. */}
       {locale && motivoRiduzione && (

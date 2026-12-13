@@ -1054,7 +1054,7 @@ export default function Sala({
               </button>
             </Avviso>
           )}
-          {(sessione.errore || erroreLocale) && <Avviso>{sessione.errore ?? erroreLocale}</Avviso>}
+          {(sessione.errore || erroreLocale) && <Avviso>{t(sessione.errore ?? erroreLocale ?? '')}</Avviso>}
 
           {/* Cosa ti e' stato tolto, e da chi.
               Senza questa riga il microfono semplicemente non risponde, e un
@@ -1674,8 +1674,8 @@ export default function Sala({
                 ? {
                     scelte: PRESET_SCHERMO.map((p) => ({
                       id: p.id,
-                      nome: p.nome,
-                      spiegazione: p.spiegazione
+                      nome: t(p.nome),
+                      spiegazione: t(p.spiegazione)
                     })),
                     attuale: sessione.presetDiCondivisione(suo.id),
                     cambia: (id) => void sessione.cambiaQualitaCondivisione(suo.id, id)

@@ -16,6 +16,8 @@
  * cui si condivide uno schermo il 90% delle volte.
  */
 
+import { frase } from './lingue'
+
 export type Codec = 'vp9' | 'vp8' | 'h264' | 'av1'
 
 /**
@@ -68,8 +70,8 @@ export interface PresetSchermo {
 export const PRESET_SCHERMO: PresetSchermo[] = [
   {
     id: 'codice',
-    nome: 'Codice e testo',
-    spiegazione: 'Risoluzione nativa, nitidezza sopra a tutto. Per leggere davvero quello che c\'e\' scritto.',
+    nome: frase('Code and text'),
+    spiegazione: frase('Native resolution, sharpness above everything. For actually reading what is written.'),
     altezza: 0,
     fps: 30,
     bitrate: 25_000_000,
@@ -80,8 +82,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
   },
   {
     id: 'gioco',
-    nome: 'Gioco e movimento',
-    spiegazione: '1440p a 60, codificato dalla scheda video. Fluido, e non scalda il processore.',
+    nome: frase('Games and motion'),
+    spiegazione: frase('1440p at 60, encoded by the graphics card. Smooth, and it does not heat the processor.'),
     altezza: 1440,
     fps: 60,
     bitrate: 35_000_000,
@@ -92,8 +94,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
   },
   {
     id: 'tutto',
-    nome: 'Senza compromessi',
-    spiegazione: '4K a 60 fotogrammi, 50 Mbit/s. Vuole una linea in salita seria e un processore che tenga.',
+    nome: frase('No compromises'),
+    spiegazione: frase('4K at 60 frames, 50 Mbit/s. It wants a serious upload and a processor that keeps up.'),
     altezza: 2160,
     fps: 60,
     bitrate: 50_000_000,
@@ -104,8 +106,8 @@ export const PRESET_SCHERMO: PresetSchermo[] = [
   },
   {
     id: 'leggero',
-    nome: 'Linea lenta',
-    spiegazione: '1080p30 a 4 Mbit/s. Per l\'hotspot del telefono, o per un portatile che soffre.',
+    nome: frase('Slow line'),
+    spiegazione: frase('1080p30 at 4 Mbit/s. For a phone hotspot, or a laptop that struggles.'),
     altezza: 1080,
     fps: 30,
     bitrate: 4_000_000,
@@ -291,11 +293,16 @@ export function entroILimitiAudio(profilo: ProfiloAudio, limiti: Limiti): Profil
   return { ...profilo, bitrate: Math.min(profilo.bitrate, limiti.bitrateVoce) }
 }
 
-/** 12_500_000 -> "12,5 Mbit/s". Per l'interfaccia e per le statistiche. */
-export function bitrateLeggibile(bit: number): string {
+/** 4.2 -> "4,2" in italiano, "4.2" in inglese: una cifra dopo la virgola, sempre. */
+export function unDecimale(numero: number, lingua: string): string {
+  return numero.toLocaleString(lingua, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+/** 4_200_000 -> "4,2 Mbit/s". Per l'interfaccia e per le statistiche. */
+export function bitrateLeggibile(bit: number, lingua: string): string {
   if (bit >= 1_000_000) {
     const mega = bit / 1_000_000
-    return `${mega >= 10 ? Math.round(mega) : mega.toFixed(1).replace('.', ',')} Mbit/s`
+    return `${mega >= 10 ? Math.round(mega) : unDecimale(mega, lingua)} Mbit/s`
   }
   return `${Math.round(bit / 1000)} kbit/s`
 }

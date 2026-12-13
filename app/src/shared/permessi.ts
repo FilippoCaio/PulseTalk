@@ -4,8 +4,9 @@
  * Le chiavi sono le stesse del server (server/src/permessi/catalogo.mjs) e sono
  * in inglese perche' sono nomi macchina: viaggiano dentro al JSON salvato sul
  * disco, e cambiarli vorrebbe dire riscrivere righe gia' scritte. Qui accanto
- * ci stanno le parole italiane, che sono l'unica cosa che le persone leggono e
- * l'unica che si puo' cambiare senza rompere niente.
+ * ci stanno le parole che le persone leggono, in inglese come ogni altra chiave
+ * di traduzione: `frase()` le segna e basta, quindi chi le mostra le passa da
+ * `t()`.
  *
  * Questo file NON decide niente. Serve a disegnare i pannelli e a nascondere i
  * pulsanti che non si possono premere; a dire di no e' il server, che rifa' lo
@@ -15,6 +16,8 @@
  * L'elenco puo' restare indietro rispetto al server, ed e' previsto: un
  * permesso sconosciuto si mostra con la sua chiave invece di sparire.
  */
+
+import { frase } from './lingue'
 
 export type Permesso = string
 
@@ -29,93 +32,93 @@ export interface GruppoPermessi {
 export const GRUPPI_PERMESSI: GruppoPermessi[] = [
   {
     id: 'server',
-    nome: 'Server',
-    sotto: 'Chi comanda, e fin dove.',
+    nome: frase('Server'),
+    sotto: frase('Who is in charge, and how far.'),
     permessi: [
       {
         chiave: 'manageServer',
-        nome: 'Amministra il server',
-        sotto: "Da' tutto il resto. E' il permesso da cui si torna indietro con difficolta'."
+        nome: frase('Administer the server'),
+        sotto: frase('Grants everything else. It is the one permission that is hard to take back.')
       },
       {
         chiave: 'manageServerSettings',
-        nome: 'Modifica le impostazioni',
-        sotto: 'Nome, icona, descrizione, regole e preferenze.'
+        nome: frase('Edit the settings'),
+        sotto: frase('Name, icon, description, rules and preferences.')
       },
-      { chiave: 'manageRoles', nome: 'Gestisce i ruoli', sotto: 'Crea ruoli e li assegna.' },
+      { chiave: 'manageRoles', nome: frase('Manage roles'), sotto: frase('Create roles and assign them.') },
       {
         chiave: 'managePermissions',
-        nome: 'Gestisce i permessi',
-        sotto: 'Le eccezioni su categorie e canali.'
+        nome: frase('Manage permissions'),
+        sotto: frase('The exceptions on categories and channels.')
       },
-      { chiave: 'manageMembers', nome: 'Gestisce i membri', sotto: 'Aggiunge persone allo spazio.' },
-      { chiave: 'kickMembers', nome: 'Caccia i membri', sotto: 'Li mette fuori: possono rientrare.' },
-      { chiave: 'banMembers', nome: 'Bandisce i membri', sotto: 'Li mette fuori e non rientrano.' },
+      { chiave: 'manageMembers', nome: frase('Manage members'), sotto: frase('Add people to the space.') },
+      { chiave: 'kickMembers', nome: frase('Kick members'), sotto: frase('They are put out, and can come back.') },
+      { chiave: 'banMembers', nome: frase('Ban members'), sotto: frase('They are put out, and cannot come back.') },
       {
         chiave: 'createInvites',
-        nome: 'Crea inviti',
-        sotto: 'Genera i codici per far entrare altre persone.'
+        nome: frase('Create invites'),
+        sotto: frase('Generate the codes that let other people in.')
       }
     ]
   },
   {
     id: 'struttura',
-    nome: 'Categorie e canali',
-    sotto: "Chi puo' cambiare la forma della colonna a sinistra.",
+    nome: frase('Categories and channels'),
+    sotto: frase('Who can change the shape of the column on the left.'),
     permessi: [
-      { chiave: 'createCategories', nome: 'Crea categorie', sotto: '' },
-      { chiave: 'editCategories', nome: 'Modifica categorie', sotto: 'Rinomina e riordina.' },
-      { chiave: 'deleteCategories', nome: 'Elimina categorie', sotto: 'I canali dentro restano.' },
-      { chiave: 'createTextChannels', nome: 'Crea canali di testo', sotto: '' },
-      { chiave: 'editTextChannels', nome: 'Modifica canali di testo', sotto: '' },
-      { chiave: 'deleteTextChannels', nome: 'Elimina canali di testo', sotto: '' },
-      { chiave: 'createVoiceChannels', nome: 'Crea canali vocali', sotto: '' },
-      { chiave: 'editVoiceChannels', nome: 'Modifica canali vocali', sotto: '' },
-      { chiave: 'deleteVoiceChannels', nome: 'Elimina canali vocali', sotto: '' }
+      { chiave: 'createCategories', nome: frase('Create categories'), sotto: '' },
+      { chiave: 'editCategories', nome: frase('Edit categories'), sotto: frase('Rename and reorder.') },
+      { chiave: 'deleteCategories', nome: frase('Delete categories'), sotto: frase('The channels inside stay.') },
+      { chiave: 'createTextChannels', nome: frase('Create text channels'), sotto: '' },
+      { chiave: 'editTextChannels', nome: frase('Edit text channels'), sotto: '' },
+      { chiave: 'deleteTextChannels', nome: frase('Delete text channels'), sotto: '' },
+      { chiave: 'createVoiceChannels', nome: frase('Create voice channels'), sotto: '' },
+      { chiave: 'editVoiceChannels', nome: frase('Edit voice channels'), sotto: '' },
+      { chiave: 'deleteVoiceChannels', nome: frase('Delete voice channels'), sotto: '' }
     ]
   },
   {
     id: 'testo',
-    nome: 'Testo',
-    sotto: 'Si possono cambiare canale per canale.',
+    nome: frase('Text'),
+    sotto: frase('They can be changed channel by channel.'),
     permessi: [
       {
         chiave: 'viewChannel',
-        nome: 'Vede il canale',
-        sotto: 'Senza, quel canale non esiste: non compare, non si apre, non si trova cercando.'
+        nome: frase('See the channel'),
+        sotto: frase('Without it that channel does not exist: it is not listed, does not open, and no search finds it.')
       },
-      { chiave: 'sendMessages', nome: 'Scrive messaggi', sotto: '' },
+      { chiave: 'sendMessages', nome: frase('Send messages'), sotto: '' },
       {
         chiave: 'pinMessages',
-        nome: 'Fissa i messaggi',
-        sotto: 'Mette in cima al canale le cose che devono restare a portata di mano.'
+        nome: frase('Pin messages'),
+        sotto: frase('Keep the things that must stay within reach at the top of the channel.')
       }
     ]
   },
   {
     id: 'voce',
-    nome: 'Voce',
-    sotto: 'Anche questi si possono cambiare canale per canale.',
+    nome: frase('Voice'),
+    sotto: frase('These too can be changed channel by channel.'),
     permessi: [
-      { chiave: 'connect', nome: 'Entra nei vocali', sotto: '' },
-      { chiave: 'speak', nome: 'Parla', sotto: 'Senza, si entra e si ascolta.' },
-      { chiave: 'stream', nome: 'Condivide', sotto: 'Schermo, camera, e le sessioni da guardare insieme.' },
-      { chiave: 'muteMembers', nome: 'Zittisce gli altri', sotto: '' },
-      { chiave: 'deafenMembers', nome: 'Assorda gli altri', sotto: '' },
+      { chiave: 'connect', nome: frase('Join voice channels'), sotto: '' },
+      { chiave: 'speak', nome: frase('Speak'), sotto: frase('Without it, you join and listen.') },
+      { chiave: 'stream', nome: frase('Stream'), sotto: frase('Screen, camera, and the sessions to watch together.') },
+      { chiave: 'muteMembers', nome: frase('Mute other people'), sotto: '' },
+      { chiave: 'deafenMembers', nome: frase('Deafen other people'), sotto: '' },
       {
         chiave: 'manageVoiceMembers',
-        nome: 'Modera il vocale',
-        sotto: 'Caccia dalla stanza chi ci sta dentro.'
+        nome: frase('Moderate voice'),
+        sotto: frase('Remove from the room whoever is inside.')
       }
     ]
   },
   {
     id: 'eventi',
-    nome: 'Eventi',
-    sotto: "L'agenda dello spazio.",
+    nome: frase('Events'),
+    sotto: frase('The calendar of the space.'),
     permessi: [
-      { chiave: 'createEvents', nome: 'Crea eventi', sotto: 'E modifica i propri.' },
-      { chiave: 'manageEvents', nome: 'Gestisce gli eventi', sotto: 'Anche quelli degli altri.' }
+      { chiave: 'createEvents', nome: frase('Create events'), sotto: frase('And edit their own.') },
+      { chiave: 'manageEvents', nome: frase('Manage events'), sotto: frase('Including the ones made by others.') }
     ]
   }
 ]
@@ -142,7 +145,7 @@ const PER_CHIAVE = new Map(
   GRUPPI_PERMESSI.flatMap((g) => g.permessi).map((p) => [p.chiave, p])
 )
 
-/** Il nome italiano di un permesso. Uno sconosciuto torna com'e' scritto. */
+/** Il nome di un permesso, da passare a `t()`. Uno sconosciuto torna com'e' scritto. */
 export function nomePermesso(chiave: Permesso): string {
   return PER_CHIAVE.get(chiave)?.nome ?? chiave
 }

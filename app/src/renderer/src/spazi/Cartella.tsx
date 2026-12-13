@@ -212,7 +212,7 @@ export function MenuCartella({
           onKeyDown={(e) => {
             if (e.key === 'Enter') chiudi()
           }}
-          placeholder={NOME_PREDEFINITO}
+          placeholder={t(NOME_PREDEFINITO)}
           aria-label={t('Folder name')}
           autoFocus
           className="min-w-0 flex-1 rounded-lg border border-bordo bg-fondo px-2.5 py-1.5 text-xs text-testo outline-none focus:border-vivo"

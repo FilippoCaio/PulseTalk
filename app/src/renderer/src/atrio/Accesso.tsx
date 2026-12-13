@@ -207,7 +207,7 @@ export function ModuloAccesso({
   return (
     <>
       <div className="space-y-4 rounded-xl border border-bordo bg-fondo-2 p-5">
-        {motivo && <Avviso tono="attenzione">{motivo}</Avviso>}
+        {motivo && <Avviso tono="attenzione">{t(motivo)}</Avviso>}
 
         {modo === 'registra' && (
           <Campo

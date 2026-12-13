@@ -26,7 +26,7 @@ export default function Ricerca({
   vaiA: (canale: number) => void
   chiudi: () => void
 }): React.JSX.Element {
-  const { t } = usaT()
+  const { t, codice } = usaT()
   const [query, setQuery] = useState('')
   const [risultati, setRisultati] = useState<Messaggio[] | null>(null)
   const [cercando, setCercando] = useState(false)
@@ -102,11 +102,11 @@ export default function Ricerca({
               >
                 <div className="flex items-baseline gap-2 text-xs text-testo-3">
                   <span className="text-testo-2">
-                    {profili.get(messaggio.autore)?.nome ?? 'qualcuno'}
+                    {profili.get(messaggio.autore)?.nome ?? t('someone')}
                   </span>
                   <span>{t('in #{canale}', { canale: nomeCanale(messaggio.canale) })}</span>
                   <span className="numeri">
-                    {new Date(messaggio.istante).toLocaleDateString('it-IT', {
+                    {new Date(messaggio.istante).toLocaleDateString(codice, {
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric'

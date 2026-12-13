@@ -763,6 +763,6 @@ function EsitoProva({ prova }: { prova: Prova | null }): React.JSX.Element | nul
       </span>
     </p>
   ) : (
-    <Avviso>{prova.errore ?? t('it did not work')}</Avviso>
+    <Avviso>{prova.errore ? t(prova.errore) : t('it did not work')}</Avviso>
   )
 }

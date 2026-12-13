@@ -70,9 +70,9 @@ export default function ImpostazioniOverlay({
           aiuto={t('How big the faces are. Small sits in a corner without drawing attention; large reads out of the corner of your eye from across the room.')}
           valore={impostazioni.overlayAvatar}
           voci={[
-            ['piccolo', 'Piccolo'],
-            ['medio', 'Medio'],
-            ['grande', 'Grande']
+            ['piccolo', t('Small')],
+            ['medio', t('Medium')],
+            ['grande', t('Large')]
           ]}
           cambia={(v) => void salva({ overlayAvatar: v as DimensioneOverlay })}
           disabilitato={spento}

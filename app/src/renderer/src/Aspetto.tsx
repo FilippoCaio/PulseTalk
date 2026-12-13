@@ -124,8 +124,8 @@ export default function Aspetto({
           {RUOLI.map(({ chiave, nome, dove }) => (
             <RigaColore
               key={chiave}
-              nome={nome}
-              dove={dove}
+              nome={t(nome)}
+              dove={t(dove)}
               valore={colori[chiave]}
               cambiato={colori[chiave].toLowerCase() !== PRESET[tema.preset][chiave].toLowerCase()}
               cambia={(v) => cambiaColore(chiave, v)}
@@ -477,6 +477,7 @@ function Tavolozza({
  * disegnarsi con un tema che non e' quello acceso.
  */
 function Anteprima({ colori }: { colori: Colori }): React.JSX.Element {
+  const { t } = usaT()
   const chiaro = luminosita(leggiEsadecimale(colori.fondo)!) > 0.5
 
   return (
@@ -542,7 +543,7 @@ function Anteprima({ colori }: { colori: Colori }): React.JSX.Element {
             <span className="h-3.5 w-3.5 rounded-full" style={{ background: colori.attenzione }} />
             <span className="h-3.5 w-3.5 rounded-full" style={{ background: colori.male }} />
             <span className="ml-auto text-[calc(9px*var(--pt-testo-scala))]" style={{ color: colori['testo-3'] }}>
-              {chiaro ? 'chiaro' : 'scuro'}
+              {chiaro ? t('light') : t('dark')}
             </span>
           </div>
         </div>

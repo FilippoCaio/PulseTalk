@@ -100,7 +100,7 @@ export default function MenuSuoni({
 
       {pulsantiera.errore && (
         <div className="rounded-lg border border-male/40 bg-male/10 px-3 py-2 text-xs leading-relaxed text-male">
-          {pulsantiera.errore}
+          {t(pulsantiera.errore)}
         </div>
       )}
 
@@ -184,7 +184,7 @@ export default function MenuSuoni({
           </div>
           {falliti.map((f) => (
             <div key={f.nome} className="truncate">
-              <span className="text-testo-2">{f.nome}</span> — {f.motivo}
+              <span className="text-testo-2">{f.nome}</span> — {t(f.motivo)}
             </div>
           ))}
         </Didascalia>

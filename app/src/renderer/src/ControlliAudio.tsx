@@ -114,7 +114,7 @@ export default function ControlliAudio({
 
       {conEntrata && (
       <Cursore
-        nome="Entrata"
+        nome={t('Input')}
         valore={impostazioni.volumeMicrofono ?? 1}
         massimo={2}
         cambia={(volumeMicrofono) => salva({ volumeMicrofono })}
@@ -123,7 +123,7 @@ export default function ControlliAudio({
 
       {conUscita && (
       <Cursore
-        nome="Uscita"
+        nome={t('Output')}
         valore={impostazioni.volumeUscita ?? 1}
         massimo={1}
         cambia={(volumeUscita) => salva({ volumeUscita })}

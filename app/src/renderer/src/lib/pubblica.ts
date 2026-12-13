@@ -139,7 +139,7 @@ const audioRimandato = new WeakMap<MediaStream, AudioDiSistemaRimandato>()
 /** Le tracce che portano l'audio di tutto il sistema, per riconoscerle dopo. */
 const tracceDiSistema = new WeakSet<MediaStreamTrack>()
 
-const AUDIO_DI_SISTEMA_OCCUPATO = 'System audio is already being shared by another share.'
+const AUDIO_DI_SISTEMA_OCCUPATO = frase('System audio is already being shared by another share.')
 
 /**
  * Gli avvisi dell'eseguibile, in parole per chi condivide.
@@ -173,7 +173,7 @@ function descriviAvvisi(avvisi: string[]): string[] {
   })
 }
 
-const CATTURA_AUDIO_FERMATA = 'The application audio capture stopped.'
+const CATTURA_AUDIO_FERMATA = frase('The application audio capture stopped.')
 
 /** Da un esito riuscito della cattura per processo a una traccia pronta. */
 function accogliAudioDiProcesso(
@@ -724,7 +724,7 @@ export async function pubblicaSoloAudio(
     // lo sta gia' mandando: senza audio non e' niente, e lo si dice per nome.
     audioRimandato.delete(stream)
     for (const t of stream.getTracks()) t.stop()
-    throw new Error(frase(AUDIO_DI_SISTEMA_OCCUPATO))
+    throw new Error(AUDIO_DI_SISTEMA_OCCUPATO)
   }
 
   if (!primoAudio) {

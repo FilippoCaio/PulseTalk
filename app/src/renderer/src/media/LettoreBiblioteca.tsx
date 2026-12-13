@@ -298,7 +298,7 @@ export function LettoreBiblioteca({
 
       {errore && (
         <div className="mt-3">
-          <Avviso tono="attenzione">{errore}</Avviso>
+          <Avviso tono="attenzione">{t(errore)}</Avviso>
         </div>
       )}
     </div>

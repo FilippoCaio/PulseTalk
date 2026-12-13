@@ -2141,7 +2141,7 @@ export default function App(): React.JSX.Element {
               )}
               {diretti.errore && (
                 <div className="p-3">
-                  <Avviso>{diretti.errore}</Avviso>
+                  <Avviso>{t(diretti.errore)}</Avviso>
                 </div>
               )}
 
@@ -2306,7 +2306,7 @@ export default function App(): React.JSX.Element {
               )}
               {mondo.errore && (
                 <div className="p-3">
-                  <Avviso>{mondo.errore}</Avviso>
+                  <Avviso>{t(mondo.errore)}</Avviso>
                 </div>
               )}
 
@@ -2371,7 +2371,7 @@ export default function App(): React.JSX.Element {
                 che senza spazi aperti non viene disegnata. */}
             {mondo.errore ? (
               <>
-                <Avviso>{mondo.errore}</Avviso>
+                <Avviso>{t(mondo.errore)}</Avviso>
                 <button className="text-sm text-testo-3 underline" onClick={mondo.ricarica}>
                   {t('try again')}
                 </button>

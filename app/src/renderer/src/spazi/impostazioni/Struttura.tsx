@@ -4,7 +4,7 @@ import type { Canale, Categoria, Spazio } from '@shared/tipi'
 import { puo } from '@shared/permessi'
 import { Avviso, Bottone, Conferma, Sezione, Tendina, Titoletto, classiInput } from '../../ui'
 import { Altoparlante, Cancelletto, Cestino, Chevron, Matita, Piu, Spunta, Chiudi } from '../../icone'
-import { frase, usaT } from '../../lib/usaLingua'
+import { usaT } from '../../lib/usaLingua'
 
 /**
  * Categorie e canali: crearli, rinominarli, spostarli, riordinarli.
@@ -390,7 +390,7 @@ function RigaCanale({
           aria-label={t('Category of {nome}', { nome: canale.nome })}
           className="shrink-0 rounded-md border border-bordo bg-fondo px-1 py-0.5 text-[calc(11px*var(--pt-testo-scala))] text-testo-3 opacity-0 group-hover:opacity-100"
         >
-          <option value="">{frase('no category')}</option>
+          <option value="">{t('no category')}</option>
           {categorie.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
@@ -479,7 +479,7 @@ function NuovoCanale({
           className={`${classiInput} min-w-40 flex-1`}
           value={nome}
           onChange={(e) => setNome(e.target.value)}
-          placeholder={tipo === 'voce' ? t('Workshop') : 'generale'}
+          placeholder={tipo === 'voce' ? t('Workshop') : t('general')}
           maxLength={40}
         />
 

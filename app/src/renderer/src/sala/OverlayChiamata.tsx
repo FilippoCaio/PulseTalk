@@ -47,7 +47,7 @@ import {
   UtentiPiu,
   Video
 } from '../icone'
-import { frase, usaT } from '../lib/usaLingua'
+import { usaT } from '../lib/usaLingua'
 import { Vetro } from '../Vetro'
 
 const RITARDO_NASCONDI_MS = 3000
@@ -763,7 +763,7 @@ export default function OverlayChiamata({
         {aperto === 'registra' && comandoRec.voci.length > 0 && (
           <MenuRegistrazione
             voci={comandoRec.voci}
-            errore={comandoRec.errore}
+            errore={comandoRec.errore && t(comandoRec.errore)}
             scegli={(voce) => {
               setAperto(null)
               void comandoRec.parti(voce)
@@ -946,7 +946,7 @@ export default function OverlayChiamata({
                         : comandoRec.inArrivo
                           ? t('Getting the recording ready...')
                           : comandoRec.errore
-                            ? comandoRec.errore
+                            ? t(comandoRec.errore)
                             : t('Record {cosa}', { cosa: comandoRec.voci[0].nome.toLowerCase() })
                   }
                   premi={() => {
@@ -1208,7 +1208,7 @@ function ConFreccia({
   children,
   aperto,
   apri,
-  etichetta = frase('More settings')
+  etichetta
 }: {
   children: React.ReactNode
   aperto: boolean
@@ -1216,6 +1216,8 @@ function ConFreccia({
   /** Cosa apre: lo leggono il passaggio del mouse e chi non vede la freccia. */
   etichetta?: string
 }): React.JSX.Element {
+  const { t } = usaT()
+  const nome = etichetta ?? t('More settings')
   return (
     <div className="relative">
       {children}
@@ -1223,8 +1225,8 @@ function ConFreccia({
         <button
           data-freccia-menu
           onClick={apri}
-          title={etichetta}
-          aria-label={etichetta}
+          title={nome}
+          aria-label={nome}
           className={`absolute -bottom-0.5 left-1/2 flex h-4 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-bordo bg-fondo-2 transition-colors ${
             aperto ? 'border-vivo/60 text-vivo hover:bg-vivo/20' : 'text-testo-3 hover:border-vivo/60 hover:bg-fondo-3 hover:text-testo'
           }`}

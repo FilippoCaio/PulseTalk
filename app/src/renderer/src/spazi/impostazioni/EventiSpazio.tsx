@@ -200,7 +200,7 @@ function RigaEvento({
             elenco di eventi, e leggerla dentro a una frase costa un secondo. */}
         <div className="shrink-0 rounded-lg border border-bordo bg-fondo px-2.5 py-1.5 text-center">
           <Titoletto come="p" misura={10}>
-            {quando.toLocaleDateString('it-IT', { month: 'short' })}
+            {quando.toLocaleDateString(codice, { month: 'short' })}
           </Titoletto>
           <p className="numeri text-lg leading-none font-semibold">{quando.getDate()}</p>
         </div>

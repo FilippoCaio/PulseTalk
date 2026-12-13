@@ -294,12 +294,12 @@ export default function SceltaSorgente({
               <TendinaSorgente
                 icona={<Lente />}
                 etichetta={t('Quality')}
-                valore={preset.nome}
-                titolo={preset.spiegazione}
+                valore={t(preset.nome)}
+                titolo={t(preset.spiegazione)}
                 voci={PRESET_SCHERMO.map((p) => ({
                   id: p.id,
-                  nome: p.nome,
-                  sotto: p.spiegazione,
+                  nome: t(p.nome),
+                  sotto: t(p.spiegazione),
                   scelto: p.id === presetId
                 }))}
                 scegli={setPresetId}

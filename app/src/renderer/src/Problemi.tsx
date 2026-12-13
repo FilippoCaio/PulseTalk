@@ -4,6 +4,17 @@ import { Attenzione, Chiudi, Errore } from './icone'
 import { Bottone } from './ui'
 import { usaT } from './lib/usaLingua'
 
+type Traduci = ReturnType<typeof usaT>['t']
+
+/** Quanti errori: frasi intere, perche' il plurale cambia da lingua a lingua. */
+function quantiErrori(quanti: number, t: Traduci): string {
+  return quanti === 1 ? t('1 error') : t('{quanti} errors', { quanti })
+}
+
+function quantiAvvisi(quanti: number, t: Traduci): string {
+  return quanti === 1 ? t('1 warning') : t('{quanti} warnings', { quanti })
+}
+
 /**
  * Quante barre hanno un posto per le spie, accanto alle impostazioni.
  *
@@ -57,8 +68,8 @@ function SimboloProblemi({
   const errore = errori > 0
   const Icona = errore ? Errore : Attenzione
   const parti = [
-    errori ? `${errori} ${errori === 1 ? 'errore' : 'errori'}` : '',
-    attenzioni ? `${attenzioni} ${attenzioni === 1 ? 'avviso' : 'avvisi'}` : ''
+    errori ? quantiErrori(errori, t) : '',
+    attenzioni ? quantiAvvisi(attenzioni, t) : ''
   ].filter(Boolean)
   const nome = parti.join(', ')
 
@@ -155,9 +166,7 @@ function Spia({
   const { t } = usaT()
   const errore = tono === 'errore'
   const Icona = errore ? Errore : Attenzione
-  const nome = errore
-    ? `${quanti} ${quanti === 1 ? 'errore' : 'errori'}`
-    : `${quanti} ${quanti === 1 ? 'avviso' : 'avvisi'}`
+  const nome = errore ? quantiErrori(quanti, t) : quantiAvvisi(quanti, t)
 
   return (
     <button
@@ -219,9 +228,9 @@ function Pannello({
         <header className="flex items-center gap-3 border-b border-bordo px-5 py-3.5">
           <h2 className="text-base font-semibold text-testo">{t('What is wrong')}</h2>
           <span className="text-xs text-testo-3">
-            {errori > 0 && `${errori} ${errori === 1 ? 'errore' : 'errori'}`}
+            {errori > 0 && quantiErrori(errori, t)}
             {errori > 0 && attenzioni > 0 && ' · '}
-            {attenzioni > 0 && `${attenzioni} ${attenzioni === 1 ? 'avviso' : 'avvisi'}`}
+            {attenzioni > 0 && quantiAvvisi(attenzioni, t)}
           </span>
           <button
             type="button"

@@ -3331,7 +3331,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     )
     setMessaggi((precedenti) => [
       ...precedenti.slice(-199),
-      { id: `io-${istante}`, da: 'Tu', testo: pulito, istante, mio: true }
+      { id: `io-${istante}`, da: traduciOra('You'), testo: pulito, istante, mio: true }
     ])
   }, [])
 

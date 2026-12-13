@@ -36,6 +36,8 @@ import type { ChiaveColore, PresetTema, Tema } from './tipi'
 
 // -- Conti sui colori ---------------------------------------------------------
 
+import { frase } from './lingue'
+
 export interface Rgb {
   r: number
   g: number
@@ -263,18 +265,18 @@ function distanzaTinta(a: number, b: number): number {
  * colore, che e' l'unica informazione che serve per decidere se toccarlo.
  */
 export const RUOLI: { chiave: ChiaveColore; nome: string; dove: string }[] = [
-  { chiave: 'fondo', nome: 'Fondo', dove: 'Il nero sotto a tutto: la sala, le colonne, le pagine.' },
-  { chiave: 'fondo-2', nome: 'Fondo dei pannelli', dove: 'Impostazioni, menu, il pannello della chiamata.' },
-  { chiave: 'fondo-3', nome: 'Fondo sollevato', dove: 'La riga sotto al cursore, la sezione aperta, i campi.' },
-  { chiave: 'bordo', nome: 'Bordi', dove: 'I fili fra una cosa e l\'altra, e le barre di scorrimento.' },
-  { chiave: 'testo', nome: 'Testo', dove: 'Quello che si legge davvero: messaggi, nomi, titoli.' },
-  { chiave: 'testo-2', nome: 'Testo secondario', dove: 'Etichette e spiegazioni sotto ai comandi.' },
-  { chiave: 'testo-3', nome: 'Testo smorto', dove: 'Orari, conteggi, cio\' che c\'e\' ma non si legge.' },
-  { chiave: 'vivo', nome: 'Colore vivo', dove: 'Il pulsante principale, i link, lo spazio aperto.' },
-  { chiave: 'vivo-2', nome: 'Vivo al passaggio', dove: 'Lo stesso, sotto al cursore. Piu\' chiaro su fondo scuro, piu\' scuro su fondo chiaro.' },
-  { chiave: 'ok', nome: 'Verde', dove: 'La chiamata in corso, chi e\' online, cio\' che e\' andato bene.' },
-  { chiave: 'attenzione', nome: 'Ambra', dove: 'La linea che balla, gli avvisi che non fermano niente.' },
-  { chiave: 'male', nome: 'Rosso', dove: 'Esci, elimina, il microfono spento, gli errori.' }
+  { chiave: 'fondo', nome: frase('Background'), dove: frase('The black under everything: the room, the columns, the pages.') },
+  { chiave: 'fondo-2', nome: frase('Panel background'), dove: frase('Settings, menus, the call panel.') },
+  { chiave: 'fondo-3', nome: frase('Raised background'), dove: frase('The row under the pointer, the open section, the fields.') },
+  { chiave: 'bordo', nome: frase('Borders'), dove: frase('The lines between one thing and the next, and the scroll bars.') },
+  { chiave: 'testo', nome: frase('Text'), dove: frase('What is actually read: messages, names, titles.') },
+  { chiave: 'testo-2', nome: frase('Secondary text'), dove: frase('Labels, and the explanations under the controls.') },
+  { chiave: 'testo-3', nome: frase('Faint text'), dove: frase('Times, counts, what is there but is not read.') },
+  { chiave: 'vivo', nome: frase('Accent colour'), dove: frase('The main button, the links, the open space.') },
+  { chiave: 'vivo-2', nome: frase('Accent on hover'), dove: frase('The same, under the pointer. Lighter on a dark background, darker on a light one.') },
+  { chiave: 'ok', nome: frase('Green'), dove: frase('The call in progress, who is online, what went well.') },
+  { chiave: 'attenzione', nome: frase('Amber'), dove: frase('The unsteady line, the warnings that stop nothing.') },
+  { chiave: 'male', nome: frase('Red'), dove: frase('Leave, delete, the microphone off, the errors.') }
 ]
 
 export const CHIAVI: ChiaveColore[] = RUOLI.map((r) => r.chiave)

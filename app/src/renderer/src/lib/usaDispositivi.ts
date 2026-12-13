@@ -241,12 +241,12 @@ export function vociTendina(
   const c = CAMPI[campo]
   const voci = elenco
     .filter((d) => d.kind === c.tipo)
-    .map((d) => ({ id: d.deviceId, nome: d.label || c.senzaNome, assente: false }))
+    .map((d) => ({ id: d.deviceId, nome: d.label || traduciOra(c.senzaNome), assente: false }))
 
   if (assente(elenco, campo, impostazioni)) {
     voci.push({
       id: c.id(impostazioni)!,
-      nome: traduciOra('{nome} — not connected', { nome: c.nome(impostazioni) ?? c.senzaNome }),
+      nome: traduciOra('{nome} — not connected', { nome: c.nome(impostazioni) ?? traduciOra(c.senzaNome) }),
       assente: true
     })
   }
@@ -256,7 +256,7 @@ export function vociTendina(
 
 export interface DispositivoMancante {
   campo: CampoDispositivo
-  /** "Il microfono scelto", pronto per entrare in una frase. */
+  /** "Il microfono scelto": la chiave, che `fraseMancanti` traduce. */
   come: string
   /** Il nome con cui era stato scelto, se lo si era salvato. */
   nome: string | null
@@ -291,7 +291,7 @@ export function usaDispositiviMancanti(impostazioni: Impostazioni | null): Dispo
 }
 
 /**
- * L'avviso, in italiano, al singolare o al plurale.
+ * L'avviso, nella lingua accesa, al singolare o al plurale.
  *
  * Sta qui accanto a chi conosce i campi: la frase cambia con l'accordo — "il
  * microfono scelto non risponde", "la camera scelta non risponde" — e comporla
@@ -299,7 +299,7 @@ export function usaDispositiviMancanti(impostazioni: Impostazioni | null): Dispo
  */
 export function fraseMancanti(mancanti: DispositivoMancante[]): string {
   const pezzi = mancanti
-    .map((m) => (m.nome ? `${m.come} (${m.nome})` : m.come))
+    .map((m) => (m.nome ? `${traduciOra(m.come)} (${m.nome})` : traduciOra(m.come)))
     // Solo il primo tiene la maiuscola: gli altri entrano in mezzo alla frase.
     .map((t, i) => (i === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1)))
 

@@ -61,7 +61,7 @@ const VOCI: Voce[] = [
   { id: 'panoramica', nome: frase('Overview'), Icona: Ingranaggio, serve: ['manageServerSettings'] },
   {
     id: 'membri',
-    nome: 'Membri',
+    nome: frase('Members'),
     Icona: Utenti,
     serve: ['manageMembers', 'kickMembers', 'banMembers', 'manageRoles']
   },
@@ -90,7 +90,7 @@ const VOCI: Voce[] = [
   // quello a cui la domanda arriva.
   {
     id: 'registrazioni',
-    nome: 'Registrazioni',
+    nome: frase('Recordings'),
     Icona: Registra,
     serve: ['manageServerSettings', 'manageMembers', 'kickMembers', 'banMembers']
   }
@@ -167,14 +167,14 @@ export default function PannelloSpazio({
             }`}
           >
             <Icona className="h-4 w-4" />
-            {nome}
+            {t(nome)}
           </button>
         ))}
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-bordo px-5 py-4">
-          <h2 className="font-semibold">{VOCI.find((v) => v.id === sezione)?.nome}</h2>
+          <h2 className="font-semibold">{t(VOCI.find((v) => v.id === sezione)?.nome ?? '')}</h2>
           <BottoneIcona tono="fantasma" onClick={chiudi} title={t('Close the server settings')}>
             <Chiudi />
           </BottoneIcona>

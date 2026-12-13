@@ -37,6 +37,7 @@ import { chiudiPuntatori, mostraPuntatore } from './puntatore'
 import { chiudiAvvisiDiretti, mostraAvvisoDiretto } from './avvisoDiretto'
 import { preparaAggiornamenti } from './aggiorna'
 import { avviaSito, type Sito } from './sito'
+import { frase } from '@shared/lingue'
 import { coloriDi } from '@shared/tema'
 import {
   chiudiSchermataAggiornamento,
@@ -637,7 +638,7 @@ function agganciaCanali(): void {
   ipcMain.handle(IPC.audioProcessoAvvia, (_evento, sorgenteId: string) =>
     finestra
       ? avviaAudioProcesso(finestra, sorgenteId)
-      : { errore: 'No window to send the audio to.' }
+      : { errore: frase('No window to send the audio to.') }
   )
 
   ipcMain.on(IPC.audioProcessoFerma, (_evento, id: string) => {

@@ -259,7 +259,7 @@ export default function SessioneMusica({
       )}
 
       {errore && <Avviso>{t(errore)}</Avviso>}
-      {media.errore && <Avviso>{media.errore}</Avviso>}
+      {media.errore && <Avviso>{t(media.errore)}</Avviso>}
 
       {/* -- Cosa sta suonando ----------------------------------------- */}
       <div className="rounded-xl border border-bordo bg-fondo-2 p-3">

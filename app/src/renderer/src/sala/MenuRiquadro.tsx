@@ -482,7 +482,7 @@ export default function MenuRiquadro({
             <Riga
               key={voce.genere}
               icona={iconaDi(voce.genere, voce.attiva)}
-              testo={voce.attiva ? PAROLE[voce.genere].togli : PAROLE[voce.genere].imponi}
+              testo={t(voce.attiva ? PAROLE[voce.genere].togli : PAROLE[voce.genere].imponi)}
               // Rimettere non e' pericoloso: il rosso e' per cio' che toglie
               // qualcosa a qualcuno, e usarlo anche per il contrario lo
               // svuoterebbe di significato.

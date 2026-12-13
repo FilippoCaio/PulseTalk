@@ -46,7 +46,7 @@ export default function Messaggio({
   fissa?: (id: number, fissato: boolean) => Promise<void>
   mostraAnteprimeLink?: boolean
 }): React.JSX.Element {
-  const { t } = usaT()
+  const { t, codice } = usaT()
   const [inModifica, setInModifica] = useState(false)
   const [bozza, setBozza] = useState(dati.testo)
   const [mostraEmoji, setMostraEmoji] = useState(false)
@@ -152,9 +152,10 @@ export default function Messaggio({
     }
   }, [anteprima?.faviconId, api])
 
-  const orario = new Date(dati.istante).toLocaleTimeString('it-IT', {
+  const orario = new Date(dati.istante).toLocaleTimeString(codice, {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hourCycle: 'h23'
   })
 
   if (dati.eliminato) {

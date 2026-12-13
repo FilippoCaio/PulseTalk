@@ -74,7 +74,7 @@ export default function PannelloInsieme({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-        {media.errore && <Avviso>{media.errore}</Avviso>}
+        {media.errore && <Avviso>{t(media.errore)}</Avviso>}
 
         {!attiva ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">

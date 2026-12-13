@@ -32,12 +32,14 @@
  *
  * Il secondo modo serve prima di rilasciare: confronta l'elenco con ogni
  * pacchetto in `src/renderer/src/lingue/` e stampa le frasi scoperte, senza
- * toccare niente.
+ * toccare niente. Stampa anche i testi scritti a schermo senza passare da
+ * `t()`, che trova `nudi.mjs`.
  */
 
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testiNudi } from './nudi.mjs'
 
 const QUI = fileURLToPath(new URL('.', import.meta.url))
 const RADICE = join(QUI, '..', 'src')
@@ -127,10 +129,18 @@ function chiaviPacchetto(testo) {
 // E il server: le sue frasi arrivano all'app come errori e come etichette del
 // pannello dell'istanza, e le traduce lo stesso pacchetto. Il file che le
 // definisce e' escluso, perche' nei suoi commenti ci sono esempi e non chiavi.
+//
+// E cio' che finestra e processo principale hanno in comune: i permessi, le
+// qualita' di condivisione, i colori del tema. Le loro tabelle sono disegnate a
+// schermo, e finche' questa cartella non si leggeva restavano in italiano in
+// ogni lingua senza che il controllo se ne accorgesse. Si saltano l'elenco che
+// questo script scrive e il file che definisce `frase()`.
+const CONDIVISI = join(RADICE, 'shared')
 const SERVER = join(RADICE, '..', '..', 'server', 'src')
 const files = [
   ...sorgenti(RENDERER),
   ...sorgenti(join(RADICE, 'main')),
+  ...sorgenti(CONDIVISI).filter((f) => f !== USCITA && !f.endsWith('lingue.ts')),
   ...sorgenti(SERVER).filter((f) => !f.endsWith('frasi.mjs'))
 ]
 const usate = new Map()
@@ -160,7 +170,15 @@ if (process.argv.includes('--controlla')) {
     for (const frase of avanzano) console.log(`  scollegata  ${frase}`)
     scoperte += mancano.length
   }
-  process.exit(scoperte > 0 ? 1 : 0)
+
+  // Il contrario: i testi che a schermo ci vanno, ma in `t()` non ci passano.
+  // Non sono chiavi, quindi il confronto qui sopra non li puo' vedere.
+  const nudi = testiNudi([...sorgenti(RENDERER), ...sorgenti(CONDIVISI)].filter((f) => f !== USCITA))
+  console.log(`\n${nudi.length} testi fuori dalla traduzione`)
+  for (const { file, riga, testo } of nudi) {
+    console.log(`  fuori   ${relative(RADICE, file).split(sep).join('/')}:${riga}  ${testo}`)
+  }
+  process.exit(scoperte > 0 || nudi.length > 0 ? 1 : 0)
 }
 
 const righe = ordinate.map((frase) => `  ${JSON.stringify(frase)}`).join(',\n')

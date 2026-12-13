@@ -305,7 +305,7 @@ function RigaRuolo({
                 {GRUPPI_PERMESSI.map((gruppo) => (
                   <div key={gruppo.id}>
                     <Titoletto come="p" className="mb-1.5">
-                      {gruppo.nome}
+                      {t(gruppo.nome)}
                     </Titoletto>
                     <div className="space-y-1.5">
                       {gruppo.permessi.map((p) => {
@@ -331,10 +331,10 @@ function RigaRuolo({
                               }
                             />
                             <span className="text-sm">
-                              {p.nome}
+                              {t(p.nome)}
                               {p.sotto && (
                                 <span className="mt-0.5 block text-xs leading-relaxed text-testo-3">
-                                  {p.sotto}
+                                  {t(p.sotto)}
                                 </span>
                               )}
                             </span>

@@ -77,7 +77,7 @@ export default function GuardaInsieme({
       </div>
 
       {errore && <Avviso tono="attenzione">{t(errore)}</Avviso>}
-      {media.errore && <Avviso>{media.errore}</Avviso>}
+      {media.errore && <Avviso>{t(media.errore)}</Avviso>}
 
       <div className="flex flex-wrap items-center gap-2">
         {puoComandare ? (
