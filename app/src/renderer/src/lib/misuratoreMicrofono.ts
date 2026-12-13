@@ -86,7 +86,8 @@ export async function apriMisuratore(
         modo: come.modo,
         eco: come.eco,
         rumore: come.rumore,
-        soglia: soglia()
+        soglia: soglia(),
+        canale: come.canale
       })
     : await avviaProva(dispositivoId, dispositivoNome)
   let apertoFino = 0
@@ -124,7 +125,7 @@ export function usaMisuratore(
   dispositivoNome: string | null,
   soglia: number,
   /** Come la chiamata: modo, eco, rumore e manopola. Senza, la prova grezza. */
-  come?: { modo: ComeMisurare['modo']; eco: ComeMisurare['eco']; rumore: ComeMisurare['rumore']; guadagno: number },
+  come?: { modo: ComeMisurare['modo']; eco: ComeMisurare['eco']; rumore: ComeMisurare['rumore']; canale?: ComeMisurare['canale']; guadagno: number },
   /**
    * Se c'e' una chiamata aperta. Cambiando, il misuratore si riapre: una
    * prova rimasta accesa mentre parte una chiamata e' la seconda cattura
@@ -146,6 +147,7 @@ export function usaMisuratore(
   const modo = come?.modo
   const eco = come?.eco
   const rumore = come?.rumore
+  const canale = come?.canale
   // Accendere o spegnere l'automute cambia il guadagno automatico, che si
   // decide aprendo: quello si', riapre. Muovere la soglia no.
   const cancelloAcceso = soglia > 0
@@ -173,7 +175,7 @@ export function usaMisuratore(
     let aperto: Misuratore | null = null
 
     const scelta: ComeMisurare | undefined =
-      modo && eco && rumore ? { modo, eco, rumore, guadagno: () => guadagnoRef.current } : undefined
+      modo && eco && rumore ? { modo, eco, rumore, canale, guadagno: () => guadagnoRef.current } : undefined
     void apriMisuratore(dispositivoId, dispositivoNome, () => sogliaRef.current, scelta)
       .then((nuovo) => {
         aperto = nuovo
@@ -194,7 +196,7 @@ export function usaMisuratore(
       setMisuratore(null)
       void aperto?.chiudi()
     }
-  }, [attivo, dispositivoId, dispositivoNome, modo, eco, rumore, cancelloAcceso, inChiamata, giro])
+  }, [attivo, dispositivoId, dispositivoNome, modo, eco, rumore, canale, cancelloAcceso, inChiamata, giro])
 
   return { misuratore, errore }
 }

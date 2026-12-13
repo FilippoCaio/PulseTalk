@@ -18,6 +18,25 @@ import type { Dizionario } from '@shared/lingue'
  * traducono.
  */
 const it: Dizionario = {
+  'Connected, but Pulse Mixer is not driving PulseTalk: what you chose here applies.':
+    'Collegato, ma Pulse Mixer non sta comandando PulseTalk: vale quello che hai scelto qui.',
+  'Connected: Pulse Mixer is driving PulseTalk.': 'Collegato: Pulse Mixer sta comandando PulseTalk.',
+  'Follow Pulse Mixer': 'Segui Pulse Mixer',
+  'Pulse Mixer': 'Pulse Mixer',
+  'Pulse Mixer asks for «{nome}», which PulseTalk cannot tell apart or does not see: the device chosen here applies.':
+    'Pulse Mixer chiede «{nome}», che PulseTalk non vede o non sa distinguere da un altro: vale il dispositivo scelto qui.',
+  'Pulse Mixer decides this.': 'Lo decide Pulse Mixer.',
+  'Pulse Mixer decides what is greyed out.': 'Quello che e’ spento lo decide Pulse Mixer.',
+  'Pulse Mixer is deciding some of the values on this page: they are greyed out here, and they change from there. To decide here again, turn off “Follow Pulse Mixer” at the bottom of the page.':
+    'Alcuni valori di questa pagina li sta decidendo Pulse Mixer: qui sono spenti, e si cambiano di la’. Per tornare a deciderli qui, spegni «Segui Pulse Mixer» in fondo alla pagina.',
+  'Pulse Mixer is keeping a single input, and the browser filter would mix the two: the strong one is used instead.':
+    'Pulse Mixer tiene un ingresso solo, e il filtro del browser mescolerebbe i due: al suo posto lavora quello forte.',
+  'Pulse Mixer is not running: what you chose here applies.':
+    'Pulse Mixer non e’ aperto: vale quello che hai scelto qui.',
+  'The app that manages every audio device on this computer.':
+    'L’app che governa tutti i dispositivi audio di questo computer.',
+  'While Pulse Mixer is running and has been told to drive PulseTalk, its microphone, output, volumes, filters and mute apply to calls. What you chose here stays saved, and comes back when it closes.':
+    'Quando Pulse Mixer e’ aperto e gli hai detto di comandare PulseTalk, nelle chiamate valgono il suo microfono, la sua uscita, i volumi, i filtri e il muto. Quello che hai scelto qui resta salvato, e torna quando si chiude.',
   ' and ': ' e ',
   '— from the call microphone, without reopening it':
     '— dal microfono della chiamata, senza riaprirlo',

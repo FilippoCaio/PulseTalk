@@ -35,6 +35,7 @@ import SchedaBrowserSource from './BrowserSource'
 import type { Sorgenti } from './lib/usaBrowserSource'
 import BancoDiProva from './BancoDiProva'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
+import { usaPulseMixer, usaSovrapposte } from './lib/usaPulseMixer'
 import {
   Avviso,
   Bottone,
@@ -184,14 +185,25 @@ export default function PannelloImpostazioni({
     </button>
   )
 
+  // Cio' che decide Pulse Mixer si mostra col suo valore e non con quello
+  // salvato: un cursore fermo all'80% mentre la voce esce al 120% sarebbe una
+  // bugia, e uno che si muove senza che succeda niente lo sarebbe di piu'.
+  const mixer = usaPulseMixer()
+  const { efficaci, comandate, introvabili } = usaSovrapposte(impostazioni)
+  const decisoDalMixer = t('Pulse Mixer decides this.')
+
   const profilo = PROFILI_AUDIO[impostazioni.modoAudio]
   const soppressore = usaSoppressoreAttivo()
-  const eco = impostazioni.cancellazioneEco ?? 'auto'
-  const rumore: SoppressioneRumore = impostazioni.soppressioneRumore ?? 'auto'
+  const eco = efficaci.cancellazioneEco ?? 'auto'
+  const rumore: SoppressioneRumore = efficaci.soppressioneRumore ?? 'auto'
   // Cosa fa davvero adesso, con `auto` risolto dal modo: e' cio' che la riga
   // «adesso:» deve dire, non il nome dell'interruttore.
+  // Con un ingresso solo il filtro del browser non si puo' usare: vedi `vincoliMicrofono`.
+  const unIngresso = Boolean(efficaci.microfonoCanale)
   const rumoreVoluto: Exclude<SoppressioneRumore, 'auto'> =
-    rumore === 'auto' ? (profilo.soppressioneRumore ? 'forte' : 'spenta') : rumore
+    rumore === 'auto'
+      ? profilo.soppressioneRumore ? 'forte' : 'spenta'
+      : rumore === 'standard' && unIngresso ? 'forte' : rumore
   // E con un microfono aperto, quello che e' partito davvero: RNNoise puo' non
   // caricarsi e lasciare il posto al filtro standard, e la riga deve dire
   // quello che sentono gli altri, non quello che si e' chiesto. Senza catena
@@ -268,18 +280,28 @@ export default function PannelloImpostazioni({
           <div className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 sm:p-5">
             {pagina === 'audio' && (
               <>
+                {comandate.size > 0 && (
+                  <Avviso tono="neutro">
+                    {t('Pulse Mixer is deciding some of the values on this page: they are greyed out here, and they change from there. To decide here again, turn off “Follow Pulse Mixer” at the bottom of the page.')}
+                  </Avviso>
+                )}
+
                 <Sezione
                   titolo={t('Input')}
                   sotto={t('Your microphone: which one, and how loud it comes out of you.')}
                 >
-                  <Campo etichetta={t('Microphone')}>
+                  <Campo
+                    etichetta={t('Microphone')}
+                    aiuto={comandate.has('microfono') ? decisoDalMixer : undefined}
+                  >
                     <Tendina
-                      className={classiInput}
-                      valore={impostazioni.microfonoId ?? ''}
+                      className={`${classiInput} disabled:opacity-50`}
+                      disabilitato={comandate.has('microfono')}
+                      valore={efficaci.microfonoId ?? ''}
                       cambia={(v) => void salva(scegli('microfono', tutti, v))}
                     >
                       <option value="">{t('Windows default')}</option>
-                      {vociTendina('microfono', tutti, impostazioni).map((voce) => (
+                      {vociTendina('microfono', tutti, efficaci).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
                         </option>
@@ -290,7 +312,8 @@ export default function PannelloImpostazioni({
                   <Cursore
                     etichetta={t('Input volume')}
                     aiuto={t('A real gain, applied before the voice leaves. Above 100% it really does go up — it is the only way for a weak microphone — but beyond 150% the hiss rises along with the voice. It can be moved during a call, with no interruption.')}
-                    valore={impostazioni.volumeMicrofono ?? 1}
+                    disabilitato={comandate.has('guadagno') ? decisoDalMixer : undefined}
+                    valore={efficaci.volumeMicrofono ?? 1}
                     minimo={0}
                     massimo={2}
                     passo={0.05}
@@ -298,16 +321,18 @@ export default function PannelloImpostazioni({
                   />
 
                   <ProvaMicrofono
-                    dispositivoId={impostazioni.microfonoId ?? null}
-                    dispositivoNome={impostazioni.microfonoNome ?? null}
-                    soglia={impostazioni.sogliaMicrofono ?? 0}
+                    dispositivoId={efficaci.microfonoId ?? null}
+                    dispositivoNome={efficaci.microfonoNome ?? null}
+                    soglia={efficaci.sogliaMicrofono ?? 0}
+                    sogliaDecisa={comandate.has('soglia') ? decisoDalMixer : undefined}
                     cambiaSoglia={(v) => void salva({ sogliaMicrofono: v })}
                     inChiamata={inChiamata}
                     come={{
                       modo: impostazioni.modoAudio,
-                      eco: impostazioni.cancellazioneEco ?? 'auto',
-                      rumore: impostazioni.soppressioneRumore ?? 'auto',
-                      guadagno: impostazioni.volumeMicrofono ?? 1
+                      eco,
+                      rumore,
+                      canale: efficaci.microfonoCanale,
+                      guadagno: efficaci.volumeMicrofono ?? 1
                     }}
                   />
 
@@ -334,14 +359,18 @@ export default function PannelloImpostazioni({
                 </Sezione>
 
                 <Sezione titolo={t('Output')} sotto={t('What comes in from other people, and where it comes out.')}>
-                  <Campo etichetta={t('Speakers')}>
+                  <Campo
+                    etichetta={t('Speakers')}
+                    aiuto={comandate.has('altoparlante') ? decisoDalMixer : undefined}
+                  >
                     <Tendina
-                      className={classiInput}
-                      valore={impostazioni.altoparlanteId ?? ''}
+                      className={`${classiInput} disabled:opacity-50`}
+                      disabilitato={comandate.has('altoparlante')}
+                      valore={efficaci.altoparlanteId ?? ''}
                       cambia={(v) => void salva(scegli('altoparlante', tutti, v))}
                     >
                       <option value="">{t('Windows defaults')}</option>
-                      {vociTendina('altoparlante', tutti, impostazioni).map((voce) => (
+                      {vociTendina('altoparlante', tutti, efficaci).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
                         </option>
@@ -352,7 +381,8 @@ export default function PannelloImpostazioni({
                   <Cursore
                     etichetta={t('Output volume')}
                     aiuto={t('It applies to everyone together, and multiplies with each person’s volume. It stops at 100%: an audio element does not accept more, and going higher would mean passing every voice through an AudioContext — with Chrome’s echo starting to come back.')}
-                    valore={impostazioni.volumeUscita ?? 1}
+                    disabilitato={comandate.has('volumeUscita') ? decisoDalMixer : undefined}
+                    valore={efficaci.volumeUscita ?? 1}
                     minimo={0}
                     massimo={1}
                     passo={0.02}
@@ -421,7 +451,9 @@ export default function PannelloImpostazioni({
                   <Campo
                     etichetta={t('Echo cancellation')}
                     aiuto={
-                      eco === 'auto'
+                      comandate.has('eco')
+                        ? decisoDalMixer
+                        : eco === 'auto'
                         ? profilo.cancellazioneEco
                           ? t('The mode decides: on right now. Turn it off if you have closed headphones and the filter eats your consonants; turn it on if you play through speakers and hear yourself come back.'
                             )
@@ -445,7 +477,8 @@ export default function PannelloImpostazioni({
                         <button
                           key={valore}
                           onClick={() => void salva({ cancellazioneEco: valore })}
-                          className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                          disabled={comandate.has('eco')}
+                          className={`rounded-lg border px-2 py-2 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                             eco === valore
                               ? 'border-vivo bg-vivo/10 text-testo'
                               : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
@@ -468,12 +501,16 @@ export default function PannelloImpostazioni({
                   <Campo
                     etichetta={t('Noise suppression')}
                     aiuto={
-                      rumore === 'auto'
+                      comandate.has('rumore')
+                        ? decisoDalMixer
+                        : rumore === 'auto'
                         ? profilo.soppressioneRumore
                           ? t('The mode decides: strong right now. It removes keyboard, mouse, fans and voices in the background, and leaves yours.')
                           : t('The mode decides: off right now, because a filter built for voices takes an instrument for noise.')
                         : rumore === 'forte'
                           ? t('A small neural network (RNNoise) cleans the voice before it leaves: it also removes the noises that come and go, like typing. If it cannot start, the standard filter takes over.')
+                          : rumore === 'standard' && unIngresso
+                          ? t('Pulse Mixer is keeping a single input, and the browser filter would mix the two: the strong one is used instead.')
                           : rumore === 'standard'
                             ? t('The browser filter: good on steady noise such as fans and hiss, it lets typing and clicks through.')
                             : t('Nothing removed: the microphone as it is. For instruments, or for a microphone that is already clean.')
@@ -491,7 +528,8 @@ export default function PannelloImpostazioni({
                         <button
                           key={valore}
                           onClick={() => void salva({ soppressioneRumore: valore })}
-                          className={`rounded-lg border px-2 py-2 text-xs transition-colors ${
+                          disabled={comandate.has('rumore')}
+                          className={`rounded-lg border px-2 py-2 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                             rumore === valore
                               ? 'border-vivo bg-vivo/10 text-testo'
                               : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
@@ -505,7 +543,7 @@ export default function PannelloImpostazioni({
 
                   <Numero come="p">
                     {t('now:')} {bitrateLeggibile(profilo.bitrate, codice)} ·{' '}
-                    {profilo.stereo ? t('stereo') : t('mono')} ·{' '}
+                    {profilo.stereo && !unIngresso ? t('stereo') : t('mono')} ·{' '}
                     {rumoreAdesso === 'forte'
                       ? t('noise removed by AI')
                       : rumoreAdesso === 'standard'
@@ -623,6 +661,38 @@ export default function PannelloImpostazioni({
                     }}
                   />
                 </Sezione>
+
+                {/* In fondo, e non in cima accanto a cio' che comanda: quasi
+                    nessuno ha Pulse Mixer, e la prima cosa di questa pagina
+                    deve restare il microfono. Chi ce l'ha trova l'avviso in
+                    cima, che manda qui. */}
+                {ponte.pulseMixer && (
+                  <Sezione
+                    titolo={t('Pulse Mixer')}
+                    sotto={t('The app that manages every audio device on this computer.')}
+                  >
+                    <Interruttore
+                      acceso={impostazioni.usaPulseMixer}
+                      cambia={(v) => void salva({ usaPulseMixer: v })}
+                      titolo={t('Follow Pulse Mixer')}
+                      sotto={t('While Pulse Mixer is running and has been told to drive PulseTalk, its microphone, output, volumes, filters and mute apply to calls. What you chose here stays saved, and comes back when it closes.')}
+                    />
+                    {impostazioni.usaPulseMixer && (
+                      <Avviso tono="neutro">
+                        {!mixer.collegato
+                          ? t('Pulse Mixer is not running: what you chose here applies.')
+                          : comandate.size > 0 || introvabili.length > 0 || mixer.muto !== null
+                            ? t('Connected: Pulse Mixer is driving PulseTalk.')
+                            : t('Connected, but Pulse Mixer is not driving PulseTalk: what you chose here applies.')}
+                      </Avviso>
+                    )}
+                    {introvabili.map((nome) => (
+                      <Avviso key={nome} tono="attenzione">
+                        {t('Pulse Mixer asks for «{nome}», which PulseTalk cannot tell apart or does not see: the device chosen here applies.', { nome })}
+                      </Avviso>
+                    ))}
+                  </Sezione>
+                )}
               </>
             )}
 
@@ -857,7 +927,7 @@ export default function PannelloImpostazioni({
             {pagina === 'ore' && <MieOre api={api} />}
 
             {pagina === 'prova' && (
-              <BancoDiProva impostazioni={impostazioni} utente={utente} salva={salva} />
+              <BancoDiProva impostazioni={efficaci} utente={utente} salva={salva} />
             )}
 
             {pagina === 'obs' && (
@@ -1234,7 +1304,8 @@ function Cursore({
   minimo,
   massimo,
   passo,
-  cambia
+  cambia,
+  disabilitato
 }: {
   etichetta: string
   aiuto?: string
@@ -1243,6 +1314,8 @@ function Cursore({
   massimo: number
   passo: number
   cambia: (valore: number) => void
+  /** Perche' non si muove. Prende il posto dell'aiuto: un cursore spento senza un motivo sembra rotto. */
+  disabilitato?: string
 }): React.JSX.Element {
   const [locale, setLocale] = useState(valore)
 
@@ -1255,10 +1328,11 @@ function Cursore({
   }
 
   return (
-    <Campo etichetta={etichetta} aiuto={aiuto}>
-      <div className="flex items-center gap-3">
+    <Campo etichetta={etichetta} aiuto={disabilitato ?? aiuto}>
+      <div className={`flex items-center gap-3 ${disabilitato ? 'opacity-50' : ''}`}>
         <input
           type="range"
+          disabled={disabilitato !== undefined}
           min={minimo}
           max={massimo}
           step={passo}
@@ -2040,6 +2114,7 @@ function ProvaMicrofono({
   dispositivoId,
   dispositivoNome,
   soglia,
+  sogliaDecisa,
   cambiaSoglia,
   inChiamata = false,
   come
@@ -2047,6 +2122,8 @@ function ProvaMicrofono({
   dispositivoId: string | null
   dispositivoNome: string | null
   soglia: number
+  /** Chi la decide, se non si decide qui: la barra resta viva, il cursore no. */
+  sogliaDecisa?: string
   cambiaSoglia: (valore: number) => void
   /** Con una chiamata aperta il misuratore parte da solo e non chiede niente. */
   inChiamata?: boolean
@@ -2144,7 +2221,7 @@ function ProvaMicrofono({
   return (
     <Campo
       etichetta={t('Level and auto-mute')}
-      aiuto={t('Talk and watch where the bar gets to. The mark is the threshold: below it the microphone does not transmit and the bar turns grey. Raise it until the silence stays left of the mark and the voice goes past it.')}
+      aiuto={sogliaDecisa ?? t('Talk and watch where the bar gets to. The mark is the threshold: below it the microphone does not transmit and the bar turns grey. Raise it until the silence stays left of the mark and the voice goes past it.')}
     >
       <div className="space-y-2">
         {/* La barra e la soglia sullo stesso righello: e' l'unico modo per
@@ -2170,8 +2247,9 @@ function ProvaMicrofono({
           max={0.35}
           step={0.005}
           value={soglia}
+          disabled={sogliaDecisa !== undefined}
           onChange={(e) => cambiaSoglia(Number(e.target.value))}
-          className="w-full"
+          className="w-full disabled:opacity-50"
           aria-label={t('Auto-mute threshold')}
         />
 

@@ -59,6 +59,7 @@ import { usaInattivita } from './lib/usaInattivita'
 import { usaBrowserSource } from './lib/usaBrowserSource'
 import { usaSussurro } from './lib/usaSussurro'
 import { usaDesktop } from './lib/usaDesktop'
+import { usaMutoDelMixer, usaSovrapposte, usaTimbroDelMixer } from './lib/usaPulseMixer'
 import {
   fraseMancanti,
   usaDispositiviMancanti,
@@ -202,7 +203,15 @@ export default function App(): React.JSX.Element {
   /** Il vocale che si vorrebbe aprire lasciando quello in cui si e' adesso. */
   const [cambioVocale, setCambioVocale] = useState<Canale | null>(null)
 
-  const sessione = usaSessione(impostazioni ?? ({} as Impostazioni))
+  /**
+   * Le impostazioni con sopra quelle di Pulse Mixer, se sta comandando.
+   *
+   * Vanno a chi fa suonare la chiamata e a nessun altro: `impostazioni` resta
+   * quello che c'e' su disco, ed e' l'unica che si salva. Vedi `usaPulseMixer.ts`.
+   */
+  const sovrapposte = usaSovrapposte(impostazioni)
+  const efficaci = sovrapposte?.efficaci ?? null
+  const sessione = usaSessione(efficaci ?? ({} as Impostazioni))
   /**
    * Da quanto si e' in chiamata, per il pannello in fondo alla colonna.
    *
@@ -343,7 +352,25 @@ export default function App(): React.JSX.Element {
   // Inattivo non e' piu' una voce di menu: lo decide il microfono. `parlanti`
   // contiene chi supera in questo istante la soglia dell'automute, e la propria
   // identita' nella stanza e' sempre `u<id>`.
-  usaInattivita(api, utente ? sessione.parlanti.has(`u${utente.id}`) : false)
+  const staParlando = utente ? sessione.parlanti.has(`u${utente.id}`) : false
+  usaInattivita(api, staParlando)
+
+  // Qui e non nella sala, che si smonta mentre si legge un altro canale: il
+  // muto del mixer deve valere finche' dura la chiamata.
+  usaTimbroDelMixer(sovrapposte?.timbro ?? null)
+  usaMutoDelMixer({
+    // Una linea che tossisce e' ancora la stessa chiamata. Contarla come
+    // un'uscita farebbe perdere il «riapri» premuto nel mixer in quei secondi.
+    inChiamata:
+      sessione.stato !== ConnectionState.Disconnected &&
+      sessione.stato !== ConnectionState.Connecting,
+    muto: !sessione.microfonoVoluto,
+    sordina: sessione.sordina,
+    parla: staParlando,
+    condivideAudioDiSistema: sessione.condivideAudioDiSistema,
+    premiPerParlare: impostazioni?.premiPerParlare === true,
+    impostaMicrofono: sessione.impostaMicrofono
+  })
 
   // Otto secondi bastano a leggerlo, e sono pochi abbastanza da non farlo
   // diventare parte della finestra.
@@ -358,7 +385,7 @@ export default function App(): React.JSX.Element {
   // anche per lo spazio cancellato, che cambia lo spazio aperto.
   useEffect(() => setAvviso(null), [spazioApertoId])
 
-  const mancanti = usaDispositiviMancanti(impostazioni)
+  const mancanti = usaDispositiviMancanti(efficaci)
   usaProblema(
     mancanti.length
       ? {
@@ -731,7 +758,7 @@ export default function App(): React.JSX.Element {
 
   const entraDavvero = useCallback(
     async (canale: Canale) => {
-      if (!api || !impostazioni) return
+      if (!api || !efficaci) return
       // Un ingresso alla volta.
       //
       // Il guardiano qui sotto guarda `ingresso`, che resta nullo finche' il
@@ -757,9 +784,9 @@ export default function App(): React.JSX.Element {
         setIngresso(nuovo)
         await sessione.entra(
           nuovo,
-          ingresso && impostazioni.disattivaMediaCambioCanale
-            ? { ...impostazioni, microfonoAllIngresso: false }
-            : impostazioni
+          ingresso && efficaci.disattivaMediaCambioCanale
+            ? { ...efficaci, microfonoAllIngresso: false }
+            : efficaci
         )
         if (mia.annullata) return
         await avviaServizioChiamata(nuovo.canale.nome)
@@ -774,7 +801,7 @@ export default function App(): React.JSX.Element {
         chiudiEntrata(mia)
       }
     },
-    [api, impostazioni, ingresso, sessione, segnaEntrata, chiudiEntrata]
+    [api, efficaci, ingresso, sessione, segnaEntrata, chiudiEntrata]
   )
 
   /**
@@ -838,12 +865,12 @@ export default function App(): React.JSX.Element {
   /** Entra in una chiamata (di canale o diretta) con un ingresso gia' ottenuto. */
   const entraConIngresso = useCallback(
     async (nuovo: Ingresso, mia: Entrata) => {
-      if (!impostazioni) return
+      if (!efficaci) return
       setAvviso(null)
       if (ingresso) await sessione.esci().catch(() => {})
       try {
         setIngresso(nuovo)
-        await sessione.entra(nuovo, impostazioni)
+        await sessione.entra(nuovo, efficaci)
         if (mia.annullata) return
         await avviaServizioChiamata(nuovo.canale.nome)
       } catch (e) {
@@ -854,7 +881,7 @@ export default function App(): React.JSX.Element {
         setAvviso(spiega(e as Error))
       }
     },
-    [impostazioni, ingresso, sessione]
+    [efficaci, ingresso, sessione]
   )
 
   const entrataDiretta = useCallback(

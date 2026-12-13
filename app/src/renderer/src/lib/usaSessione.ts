@@ -50,6 +50,7 @@ import { configuraSuoni, suona } from './suoni'
 import { coloreDi } from './avatar'
 import { ponte } from '../ponte'
 import { idDaAprire } from './usaDispositivi'
+import { mutoDalMixer } from './usaPulseMixer'
 import { creaRilevatoreVoci, impostaSuoni, type RilevatoreVoci } from './vociAttive'
 import { BOCCA_ZITTA, type Bocca } from './bocche'
 import { creaRiascolto, type Riascolto } from './riascolto'
@@ -709,6 +710,18 @@ export interface Sessione {
   applaudi: () => void
 
   microfonoAcceso: boolean
+  /**
+   * Il microfono come lo si vuole, sordina a parte.
+   *
+   * `microfonoAcceso` e' cio' che sta uscendo, e in certi momenti resta
+   * indietro per un attimo: entrando in stanza, togliendo la sordina,
+   * chiudendo un sussurro la traccia si apre dopo. A schermo non si nota; a
+   * Pulse Mixer, che di quel muto fa il suo, quell'attimo sembrerebbe una
+   * persona che si e' zittita — e glielo renderebbe vero.
+   */
+  microfonoVoluto: boolean
+  /** Se si sta mandando l'audio di tutto il computer, e non di un programma. */
+  condivideAudioDiSistema: boolean
   cameraAccesa: boolean
   /** Non sento piu' nessuno: il volume di tutti a zero, senza disiscriversi. */
   sordina: boolean
@@ -884,6 +897,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       limiti,
       dispositivoId: imp.microfonoId ?? null,
       dispositivoNome: imp.microfonoNome ?? null,
+      canale: imp.microfonoCanale ?? null,
       guadagno: imp.volumeMicrofono ?? 1,
       eco: imp.cancellazioneEco ?? 'auto',
       rumore: imp.soppressioneRumore ?? 'auto'
@@ -2296,6 +2310,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     impostazioni.soppressioneRumore,
     impostazioni.microfonoId,
     impostazioni.microfonoNome,
+    impostazioni.microfonoCanale,
     impostazioni.modoAudio,
     cancelloAcceso,
     impostazioniMicrofono,
@@ -2531,6 +2546,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         await applicaMicrofono(viva)
       } catch (e) {
         if (acceso) {
+          // Come per il pulsante: un microfono che non parte non e' un
+          // desiderio da tenere da parte, e chi l'ha chiesto deve saperlo chiuso.
+          microfonoVoluto.current = false
           setErrore(traduciOra('The microphone does not start: {errore}', { errore: (e as Error).message }))
         }
       }
@@ -2588,10 +2606,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         if (!giaDentro) {
           // Il desiderio per la stanza grande resta in `microfonoVoluto`, e
           // lo si rimette chiudendo. Nella stanzetta si parte accesi — ci si
-          // entra per dire qualcosa — tranne col push-to-talk.
+          // entra per dire qualcosa — tranne col push-to-talk, e tranne chi
+          // si e' chiuso da Pulse Mixer: li' il pulsante resta rosso, e la
+          // sua voce non deve uscire finche' non lo riapre.
           voceNelSussurro.current = impostazioniRef.current.premiPerParlare
             ? pttGiu.current
-            : true
+            : !mutoDalMixer()
         }
         // Sempre, e aspettando: non «se e' in onda». Un'accensione ancora in
         // coda non si vede da `microfonoInOnda`, e sarebbe arrivata dopo,
@@ -3647,6 +3667,8 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
     microfonoAcceso: sussurroAttivo.current
       ? voceNelSussurro.current && !sordina
       : !!stanza && microfonoInOnda(stanza),
+    microfonoVoluto: sussurroAttivo.current ? voceNelSussurro.current : microfonoVoluto.current,
+    condivideAudioDiSistema: [...audioDiSistemaRef.current].some((id) => schermiRef.current.has(id)),
     cameraAccesa: !!stanza?.localParticipant.isCameraEnabled,
     sordina,
     volumeGenerale,

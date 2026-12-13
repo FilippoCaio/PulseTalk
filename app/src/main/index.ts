@@ -45,6 +45,8 @@ import {
   tornaDaAggiornamento
 } from './schermataAggiornamento'
 import { fermaTargaEsterna, targaEsternaViva } from './targaEsterna'
+import { creaClientePulseMixer } from './pulseMixer'
+import type { StatoPerMixer } from '@shared/pulseMixer'
 import {
   IPC,
   type AvvisoDiretto,
@@ -611,6 +613,15 @@ function agganciaScorciatoie(impostazioni: Impostazioni): void {
   }
 }
 
+/** Il filo con Pulse Mixer. Esiste solo su Windows, come il mixer. */
+const pulseMixer = creaClientePulseMixer({
+  quandoCambia: (stato) => finestra?.webContents.send(IPC.pulseMixer, stato)
+})
+
+function accendiPulseMixer(impostazioni: Impostazioni): void {
+  pulseMixer.accendi(impostazioni.usaPulseMixer && process.platform === 'win32')
+}
+
 function agganciaCanali(): void {
   ipcMain.handle(IPC.sorgenti, () => elencaSorgenti())
 
@@ -645,6 +656,10 @@ function agganciaCanali(): void {
     fermaAudioProcesso(id)
   })
 
+  ipcMain.handle(IPC.pulseMixerStato, () => pulseMixer.stato())
+
+  ipcMain.on(IPC.pulseMixerManda, (_evento, mio: StatoPerMixer) => pulseMixer.manda(mio))
+
   ipcMain.handle(IPC.leggiImpostazioni, () => leggiImpostazioni())
 
   ipcMain.handle(IPC.scriviImpostazioni, (_evento, modifiche: Partial<Impostazioni>) => {
@@ -669,6 +684,7 @@ function agganciaCanali(): void {
     // L'overlay legge le sue: misura delle facce, nomi, tetto, e
     // l'interruttore che lo accende. Cambiate qui, si vedono subito la'.
     impostazioniOverlay(impostazioni)
+    accendiPulseMixer(impostazioni)
 
     finestra?.webContents.send(IPC.impostazioniCambiate, impostazioni)
     return { impostazioni, errore }
@@ -840,6 +856,7 @@ if (!app.requestSingleInstanceLock()) {
     agganciaPermessi()
     agganciaCanali()
     agganciaScorciatoie(leggiImpostazioni())
+    accendiPulseMixer(leggiImpostazioni())
     const aggiornamenti = preparaAggiornamenti()
     void creaFinestra()
       .then(() => {
@@ -867,6 +884,7 @@ if (!app.requestSingleInstanceLock()) {
     chiudiPuntatori()
     chiudiAvvisiDiretti()
     chiudiOverlay()
+    pulseMixer.accendi(false)
     // Le catture audio sono processi separati: senza questa riga una
     // condivisione interrotta dalla chiusura dell'applicazione lascerebbe in
     // giro un eseguibile che registra l'audio di qualcuno.

@@ -12,6 +12,7 @@ import {
   type Sorgente,
   type StatoAggiornamento
 } from '@shared/tipi'
+import type { StatoPerMixer, StatoPulseMixer } from '@shared/pulseMixer'
 import { Browser } from '@capacitor/browser'
 import { Preferences } from '@capacitor/preferences'
 import { suAndroid } from './lib/android'
@@ -58,6 +59,16 @@ export interface Ponte {
     scarica(): Promise<StatoAggiornamento>
     installa(): Promise<void>
     ascolta(quando: (stato: StatoAggiornamento) => void): () => void
+  } | null
+
+  /**
+   * Pulse Mixer, l'app di Windows che governa i dispositivi audio. Nullo nel
+   * browser e su Android: una pagina non puo' aprire una named pipe.
+   */
+  pulseMixer: {
+    stato(): Promise<StatoPulseMixer>
+    ascolta(quando: (stato: StatoPulseMixer) => void): () => void
+    manda(mio: StatoPerMixer): void
   } | null
 
   /** Versione del binario installato. Nulla nel browser, che segue il server. */
@@ -250,6 +261,7 @@ function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
     android: false,
     audioPerApplicazione: api.audioPerApplicazione,
     aggiornamenti: api.aggiornamento,
+    pulseMixer: api.pulseMixer,
     informazioniClient: async () => {
       const info = await api.versione()
       return {
@@ -420,6 +432,7 @@ function ponteBrowser(): Ponte {
     elettrone: false,
     android: suAndroid,
     aggiornamenti: null,
+    pulseMixer: null,
     informazioniClient: async () => null,
 
     // Chrome sa condividere l'audio di una scheda, e su Windows anche quello

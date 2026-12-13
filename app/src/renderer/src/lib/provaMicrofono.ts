@@ -85,6 +85,8 @@ export interface ComeLaChiamata {
   rumore: SoppressioneRumore
   /** La soglia dell'automute: decide se il guadagno automatico e' acceso. */
   soglia: number
+  /** L'ingresso da ascoltare da solo, se Pulse Mixer ne ha scelto uno. */
+  canale?: 1 | 2 | null
 }
 
 function comeLaChiamata(x: Elaborazione | ComeLaChiamata): x is ComeLaChiamata {
@@ -108,16 +110,18 @@ export async function avviaProva(
 
   let vincoli: MediaTrackConstraints = elaborazione as Elaborazione
   let denoiser: Denoiser | null = null
+  let canale: 1 | 2 | null = null
   if (comeLaChiamata(elaborazione)) {
     const { modo, eco, rumore, soglia } = elaborazione
-    const scelta = vincoliMicrofono(modo, eco, rumore, soglia)
+    canale = elaborazione.canale ?? null
+    const scelta = vincoliMicrofono(modo, eco, rumore, soglia, canale)
     vincoli = scelta.cattura
     if (scelta.denoiser) {
       try {
         denoiser = await creaDenoiser(contesto, modo === 'musica' ? 2 : 1)
       } catch {
         // Come in chiamata: senza RNNoise si ripiega sul filtro di Chromium.
-        vincoli = vincoliMicrofono(modo, eco, 'standard', soglia).cattura
+        vincoli = vincoliMicrofono(modo, eco, 'standard', soglia, canale).cattura
       }
     }
   }
@@ -137,7 +141,9 @@ export async function avviaProva(
   const sorgente = contesto.createMediaStreamSource(grezzo)
   // Come la chiamata: la voce a un canale solo. Vedi `unCanale`.
   const ingresso: AudioNode =
-    (vincoli as { channelCount?: unknown }).channelCount === 2 ? sorgente : unCanale(contesto, sorgente)
+    (vincoli as { channelCount?: unknown }).channelCount === 2 && !canale
+      ? sorgente
+      : unCanale(contesto, sorgente, canale)
   let pulito: AudioNode = ingresso
   if (denoiser) {
     ingresso.connect(denoiser.nodo)

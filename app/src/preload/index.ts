@@ -11,6 +11,7 @@ import {
   type Sorgente,
   type StatoAggiornamento
 } from '@shared/tipi'
+import type { StatoPerMixer, StatoPulseMixer } from '@shared/pulseMixer'
 
 /**
  * L'unico varco fra la pagina e il resto del programma.
@@ -149,6 +150,20 @@ const api = {
         ipcRenderer.off(IPC.aggiornamento, gestore)
       }
     }
+  },
+
+  /** Pulse Mixer: cosa chiede, e cosa gli si racconta della chiamata. */
+  pulseMixer: {
+    stato: (): Promise<StatoPulseMixer> => ipcRenderer.invoke(IPC.pulseMixerStato),
+    /** Restituisce la funzione per smettere di ascoltare. */
+    ascolta: (quando: (stato: StatoPulseMixer) => void): (() => void) => {
+      const gestore = (_e: unknown, stato: StatoPulseMixer): void => quando(stato)
+      ipcRenderer.on(IPC.pulseMixer, gestore)
+      return () => {
+        ipcRenderer.off(IPC.pulseMixer, gestore)
+      }
+    },
+    manda: (mio: StatoPerMixer): void => ipcRenderer.send(IPC.pulseMixerManda, mio)
   },
 
   versione: (): Promise<{

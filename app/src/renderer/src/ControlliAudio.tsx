@@ -4,10 +4,11 @@ import { Ingranaggio } from './icone'
 import { livelloMicrofono } from './lib/microfono'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
 import { usaT } from './lib/usaLingua'
-import { Etichetta, Numero, Tendina } from './ui'
+import { usaSovrapposte } from './lib/usaPulseMixer'
+import { Didascalia, Etichetta, Numero, Tendina } from './ui'
 
 const CLASSI_SELECT =
-  'w-full rounded-lg border border-bordo bg-fondo px-2 py-1.5 text-xs text-testo focus:border-vivo focus:outline-none'
+  'w-full rounded-lg border border-bordo bg-fondo px-2 py-1.5 text-xs text-testo focus:border-vivo focus:outline-none disabled:opacity-50'
 
 /**
  * I controlli audio rapidi condivisi dalla barra della chiamata e dal
@@ -39,10 +40,14 @@ export default function ControlliAudio({
 }): React.JSX.Element {
   const { t } = usaT()
   const { tutti } = usaDispositivi()
+  const { efficaci, comandate } = usaSovrapposte(impostazioni)
   const [livello, setLivello] = useState(0)
 
   const conEntrata = lato !== 'uscita'
   const conUscita = lato !== 'entrata'
+  const decideIlMixer =
+    (conEntrata && (comandate.has('microfono') || comandate.has('guadagno'))) ||
+    (conUscita && (comandate.has('altoparlante') || comandate.has('volumeUscita')))
 
   useEffect(() => {
     // Il misuratore gira a ogni fotogramma: senza il microfono in vista non
@@ -74,11 +79,12 @@ export default function ControlliAudio({
         <Etichetta className="mb-1 block">{t('Microphone')}</Etichetta>
         <Tendina
           className={CLASSI_SELECT}
-          valore={impostazioni.microfonoId ?? ''}
+          disabilitato={comandate.has('microfono')}
+          valore={efficaci.microfonoId ?? ''}
           cambia={(v) => salva(scegli('microfono', tutti, v))}
         >
           <option value="">{t('Windows default')}</option>
-          {vociTendina('microfono', tutti, impostazioni).map((voce) => (
+          {vociTendina('microfono', tutti, efficaci).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
             </option>
@@ -99,11 +105,12 @@ export default function ControlliAudio({
         <Etichetta className="mb-1 block">{t('Speaker')}</Etichetta>
         <Tendina
           className={CLASSI_SELECT}
-          valore={impostazioni.altoparlanteId ?? ''}
+          disabilitato={comandate.has('altoparlante')}
+          valore={efficaci.altoparlanteId ?? ''}
           cambia={(v) => salva(scegli('altoparlante', tutti, v))}
         >
           <option value="">{t('Windows default')}</option>
-          {vociTendina('altoparlante', tutti, impostazioni).map((voce) => (
+          {vociTendina('altoparlante', tutti, efficaci).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
             </option>
@@ -115,7 +122,8 @@ export default function ControlliAudio({
       {conEntrata && (
       <Cursore
         nome={t('Input')}
-        valore={impostazioni.volumeMicrofono ?? 1}
+        disabilitato={comandate.has('guadagno')}
+        valore={efficaci.volumeMicrofono ?? 1}
         massimo={2}
         cambia={(volumeMicrofono) => salva({ volumeMicrofono })}
       />
@@ -124,10 +132,17 @@ export default function ControlliAudio({
       {conUscita && (
       <Cursore
         nome={t('Output')}
-        valore={impostazioni.volumeUscita ?? 1}
+        disabilitato={comandate.has('volumeUscita')}
+        valore={efficaci.volumeUscita ?? 1}
         massimo={1}
         cambia={(volumeUscita) => salva({ volumeUscita })}
       />
+      )}
+
+      {decideIlMixer && (
+        <Didascalia come="p" className="leading-snug">
+          {t('Pulse Mixer decides what is greyed out.')}
+        </Didascalia>
       )}
 
       <button
@@ -145,11 +160,13 @@ function Cursore({
   nome,
   valore,
   massimo,
+  disabilitato,
   cambia
 }: {
   nome: string
   valore: number
   massimo: number
+  disabilitato: boolean
   cambia: (valore: number) => void
 }): React.JSX.Element {
   return (
@@ -164,8 +181,9 @@ function Cursore({
         max={massimo}
         step={0.05}
         value={valore}
+        disabled={disabilitato}
         onChange={(e) => cambia(Number(e.target.value))}
-        className="w-full"
+        className="w-full disabled:opacity-50"
         aria-label={nome}
       />
     </div>

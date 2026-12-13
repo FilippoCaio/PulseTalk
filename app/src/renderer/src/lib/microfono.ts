@@ -17,6 +17,8 @@ import { ponte } from '../ponte'
 import { apriMicrofonoScelto } from './usaDispositivi'
 import { frase } from './usaLingua'
 import { creaDenoiser, type Denoiser } from './denoiser'
+import { creaTimbro, type Timbro } from './timbro'
+import type { TimbroMixer } from '@shared/pulseMixer'
 import indirizzoCancello from './cancello.worklet.js?url&no-inline'
 
 /**
@@ -71,6 +73,8 @@ export interface ImpostazioniMicrofono {
   limiti: Limiti
   dispositivoId: string | null
   dispositivoNome: string | null
+  /** L'ingresso da ascoltare da solo, 1 o 2. Vedi `unCanale`. */
+  canale: 1 | 2 | null
   guadagno: number
   eco: SceltaEco
   rumore: SoppressioneRumore
@@ -111,6 +115,9 @@ interface CatenaMicrofono {
   porta: GainNode | null
   /** La manopola del volume d'entrata. */
   manopola: GainNode
+  /** Il muro in fondo. Fra la manopola e lui si infila il timbro, se c'e'. */
+  limitatore: DynamicsCompressorNode
+  timbro: Timbro | null
   /** L'ultimo nodo prima delle uscite: da qui si attaccano tutte. */
   fine: AudioNode
   /** L'uscita data a LiveKit adesso. */
@@ -293,6 +300,41 @@ export function impostaGuadagnoMicrofono(valore: number): void {
   applicaGuadagno()
 }
 
+/** Il timbro chiesto da Pulse Mixer. Vale anche per la prossima catena. */
+let timbroVoluto: TimbroMixer | null = null
+
+/** Cambia il timbro della voce dal vivo, senza riaprire il dispositivo. */
+export function impostaTimbroMicrofono(timbro: TimbroMixer | null): void {
+  if (JSON.stringify(timbro) === JSON.stringify(timbroVoluto)) return
+  timbroVoluto = timbro
+  applicaTimbro()
+}
+
+function applicaTimbro(): void {
+  if (!catena || (!catena.timbro && !timbroVoluto) || catena.timbro?.gira(timbroVoluto)) return
+  catena.timbro = collegaTimbro(catena.contesto, catena.manopola, catena.limitatore)
+}
+
+/**
+ * Mette in fila manopola, timbro e limitatore. I nodi del timbro di prima,
+ * staccati, spariscono da soli.
+ */
+function collegaTimbro(
+  contesto: AudioContext,
+  manopola: AudioNode,
+  limitatore: AudioNode
+): Timbro | null {
+  const timbro = creaTimbro(contesto, timbroVoluto)
+  manopola.disconnect()
+  if (timbro) {
+    timbro.uscita.connect(limitatore)
+    manopola.connect(timbro.entrata)
+  } else {
+    manopola.connect(limitatore)
+  }
+  return timbro
+}
+
 /**
  * La soglia sotto la quale il microfono non trasmette, da 0 a 1.
  *
@@ -457,14 +499,19 @@ export function vincoliMicrofono(
   modo: ModoAudio,
   eco: SceltaEco,
   rumore: SoppressioneRumore,
-  sogliaCancello: number
+  sogliaCancello: number,
+  canale: 1 | 2 | null = null
 ): { cattura: MediaTrackConstraints & Record<string, unknown>; denoiser: boolean; descrizione: string } {
   const profilo = PROFILI_AUDIO[modo]
 
   // La scelta a mano vince sul modo, e non e' un capriccio: il modo indovina
   // per la maggioranza — cuffie chiuse in riunione, casse spente mentre si
   // suona — e le due minoranze non avevano nessun'altra strada.
-  const cancellaEco = eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa'
+  // Con un ingresso solo da tenere non si puo' affatto: eco, rumore e guadagno
+  // automatico di Chromium lavorano in mono, e mescolano i due ingressi prima
+  // di consegnarli, anche a due canali chiesti. Misurato, non supposto.
+  const chromium = canale === null
+  const cancellaEco = chromium && (eco === 'auto' ? profilo.cancellazioneEco : eco === 'accesa')
 
   // `auto` segue il modo: il filtro forte per la voce, niente per la musica.
   const quale: Exclude<SoppressioneRumore, 'auto'> =
@@ -477,7 +524,7 @@ export function vincoliMicrofono(
   // nel microfono — e' una voce davvero, quella di chi parla dall'altra parte
   // — e dopo qualche secondo di silenzio la alza finche' passa la soglia.
   // Appena si riparla la riabbassa: e' l'eco che si sente solo nelle pause.
-  const guadagnoAutomatico = profilo.guadagnoAutomatico && sogliaCancello <= 0
+  const guadagnoAutomatico = chromium && profilo.guadagnoAutomatico && sogliaCancello <= 0
 
   const cattura = {
     // Il valore stringa lo capisce solo un Chromium che lo offre: altrove
@@ -485,16 +532,20 @@ export function vincoliMicrofono(
     echoCancellation: cancellaEco ? (ecoDiSistema ? 'all' : true) : false,
     // Con RNNoise il filtro di Chromium si spegne: due soppressori in fila si
     // contraddicono, e la voce esce metallica. Vedi `SoppressioneRumore`.
-    noiseSuppression: quale === 'standard',
+    noiseSuppression: chromium && quale === 'standard',
     autoGainControl: guadagnoAutomatico,
-    channelCount: profilo.stereo ? 2 : 1
+    // Per tenerne uno solo servono tutti e due: chiesto mono, Chromium li
+    // consegna gia' mescolati.
+    channelCount: profilo.stereo || canale ? 2 : 1
   } as unknown as MediaTrackConstraints & Record<string, unknown>
 
   const descrizione =
     `eco=${cancellaEco ? (ecoDiSistema ? 'all' : 'on') : 'off'} ` +
-    `rumore=${quale} agc=${guadagnoAutomatico} canali=${profilo.stereo ? 2 : 1}`
+    `rumore=${quale} agc=${guadagnoAutomatico} canali=${canale ? `solo ${canale}` : profilo.stereo ? 2 : 1}`
 
-  return { cattura, denoiser: quale === 'forte', descrizione }
+  // Chi voleva il filtro di Chromium e non puo' averlo riceve RNNoise, che sta
+  // dopo la scelta dell'ingresso.
+  return { cattura, denoiser: quale === 'forte' || (!chromium && quale === 'standard'), descrizione }
 }
 
 /**
@@ -508,6 +559,7 @@ function firmaDi(imp: ImpostazioniMicrofono): string {
   return JSON.stringify([
     imp.dispositivoId,
     imp.dispositivoNome,
+    imp.canale,
     imp.modo,
     imp.eco,
     imp.rumore,
@@ -650,8 +702,28 @@ function smontaCatena(c: CatenaMicrofono): Promise<void> {
  * Qui il segnale diventa mono davvero, mescolando i canali (`speakers`: la
  * media). Il resto della catena vede un canale, e `MediaStreamDestination` lo
  * rimette uguale sui due lati. Un microfono che arriva gia' mono passa intatto.
+ *
+ * Con `canale` se ne tiene uno solo, invece della media: sull'altro ingresso
+ * puo' esserci una chitarra. Il passaggio a due canali prima di separarli non
+ * e' un giro inutile: se il dispositivo ne ha consegnato uno solo, lo porta su
+ * entrambi, e chiedere il secondo non vuol dire restare muti.
  */
-export function unCanale(contesto: BaseAudioContext, sorgente: AudioNode): AudioNode {
+export function unCanale(
+  contesto: BaseAudioContext,
+  sorgente: AudioNode,
+  canale: 1 | 2 | null = null
+): AudioNode {
+  if (canale) {
+    const due = contesto.createGain()
+    due.channelCount = 2
+    due.channelCountMode = 'explicit'
+    due.channelInterpretation = 'speakers'
+    const separati = contesto.createChannelSplitter(2)
+    const solo = contesto.createGain()
+    sorgente.connect(due).connect(separati)
+    separati.connect(solo, canale - 1)
+    return solo
+  }
   const mono = contesto.createGain()
   mono.channelCount = 1
   mono.channelCountMode = 'explicit'
@@ -711,10 +783,10 @@ async function costruisciCatena(
 ): Promise<CatenaMicrofono | null> {
   const superata = (): boolean => mia !== generazione
   const profilo = PROFILI_AUDIO[imp.modo]
-  let vincoli = vincoliMicrofono(imp.modo, imp.eco, imp.rumore, soglia)
+  let vincoli = vincoliMicrofono(imp.modo, imp.eco, imp.rumore, soglia, imp.canale)
   // Fuori dai 48 kHz RNNoise non lavora: si chiede subito il filtro di Chrome.
   if (vincoli.denoiser && contestoNativo) {
-    vincoli = vincoliMicrofono(imp.modo, imp.eco, 'standard', soglia)
+    vincoli = vincoliMicrofono(imp.modo, imp.eco, 'standard', soglia, imp.canale)
   }
 
   const contesto = apriContesto()
@@ -733,7 +805,7 @@ async function costruisciCatena(
         `${frase('noise suppressor (RNNoise) could not start: using the standard filter')}: ` +
           `${(errore as Error)?.message ?? errore}`
       )
-      vincoli = vincoliMicrofono(imp.modo, imp.eco, 'standard', soglia)
+      vincoli = vincoliMicrofono(imp.modo, imp.eco, 'standard', soglia, imp.canale)
     }
   }
   if (superata()) {
@@ -817,7 +889,8 @@ async function costruisciCatena(
     return costruisciCatena(imp, mia)
   }
   // In `musica` si resta a due canali: e' l'unico modo che li vuole.
-  const ingressoCatena: AudioNode = profilo.stereo ? sorgente : unCanale(contesto, sorgente)
+  const ingressoCatena: AudioNode =
+    profilo.stereo && !imp.canale ? sorgente : unCanale(contesto, sorgente, imp.canale)
   let pulito: AudioNode = ingressoCatena
   if (denoiser) {
     ingressoCatena.connect(denoiser.nodo)
@@ -880,7 +953,9 @@ async function costruisciCatena(
 
   const nodoCancello: AudioNode = cancello ?? (porta as GainNode)
   pulito.connect(nodoCancello)
-  nodoCancello.connect(manopola).connect(limitatore).connect(rientro).connect(uscita)
+  nodoCancello.connect(manopola)
+  const timbro = collegaTimbro(contesto, manopola, limitatore)
+  limitatore.connect(rientro).connect(uscita)
 
   const campioni = new Float32Array(analizzatore.fftSize)
   // Lo spettro serve solo alla forma della bocca. La finestra e' quella che
@@ -902,6 +977,8 @@ async function costruisciCatena(
     cancello,
     porta,
     manopola,
+    limitatore,
+    timbro,
     fine: rientro,
     uscita,
     sussurri: [],
@@ -999,7 +1076,11 @@ async function sostituisciCatena(nuova: CatenaMicrofono | null): Promise<void> {
   livello = 0
   boccaVoce = BOCCA_ZITTA
   apertoFino = 0
-  if (nuova) applicaGuadagno()
+  if (nuova) {
+    applicaGuadagno()
+    // Puo' essere cambiato mentre la catena si costruiva.
+    applicaTimbro()
+  }
   if (vecchia && vecchia !== nuova) await smontaCatena(vecchia)
   if (vecchia !== nuova) avvisaCambioCatena()
 }
@@ -1479,7 +1560,7 @@ export function accendiMicrofono(
 ): Promise<void> {
   return avviaMicrofono(
     stanza,
-    { modo, limiti, dispositivoId, dispositivoNome, guadagno, eco, rumore },
+    { modo, limiti, dispositivoId, dispositivoNome, canale: null, guadagno, eco, rumore },
     partiMuto
   )
 }

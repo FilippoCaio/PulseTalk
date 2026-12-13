@@ -10,6 +10,7 @@ import {
 } from 'livekit-client'
 import type { Api } from './api'
 import { suona } from './suoni'
+import { mutoDalMixer } from './usaPulseMixer'
 import { frase, traduciOra } from './usaLingua'
 import { suCambioCatena, uscitaPerSussurro } from './microfono'
 import { seguiUscitaElemento, uscitaAudio } from './uscitaAudio'
@@ -327,7 +328,9 @@ export function usaSussurro(
         if (stanzetta.current !== dentro) return
         setCon(altro)
         setInAttesa(false)
-        suona('microfonoAcceso')
+        // Chi e' chiuso da Pulse Mixer resta chiuso anche qui: quel suono gli
+        // direbbe il contrario.
+        if (!mutoDalMixer()) suona('microfonoAcceso')
       } catch (e) {
         chiudiTutto.current()
         setErrore(e instanceof Error ? e.message : frase('The whisper did not start.'))

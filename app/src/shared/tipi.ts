@@ -73,7 +73,14 @@ export const IPC = {
   aggiornamentoControlla: 'aggiornamento-controlla',
   aggiornamentoPrepara: 'aggiornamento-prepara',
   aggiornamentoScarica: 'aggiornamento-scarica',
-  aggiornamentoInstalla: 'aggiornamento-installa'
+  aggiornamentoInstalla: 'aggiornamento-installa',
+  /**
+   * Pulse Mixer: cosa chiede adesso, la stessa cosa a ogni cambiamento, e il
+   * racconto della chiamata che torna indietro. Vedi `main/pulseMixer.ts`.
+   */
+  pulseMixerStato: 'pulse-mixer-stato',
+  pulseMixer: 'pulse-mixer',
+  pulseMixerManda: 'pulse-mixer-manda'
 } as const
 
 /**
@@ -300,6 +307,11 @@ export interface Impostazioni {
    * fare a Windows.
    */
   microfonoNome: string | null
+  /**
+   * Quale ingresso ascoltare da solo, su una scheda che ne ha due. Lo decide
+   * soltanto Pulse Mixer, sopra alle impostazioni: qui non si salva mai.
+   */
+  microfonoCanale?: 1 | 2 | null
   cameraNome: string | null
   altoparlanteNome: string | null
 
@@ -437,6 +449,15 @@ export interface Impostazioni {
   /** Premuta ovunque, anche con l'app dietro ad altre finestre. */
   scorciatoiaMuto: string
   scorciatoiaSordina: string
+
+  /**
+   * Se lasciare che Pulse Mixer comandi l'audio della chiamata.
+   *
+   * Acceso di serie perche' il consenso si da' di la': finche' nessuno glielo
+   * dice, il mixer non comanda niente e averlo aperto non cambia nulla. Questo
+   * e' il modo di rifiutarlo da qui.
+   */
+  usaPulseMixer: boolean
 
   /** Mostra risoluzione, fotogrammi e bitrate veri sopra a ogni riquadro. */
   mostraStatistiche: boolean
@@ -851,6 +872,7 @@ export const IMPOSTAZIONI_INIZIALI: Impostazioni = {
 
   scorciatoiaMuto: 'CommandOrControl+Shift+M',
   scorciatoiaSordina: 'CommandOrControl+Shift+D',
+  usaPulseMixer: true,
 
   mostraStatistiche: true,
   cartelleSpazi: [],

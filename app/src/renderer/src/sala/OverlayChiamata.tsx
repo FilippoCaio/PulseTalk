@@ -48,6 +48,7 @@ import {
   Video
 } from '../icone'
 import { usaT } from '../lib/usaLingua'
+import { usaSovrapposte } from '../lib/usaPulseMixer'
 import { Vetro } from '../Vetro'
 
 const RITARDO_NASCONDI_MS = 3000
@@ -261,8 +262,9 @@ export default function OverlayChiamata({
    * previsione, e' un conto - e per questo si puo' dire prima invece che
    * aspettare che l'utente se ne accorga.
    */
+  const { efficaci } = usaSovrapposte(impostazioni)
   const strozzato =
-    impostazioni.sogliaMicrofono > 0 && impostazioni.volumeMicrofono < impostazioni.sogliaMicrofono
+    efficaci.sogliaMicrofono > 0 && efficaci.volumeMicrofono < efficaci.sogliaMicrofono
 
   const pannello = useRef<HTMLDivElement>(null)
   const [aperto, setAperto] = useState<

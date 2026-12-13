@@ -347,7 +347,8 @@ export default function BancoDiProva({
       modo: impostazioni.modoAudio ?? 'voce',
       eco: impostazioni.cancellazioneEco ?? 'auto',
       rumore: impostazioni.soppressioneRumore ?? 'auto',
-      soglia: impostazioni.sogliaMicrofono ?? 0
+      soglia: impostazioni.sogliaMicrofono ?? 0,
+      canale: impostazioni.microfonoCanale ?? null
     })
       .then((prova) => {
         if (!vivo) return void prova.chiudi()
@@ -380,6 +381,7 @@ export default function BancoDiProva({
     dalVivo,
     impostazioni.microfonoId,
     impostazioni.microfonoNome,
+    impostazioni.microfonoCanale,
     impostazioni.modoAudio,
     impostazioni.cancellazioneEco,
     impostazioni.soppressioneRumore,
@@ -411,7 +413,7 @@ export default function BancoDiProva({
     setPreparazione(false)
     setPasso(null)
     setPreso({})
-  }, [dalVivo, impostazioni.microfonoId, impostazioni.microfonoNome,
+  }, [dalVivo, impostazioni.microfonoId, impostazioni.microfonoNome, impostazioni.microfonoCanale,
     impostazioni.modoAudio, impostazioni.cancellazioneEco, impostazioni.soppressioneRumore,
     automuteAcceso])
 

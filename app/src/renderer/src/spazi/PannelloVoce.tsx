@@ -16,6 +16,7 @@ import {
   SchermoCondividi
 } from '../icone'
 import { usaT } from '../lib/usaLingua'
+import { usaSovrapposte } from '../lib/usaPulseMixer'
 import { Didascalia, Numero } from '../ui'
 import { Vetro } from '../Vetro'
 
@@ -102,8 +103,9 @@ export default function PannelloVoce({
    * mai. Il conto e' spiegato per esteso in `pubblica.ts`, accanto a
    * `microfonoStrozzato`.
    */
+  const { efficaci } = usaSovrapposte(impostazioni)
   const strozzato =
-    impostazioni.sogliaMicrofono > 0 && impostazioni.volumeMicrofono < impostazioni.sogliaMicrofono
+    efficaci.sogliaMicrofono > 0 && efficaci.volumeMicrofono < efficaci.sogliaMicrofono
 
   const [menuMicrofono, setMenuMicrofono] = useState(false)
   // Due tendine e non una condivisa: aprendone una si chiude l'altra (vedi i
