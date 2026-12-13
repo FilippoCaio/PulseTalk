@@ -318,6 +318,37 @@ input:is(
   animation: respiro 1.6s ease-in-out infinite;
 }
 
+/* Si sta entrando in una chiamata: due anelli che si allargano dal simbolo, e
+   continuano finche' non si e' dentro. Vedi `sala/EntrataInCorso.tsx`. */
+.onda-entrata {
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+  border: 2px solid var(--pt-ok);
+  opacity: 0;
+  animation: onda-entrata 2s ease-out infinite;
+}
+.onda-entrata.ritardo {
+  animation-delay: 1s;
+}
+
+@keyframes onda-entrata {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onda-entrata {
+    animation: none;
+  }
+}
+
 /* Il misuratore delle condivisioni solo-audio resta fermo se tutte le tracce
    sono mute. Con almeno una traccia udibile, le barre cambiano altezza senza
    spostare l'icona o il badge del conteggio. */

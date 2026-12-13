@@ -102,6 +102,7 @@ export default function Sala({
   media,
   condivisioneRichiesta = false,
   condivisioneServita,
+  accendendo = false,
   restrizioni
 }: {
   api: Api
@@ -181,6 +182,8 @@ export default function Sala({
    */
   condivisioneRichiesta?: boolean
   condivisioneServita?: () => void
+  /** L'ingresso non e' ancora finito: la stanza c'e', il microfono sta arrivando. */
+  accendendo?: boolean
   /**
    * Chi, in questa stanza, ha addosso cosa.
    *
@@ -1486,6 +1489,7 @@ export default function Sala({
         quantePersone={persone.length}
         soloAscolto={ingresso.canale.soloAscolto}
         collegando={collegando}
+        accendendo={accendendo}
         chat={
           canaleVocale
             ? {

@@ -87,6 +87,7 @@ export default function OverlayChiamata({
   quantePersone,
   soloAscolto,
   collegando,
+  accendendo = false,
   chat,
   insieme,
   trascrizione,
@@ -150,6 +151,8 @@ export default function OverlayChiamata({
   soloAscolto: boolean
   /** La linea sta rientrando: si dice, e sparisce da solo quando torna. */
   collegando: boolean
+  /** Si e' dentro, ma il microfono si sta ancora aprendo. */
+  accendendo?: boolean
   /** Assente quando il canale non ha una chat: allora il pulsante non c'e'. */
   chat?: { aperta: boolean; alterna: () => void }
   /**
@@ -635,6 +638,14 @@ export default function OverlayChiamata({
             >
               <Giu className="h-5 w-5 rotate-90" />
             </button>
+          )}
+          {accendendo && !collegando && (
+            <span
+              role="status"
+              className="respiro rounded-2xl border border-bordo bg-fondo-2/95 px-3 py-2 text-xs text-ok shadow-xl shadow-black/40 backdrop-blur"
+            >
+              {t('getting the call ready…')}
+            </span>
           )}
           {collegando && (
             <span className="respiro rounded-2xl border border-bordo bg-fondo-2/95 px-3 py-2 text-xs text-attenzione shadow-xl shadow-black/40 backdrop-blur">

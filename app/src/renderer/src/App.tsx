@@ -47,6 +47,7 @@ import Chat from './chat/Chat'
 import Ricerca from './chat/Ricerca'
 import Sala from './sala/Sala'
 import AtrioVocale from './spazi/AtrioVocale'
+import EntrataInCorso from './sala/EntrataInCorso'
 import PannelloImpostazioni from './Impostazioni'
 import PopupProfilo from './PopupProfilo'
 import { StrisciaProblemi } from './Problemi'
@@ -72,6 +73,15 @@ import {
   fermaServizioChiamata,
   preparaAudioAndroid
 } from './lib/android'
+
+/** Una chiamata in cui si sta entrando: un canale, oppure una persona. */
+interface Entrata {
+  canale?: number
+  conversazione?: number
+  nome: string
+  /** Chi aspettava ha cambiato idea: vedi `esciDallaVoce`. */
+  annullata: boolean
+}
 
 /**
  * Tre colonne, e una regola che le tiene insieme.
@@ -477,6 +487,7 @@ export default function App(): React.JSX.Element {
    * modulo di accesso di quel server.
    */
   const smontaTutto = useCallback(async () => {
+    if (entrataRef.current) entrataRef.current.annullata = true
     if (ingresso) {
       await sessione.esci().catch(() => {})
       await fermaServizioChiamata().catch(() => {})
@@ -693,6 +704,31 @@ export default function App(): React.JSX.Element {
   /** Vero mentre un ingresso e' in volo: vedi `entraDavvero`. */
   const entrando = useRef(false)
 
+  /**
+   * La chiamata in cui si sta entrando, dal clic fino al microfono aperto.
+   *
+   * E' uno stato e non il ref qui sopra perche' serve a farlo vedere: la
+   * schermata, la riga del canale e la barra dentro alla sala lo leggono tutte
+   * da qui. `annullata` la segna chi esce prima di essere entrato: il
+   * collegamento interrotto fallisce, e quel fallimento non e' un guasto da
+   * raccontare a chi l'ha chiesto.
+   */
+  const [entrata, setEntrata] = useState<Entrata | null>(null)
+  const entrataRef = useRef<Entrata | null>(null)
+  const segnaEntrata = useCallback((nuova: Entrata): void => {
+    // Quella di prima, se era ancora in corso, lascia il posto: il suo
+    // collegamento verra' chiuso, e non deve smontare quello nuovo.
+    if (entrataRef.current) entrataRef.current.annullata = true
+    entrataRef.current = nuova
+    setEntrata(nuova)
+  }, [])
+  /** Finita quella, e solo quella: nel frattempo puo' esserne partita un'altra. */
+  const chiudiEntrata = useCallback((quale: Entrata): void => {
+    if (entrataRef.current !== quale) return
+    entrataRef.current = null
+    setEntrata(null)
+  }, [])
+
   const entraDavvero = useCallback(
     async (canale: Canale) => {
       if (!api || !impostazioni) return
@@ -707,6 +743,10 @@ export default function App(): React.JSX.Element {
       if (entrando.current) return
       entrando.current = true
       setAvviso(null)
+      const mia: Entrata = { canale: canale.id, nome: canale.nome, annullata: false }
+      segnaEntrata(mia)
+      // Subito, e non a risposta arrivata: e' li' che compare il segnale.
+      setCanaleApertoId(canale.id)
 
       // Entrare in un vocale mentre si e' gia' in un altro: si esce dal primo.
       // Due chiamate insieme non hanno senso, e la SFU accetterebbe entrambe.
@@ -715,24 +755,26 @@ export default function App(): React.JSX.Element {
       try {
         const nuovo = await api.entra(canale.id)
         setIngresso(nuovo)
-        setCanaleApertoId(canale.id)
         await sessione.entra(
           nuovo,
           ingresso && impostazioni.disattivaMediaCambioCanale
             ? { ...impostazioni, microfonoAllIngresso: false }
             : impostazioni
         )
+        if (mia.annullata) return
         await avviaServizioChiamata(nuovo.canale.nome)
       } catch (e) {
+        if (mia.annullata) return
         setIngresso(null)
         await sessione.esci().catch(() => {})
         await fermaServizioChiamata()
         setAvviso(spiega(e as Error))
       } finally {
         entrando.current = false
+        chiudiEntrata(mia)
       }
     },
-    [api, impostazioni, ingresso, sessione]
+    [api, impostazioni, ingresso, sessione, segnaEntrata, chiudiEntrata]
   )
 
   /**
@@ -765,6 +807,7 @@ export default function App(): React.JSX.Element {
   const esciDallaVoce = useCallback(async () => {
     const chiamata = ingresso
     const diretta = ingresso?.diretta ?? null
+    if (entrataRef.current) entrataRef.current.annullata = true
     await sessione.esci()
     setIngresso(null)
     setChiamataPiena(false)
@@ -794,15 +837,17 @@ export default function App(): React.JSX.Element {
 
   /** Entra in una chiamata (di canale o diretta) con un ingresso gia' ottenuto. */
   const entraConIngresso = useCallback(
-    async (nuovo: Ingresso) => {
+    async (nuovo: Ingresso, mia: Entrata) => {
       if (!impostazioni) return
       setAvviso(null)
       if (ingresso) await sessione.esci().catch(() => {})
       try {
         setIngresso(nuovo)
         await sessione.entra(nuovo, impostazioni)
+        if (mia.annullata) return
         await avviaServizioChiamata(nuovo.canale.nome)
       } catch (e) {
+        if (mia.annullata) return
         setIngresso(null)
         await sessione.esci().catch(() => {})
         await fermaServizioChiamata()
@@ -812,26 +857,40 @@ export default function App(): React.JSX.Element {
     [impostazioni, ingresso, sessione]
   )
 
+  const entrataDiretta = useCallback(
+    (conversazione: number): Entrata => ({
+      conversazione,
+      nome: diretti.conversazioni.find((c) => c.id === conversazione)?.con.nome ?? '',
+      annullata: false
+    }),
+    [diretti.conversazioni]
+  )
+
   const telefona = useCallback(
     async (conversazione: number) => {
       if (!api) return
       setChiamando(true)
+      const mia = entrataDiretta(conversazione)
+      segnaEntrata(mia)
       try {
         const { chiamata, ingresso: nuovo } = await api.avviaChiamata(conversazione)
         diretti.segnaChiamata(chiamata)
-        await entraConIngresso(nuovo)
+        await entraConIngresso(nuovo, mia)
       } catch (e) {
         setAvviso((e as Error).message)
       } finally {
         setChiamando(false)
+        chiudiEntrata(mia)
       }
     },
-    [api, diretti, entraConIngresso]
+    [api, diretti, entraConIngresso, entrataDiretta, segnaEntrata, chiudiEntrata]
   )
 
   const rispondi = useCallback(
     async (conversazione: number) => {
       if (!api) return
+      const mia = entrataDiretta(conversazione)
+      segnaEntrata(mia)
       try {
         const { chiamata, ingresso: nuovo } = await api.accettaChiamata(conversazione)
         diretti.segnaChiamata(chiamata)
@@ -840,12 +899,14 @@ export default function App(): React.JSX.Element {
         setVista('diretti')
         setConversazioneApertaId(conversazione)
         setNavigazioneMobileAperta(false)
-        await entraConIngresso(nuovo)
+        await entraConIngresso(nuovo, mia)
       } catch (e) {
         setAvviso((e as Error).message)
+      } finally {
+        chiudiEntrata(mia)
       }
     },
-    [api, diretti, entraConIngresso]
+    [api, diretti, entraConIngresso, entrataDiretta, segnaEntrata, chiudiEntrata]
   )
 
   const riaggancia = useCallback(
@@ -855,6 +916,7 @@ export default function App(): React.JSX.Element {
       // la stanza verrebbe chiusa mentre siamo ancora dentro, e livekit-client
       // lo racconterebbe come una disconnessione anomala.
       if (ingresso?.diretta?.conversazione === conversazione) {
+        if (entrataRef.current) entrataRef.current.annullata = true
         await sessione.esci().catch(() => {})
         setIngresso(null)
         await fermaServizioChiamata()
@@ -1407,6 +1469,39 @@ export default function App(): React.JSX.Element {
     ingresso.diretta.conversazione === conversazioneAperta.id
   )
   const salaCanale = !!(inVoce && canaleAperto?.id === inVoce)
+
+  // -- Si sta entrando ---------------------------------------------------------
+
+  /** Il server ha risposto, e l'ingresso in mano e' quello che si aspettava. */
+  const entrataConIngresso =
+    !!entrata &&
+    !!ingresso &&
+    (entrata.conversazione !== undefined
+      ? ingresso.diretta?.conversazione === entrata.conversazione
+      : !ingresso.diretta && ingresso.canale.id === entrata.canale)
+  /**
+   * La schermata dell'attesa, finche' la stanza non e' collegata.
+   *
+   * Da li' in poi si guarda la sala, anche se il microfono si sta ancora
+   * aprendo: dentro ci sono gia' gli altri, e coprirli sarebbe peggio. Quel
+   * pezzetto lo racconta la barra della sala (`accendendo`).
+   */
+  const entrataVisibile =
+    entrata && !(entrataConIngresso && sessione.stato === ConnectionState.Connected) ? entrata : null
+  const schermataEntrata = entrataVisibile && (
+    <EntrataInCorso
+      nome={entrataVisibile.nome}
+      diretta={entrataVisibile.conversazione !== undefined}
+      collegando={entrataConIngresso}
+      annulla={entrataConIngresso ? () => void esciDallaVoce() : undefined}
+    />
+  )
+  const entrandoQui =
+    vista === 'diretti'
+      ? entrataVisibile?.conversazione !== undefined &&
+        entrataVisibile.conversazione === conversazioneAperta?.id
+      : entrataVisibile?.canale !== undefined && entrataVisibile.canale === canaleAperto?.id
+
   const salaInVista = vista === 'diretti' ? salaDiretta : !!spazioAperto && salaCanale
 
   // -- L'elenco degli spazi, sul telefono --------------------------------------
@@ -1994,7 +2089,7 @@ export default function App(): React.JSX.Element {
                 sta stringendo, a ogni fotogramma l'elenco andrebbe a capo e poi
                 si troncherebbe, e per un terzo di secondo la colonna sembrerebbe
                 rompersi invece che ritirarsi. */}
-            <div ref={colonna} className="flex w-screen shrink-0 flex-col md:w-60">
+            <div ref={colonna} className="flex w-full shrink-0 flex-col md:w-60">
               <ColonnaDiretti
                 api={api}
                 conversazioni={diretti.conversazioni}
@@ -2052,7 +2147,9 @@ export default function App(): React.JSX.Element {
 
               {/* `ingresso` di nuovo per esteso accanto al booleano: un `true`
                   non racconta a TypeScript che li' dentro non e' nullo. */}
-              {salaDiretta && ingresso ? (
+              {entrandoQui ? (
+                schermataEntrata
+              ) : salaDiretta && ingresso ? (
                 // In chiamata con questa persona: al posto della chat c'e' la
                 // sala, con la conversazione nel pannello laterale. E' lo stesso
                 // componente dei canali vocali — una chiamata a due non e' un
@@ -2078,6 +2175,7 @@ export default function App(): React.JSX.Element {
                   esci={esciDallaVoce}
                   sorgentiObs={sorgentiObs}
                   sussurro={sussurro}
+                  accendendo={entrata !== null}
                   apriImpostazioni={() => setMostraImpostazioni(true)}
                 />
               ) : conversazioneAperta ? (
@@ -2115,11 +2213,12 @@ export default function App(): React.JSX.Element {
               style={{ width: colonneRitirate ? 0 : undefined, marginBottom: spazioSottoLaColonna }}
               inert={colonneRitirate}
             >
-            <div ref={colonna} className="flex w-screen shrink-0 flex-col md:w-60">
+            <div ref={colonna} className="flex w-full shrink-0 flex-col md:w-60">
               <ColonnaCanali
                 spazio={spazioAperto}
                 apertoId={canaleAperto?.id ?? null}
                 inVoce={inVoce}
+                entrandoIn={entrata?.canale ?? null}
                 scegli={(canale) => {
                   setCanaleApertoId(canale.id)
                   setNavigazioneMobileAperta(false)
@@ -2211,7 +2310,9 @@ export default function App(): React.JSX.Element {
                 </div>
               )}
 
-              {salaCanale && ingresso ? (
+              {entrandoQui ? (
+                schermataEntrata
+              ) : salaCanale && ingresso ? (
                 <Sala
                   api={api}
                   ingresso={ingresso}
@@ -2233,6 +2334,7 @@ export default function App(): React.JSX.Element {
                   esci={esciDallaVoce}
                   sorgentiObs={sorgentiObs}
                   sussurro={sussurro}
+                  accendendo={entrata !== null}
                   apriImpostazioni={() => setMostraImpostazioni(true)}
                 />
               ) : canaleAperto?.tipo === 'testo' ? (

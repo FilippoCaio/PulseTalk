@@ -2035,7 +2035,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       try {
         await stanza.connect(ingresso.sfuUrl, ingresso.gettone)
       } catch (errore) {
-        if (stanzaRef.current !== stanza) return
+        // Un'altra stanza, e non una qualunque differenza: quando il
+        // collegamento fallisce da solo il gestore `Disconnected` ha gia'
+        // svuotato `stanzaRef`, e prenderlo per una chiusura voluta voleva dire
+        // tornare nell'atrio senza una parola. Chi invece ha chiuso apposta lo
+        // sa il chiamante: vedi `annullata` in App.
+        if (stanzaRef.current && stanzaRef.current !== stanza) return
         throw errore
       }
       if (stanzaRef.current !== stanza) {

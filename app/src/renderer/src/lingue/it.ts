@@ -449,6 +449,7 @@ const it: Dizionario = {
   'connected, ends in {coda} — type to replace it':
     'collegata, finisce con {coda} — scrivi per sostituirla',
   'connecting...': 'mi collego…',
+  'Connecting to the call…': 'Mi collego alla chiamata…',
   'Connection': 'Collegamento',
   'Connection failed.': 'Collegamento fallito.',
   'Consent': 'Consenso',
@@ -650,6 +651,7 @@ const it: Dizionario = {
   'generated image invalid or too big': 'immagine generata non valida o troppo grande',
   'Generation at home': 'Generazione in casa',
   'generation cancelled or timed out': 'generazione annullata o scaduta',
+  'getting the call ready…': 'preparo la chiamata…',
   'Getting the recording ready...': 'Sto preparando la registrazione…',
   'GIF': 'GIF',
   'GIF search in the message composer.': 'La ricerca delle GIF nel compositore dei messaggi.',
@@ -915,6 +917,8 @@ const it: Dizionario = {
   'it is not your call': 'non e’ la tua chiamata',
   'It is the page zoom, the same as Ctrl and the wheel: the engine underneath does it, so nothing escapes it. There is no preview box here because the box would be the whole window — move the slider and you watch it change.':
     'E’ lo zoom della pagina, lo stesso di Ctrl e rotellina: lo fa il motore sotto a tutto, quindi non gli sfugge niente. Qui non c’e’ nessun riquadro di prova perche’ il riquadro sarebbe tutta la finestra — muovi il cursore e la vedi cambiare.',
+  'It is taking longer than usual, but nothing is stuck: PulseTalk is still trying.':
+    'Ci sta mettendo più del solito, ma non si è bloccato niente: PulseTalk ci sta ancora provando.',
   'It is used to confirm the address of whoever adds it to their account, and to recover a forgotten password. Without it, those two things stay off and whoever forgets their password asks an admin.':
     'Serve per confermare l’indirizzo di chi lo aggiunge al proprio account, e per rimettere in piedi una password dimenticata. Senza, quelle due cose restano spente e chi si dimentica la password la chiede a un admin.',
   'It is using the default one.': 'Sta usando quella di serie.',
@@ -954,6 +958,8 @@ const it: Dizionario = {
   'Join': 'Entra',
   'Join the channel': 'Entra nel canale',
   'Join them': 'Entra con loro',
+  'Joining the call…': 'Entro in chiamata…',
+  'joining…': 'entro…',
   'Join with the microphone on': 'Entra con il microfono acceso',
   'Jump to the bottom': 'Scendi in fondo',
   'just a moment…': 'un istante…',
@@ -2079,7 +2085,7 @@ const it: Dizionario = {
   'There is no transcription model: neither on your key nor on the server’s.':
     'Non c’e’ nessun modello di trascrizione: ne’ sulla tua chiave ne’ su quella del server.',
   'There is nobody else here yet.': 'Non c’e’ ancora nessun altro qui.',
-  'There is nobody in here.': 'Non c&apos;e&apos; nessuno qui dentro.',
+  'There is nobody in here.': 'Non c’è nessuno qui dentro.',
   'There is nothing here yet. Drag in some audio files — twenty at once is fine, long ones too — and everyone in the call will hear them.':
     'Qui non c’e’ ancora niente. Trascina dentro dei file audio — anche venti insieme, anche lunghi — e li sentiranno tutti quelli in chiamata.',
   'There is nothing here yet. On this server the button board is set by whoever administers it.':

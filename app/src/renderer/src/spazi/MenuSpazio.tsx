@@ -110,9 +110,13 @@ export default function MenuSpazio({
   const ancoraSilenziato = !!silenziato && (silenziato.fino === null || silenziato.fino > Date.now())
 
   return (
+    // Rientrato dai bordi della colonna e con un'imbottitura tutto intorno, come
+    // le altre tendine. Largo quanto la colonna, il suo bordo correva sopra a
+    // quello di lei, e le voci accese arrivavano dritte fin contro gli angoli
+    // tondi: un rettangolo tagliato in un riquadro che tondo lo e' tutto.
     <div
       ref={riquadro}
-      className="menu-comparsa absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden rounded-xl border border-bordo bg-fondo-2 py-1.5 shadow-xl shadow-black/50"
+      className="menu-comparsa absolute top-full right-1.5 left-1.5 z-30 mt-1.5 rounded-xl border border-bordo bg-fondo-2 p-1.5 shadow-xl shadow-black/50"
       role="menu"
     >
       {/* -- Per tutti ------------------------------------------------- */}
@@ -143,7 +147,9 @@ export default function MenuSpazio({
             premi={() => setSottoMenu((quale) => (quale === 'silenzia' ? null : 'silenzia'))}
           />
           {sottoMenu === 'silenzia' && (
-            <div className="border-y border-bordo bg-fondo/40 py-1">
+            // La riga a sinistra cade sotto al centro della campanella: dice da
+            // quale voce vengono queste senza chiuderle in una fascia.
+            <div className="my-1 ml-4 border-l border-bordo pl-2">
               {DURATE.map((durata) => (
                 <button
                   key={durata.testo}
@@ -152,9 +158,9 @@ export default function MenuSpazio({
                     silenzia(durata.minuti)
                     chiudi()
                   }}
-                  className="block w-full px-3 py-1.5 pl-10 text-left text-sm text-testo-2 hover:bg-fondo-3 hover:text-testo"
+                  className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm text-testo-2 transition-colors hover:bg-fondo-3 hover:text-testo"
                 >
-                  {durata.testo}
+                  {t(durata.testo)}
                 </button>
               ))}
             </div>
@@ -235,7 +241,7 @@ export default function MenuSpazio({
 }
 
 function Separatore(): React.JSX.Element {
-  return <div className="my-1.5 h-px bg-bordo" />
+  return <div className="mx-2 my-1.5 h-px bg-bordo" />
 }
 
 function Voce({
@@ -259,7 +265,7 @@ function Voce({
     <button
       role="menuitem"
       onClick={premi}
-      className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm transition-colors ${
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors ${
         tono === 'male'
           ? 'text-male hover:bg-male/10'
           : 'text-testo-2 hover:bg-fondo-3 hover:text-testo'

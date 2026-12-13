@@ -115,6 +115,7 @@ export default function PannelloVoce({
     setMenuUscita(false)
   }
   const collegando = stato === ConnectionState.Reconnecting
+  const entrando = stato === ConnectionState.Connecting
 
   return (
     // `@container` e non un breakpoint della finestra: questo pannello e' largo
@@ -197,7 +198,13 @@ export default function PannelloVoce({
             <Altoparlante className="h-4 w-4 shrink-0 text-ok" />
             <span className="min-w-0 leading-tight">
               <span className="block truncate text-xs font-semibold text-ok">{canale}</span>
-              <Didascalia misura={10} className="block truncate">{spazio}</Didascalia>
+              {entrando ? (
+                <Didascalia misura={10} className="respiro block truncate">
+                  {t('joining…')}
+                </Didascalia>
+              ) : (
+                <Didascalia misura={10} className="block truncate">{spazio}</Didascalia>
+              )}
             </span>
           </button>
 

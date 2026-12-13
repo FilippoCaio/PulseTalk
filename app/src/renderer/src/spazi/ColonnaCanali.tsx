@@ -51,6 +51,7 @@ export default function ColonnaCanali({
   spazio,
   apertoId,
   inVoce,
+  entrandoIn = null,
   scegli,
   entraInVoce,
   esciDallaVoce,
@@ -72,6 +73,8 @@ export default function ColonnaCanali({
   apertoId: number | null
   /** Il canale vocale in cui si sta parlando adesso, se ce n'e' uno. */
   inVoce: number | null
+  /** Il canale vocale in cui si sta entrando: il clic e' arrivato, la stanza non ancora. */
+  entrandoIn?: number | null
   scegli: (canale: Canale) => void
   entraInVoce: (canale: Canale) => void
   esciDallaVoce: () => void
@@ -225,6 +228,7 @@ export default function ColonnaCanali({
                   canale={canale}
                   aperto={canale.id === apertoId}
                   inVoce={canale.id === inVoce}
+                  entrando={canale.id === entrandoIn}
                   amministra={amministra}
                   scegli={() => (canale.tipo === 'voce' ? entraInVoce(canale) : scegli(canale))}
                   esci={esciDallaVoce}
@@ -299,6 +303,7 @@ function RigaCanale({
   canale,
   aperto,
   inVoce,
+  entrando,
   amministra,
   scegli,
   esci,
@@ -315,6 +320,7 @@ function RigaCanale({
   canale: Canale
   aperto: boolean
   inVoce: boolean
+  entrando: boolean
   amministra: boolean
   scegli: () => void
   esci: () => void
@@ -347,14 +353,18 @@ function RigaCanale({
     <div>
       <div
         className={`group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm transition-colors ${
-          aperto ? 'bg-fondo-3 text-testo' : 'text-testo-2 hover:bg-fondo-3/60 hover:text-testo'
+          entrando
+            ? 'bg-ok/15 text-ok ring-1 ring-ok/40'
+            : aperto
+              ? 'bg-fondo-3 text-testo'
+              : 'text-testo-2 hover:bg-fondo-3/60 hover:text-testo'
         }`}
       >
-        <button onClick={scegli} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+        <button onClick={scegli} aria-busy={entrando} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
           {/* L'icona scelta prende il posto del simbolo del tipo. Il tipo
               resta leggibile lo stesso: un canale vocale ha le persone
               elencate sotto, e uno di testo no. */}
-          <span className="shrink-0 text-testo-3">
+          <span className={`shrink-0 ${entrando ? 'respiro text-ok' : 'text-testo-3'}`}>
             {canale.icona ? (
               <span className="block w-4 text-center text-sm leading-4">{canale.icona}</span>
             ) : canale.tipo === 'voce' ? (
@@ -372,7 +382,10 @@ function RigaCanale({
               smette di leggere. Qui invece risponde alla domanda che ci si fa
               davvero - da quanto stiamo parlando - e sta nel punto in cui gia'
               si guarda per sapere dove si e'. */}
-          {inVoce && <TempoNelCanale presenti={canale.presenti} />}
+          {entrando && (
+            <span className="respiro shrink-0 text-xs font-medium text-ok">{t('joining…')}</span>
+          )}
+          {inVoce && !entrando && <TempoNelCanale presenti={canale.presenti} />}
           {typeof canale.restanoMs === 'number' && Number.isFinite(canale.restanoMs) && (
             <ScadenzaCanale restanoMs={canale.restanoMs} />
           )}
