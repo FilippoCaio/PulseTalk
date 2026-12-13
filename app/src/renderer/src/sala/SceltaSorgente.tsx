@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ModoAudioSistema, Sorgente, Stereo } from '@shared/tipi'
 import { PRESET_SCHERMO, type PresetSchermo } from '@shared/qualita'
 import { ponte } from '../ponte'
+import { MAC } from '../lib/sistema'
 import { usaDispositivi } from '../lib/usaDispositivi'
 import { Avviso, Bottone, Didascalia, Numero } from '../ui'
 import { Altoparlante, Giu, Lente, SchermoCondividi, Spunta, Video } from '../icone'
@@ -237,9 +238,11 @@ export default function SceltaSorgente({
             <Avviso tono="neutro">
               {categoria === 'dispositivi'
                 ? t('No camera or capture card connected. Capture cards and webcams show up here, so you can show a console or an external camera as if it were a screen.')
-                : categoria === 'schermi'
-                  ? t('Windows returned no screens.')
-                  : t('No open window to share.')}
+                : MAC && sorgenti.length === 0
+                  ? t('macOS does not let PulseTalk see the screen. Turn it on in System Settings > Privacy & Security > Screen Recording, then quit PulseTalk and reopen it.')
+                  : categoria === 'schermi'
+                    ? t('Windows returned no screens.')
+                    : t('No open window to share.')}
             </Avviso>
           ) : (
             <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
@@ -271,6 +274,16 @@ export default function SceltaSorgente({
                   )}
                 </>
               )}
+            </Avviso>
+          </div>
+        )}
+
+        {/* Su Mac manca chi prende l'audio di un'applicazione sola, e chi
+            condivide deve saperlo prima di premere, non dai commenti altrui. */}
+        {MAC && ponte.elettrone && sceltaCorrente && (
+          <div className="shrink-0 border-t border-bordo px-5 pt-3">
+            <Avviso tono="neutro">
+              {t('On Mac the share goes out without sound: only the picture is sent.')}
             </Avviso>
           </div>
         )}

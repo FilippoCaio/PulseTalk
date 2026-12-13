@@ -22,6 +22,7 @@
     "icon": "node scripts/make-icon.mjs",
     "dist": "npm run build && npm run icon && electron-builder --win --dir",
     "dist:installer": "npm run build && npm run icon && electron-builder --win",
+    "dist:mac": "npm run build && npm run icon && electron-builder --mac --publish never",
     "postinstall": "electron-builder install-app-deps"
   },
   "devDependencies": {

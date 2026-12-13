@@ -116,7 +116,12 @@ export function mostraAvvisoDiretto(
   finestra.setAlwaysOnTop(true, 'screen-saver')
   // Visibile anche sopra alle altre scrivanie virtuali: chi lavora su un
   // desktop diverso e' esattamente chi ha PulseTalk fuori vista.
-  finestra.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  // `skipTransformProcessType` riguarda solo macOS: senza, a ogni messaggio
+  // l'icona sparirebbe per un attimo dal Dock insieme alla finestra.
+  finestra.setVisibleOnAllWorkspaces(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true
+  })
 
   /**
    * I clic, senza IPC.

@@ -338,7 +338,8 @@ function crea(): BrowserWindow {
   })
 
   nuova.setAlwaysOnTop(true, 'screen-saver')
-  nuova.setMenu(null)
+  // Su macOS il menu e' uno solo, in cima allo schermo, e non e' della finestra.
+  if (process.platform !== 'darwin') nuova.setMenu(null)
 
   /**
    * Trascinata: dove l'ha lasciata ci resta, anche domani.

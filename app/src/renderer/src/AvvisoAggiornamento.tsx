@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { StatoAggiornamento } from '@shared/tipi'
 import { Bottone, BottoneIcona, Numero } from './ui'
 import { Chiudi, Giu } from './icone'
+import { MAC } from './lib/sistema'
 import { usaT } from './lib/usaLingua'
 
 /**
@@ -207,7 +208,9 @@ export function BloccoAggiornamento({
           </p>
         ) : fase === 'nonSupportato' ? (
           <p className="text-sm text-testo-3">
-            {t('This is the portable copy: it does not update by itself. Download {versione} and replace the file, or install PulseTalk.', { versione: target })}
+            {MAC
+              ? t('The Mac app does not update by itself yet. Download {versione} and replace PulseTalk in Applications.', { versione: target })
+              : t('This is the portable copy: it does not update by itself. Download {versione} and replace the file, or install PulseTalk.', { versione: target })}
           </p>
         ) : fase === 'errore' ? (
           <p className="text-sm text-male">{stato?.errore ? t(stato.errore, stato.erroreValori) : null}</p>

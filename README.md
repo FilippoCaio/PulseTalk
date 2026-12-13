@@ -454,6 +454,17 @@ npm --prefix app run dist:installer
 
 L'installer esce in `app/release/`.
 
+**Mac (in prova):** due `.dmg`, uno per Apple Silicon (`arm64`) e uno per Intel
+(`x64`). Si costruiscono solo su macOS, con `npm --prefix app run dist:mac` o con
+il workflow «Mac» di GitHub, che li lascia fra gli artefatti. Rispetto a Windows:
+
+- la condivisione dello schermo parte senza suono;
+- l'applicazione non si aggiorna da sola: si scarica il `.dmg` nuovo;
+- non c'e' il collegamento con Pulse Mixer;
+- non ha la firma di Apple: al primo avvio macOS la blocca, e va autorizzata in
+  *Impostazioni di Sistema > Privacy e sicurezza > Apri comunque*. Una versione
+  nuova puo' chiedere di nuovo i permessi di microfono, camera e schermo.
+
 **Installata (Android):** usa lo stesso server, account, messaggi, spazi,
 allegati e chiamate voce/video dell'app desktop. Sui telefoni la navigazione diventa un
 pannello a tutta larghezza, chat e sala occupano lo schermo disponibile e il

@@ -26,6 +26,7 @@ import {
   trovaServer,
   type ServerCollegato
 } from '@shared/collegamenti'
+import { MAC } from './lib/sistema'
 import { frase, traduciOra } from './lib/usaLingua'
 
 /**
@@ -261,7 +262,8 @@ function ponteElettrone(api: NonNullable<Window['pulsetalk']>): Ponte {
     android: false,
     audioPerApplicazione: api.audioPerApplicazione,
     aggiornamenti: api.aggiornamento,
-    pulseMixer: api.pulseMixer,
+    // Pulse Mixer esiste solo per Windows: altrove la sua sezione non si mostra.
+    pulseMixer: MAC ? null : api.pulseMixer,
     informazioniClient: async () => {
       const info = await api.versione()
       return {

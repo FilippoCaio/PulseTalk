@@ -57,6 +57,7 @@ import { creaRiascolto, type Riascolto } from './riascolto'
 import { audioCoperti, type AudioInAscolto } from './audioCoperto'
 import { osservaDiagnosticaAudio } from './diagnosticaAudio'
 import { segnalaChiamata } from './banda'
+import { MAC } from './sistema'
 import { traduciOra } from './usaLingua'
 
 /**
@@ -1948,7 +1949,9 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       stanza.on(RoomEvent.MediaDevicesError, (e: Error) => {
         setErrore(
           e.name === 'NotAllowedError'
-            ? traduciOra('Windows did not give permission to use the microphone or camera. It is fixed in Settings > Privacy.')
+            ? MAC
+              ? traduciOra('macOS did not give permission to use the microphone or camera. Turn on PulseTalk in System Settings > Privacy & Security, then reopen it.')
+              : traduciOra('Windows did not give permission to use the microphone or camera. It is fixed in Settings > Privacy.')
             : traduciOra('Problem with a device: {errore}', { errore: e.message })
         )
       })

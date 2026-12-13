@@ -2675,7 +2675,22 @@ const it: Dizionario = {
   'PulseTalk’s own audio cannot be shared.': 'L’audio di PulseTalk non si può condividere.',
   'The application audio capture stopped.': 'La cattura dell’audio dell’applicazione si è fermata.',
   'The audio capture closed straight away.': 'La cattura dell’audio si è chiusa subito.',
-  'The audio capture did not start.': 'La cattura dell’audio non è partita.'
+  'The audio capture did not start.': 'La cattura dell’audio non è partita.',
+  // Le frasi che su Windows nominano Windows, dette per il Mac.
+  'System default': 'Predefinito di sistema',
+  'System defaults': 'Predefiniti di sistema',
+  'Open at login': 'Apri all’accesso',
+  'Left Command': 'Command sinistro',
+  'Right Command': 'Command destro',
+  '{nome} does not respond: the system default is running in its place. The choice stays saved — plug it back in and it goes back to how it was.': '{nome} non risponde: al suo posto sta andando il predefinito di sistema. La scelta resta salvata — ricollegandolo, torna com’era.',
+  '{nomi} do not respond: the system defaults are running in their place. The choices stay saved — plug them back in and they go back to how they were.': '{nomi} non rispondono: al loro posto stanno andando i predefiniti di sistema. Le scelte restano salvate — ricollegandoli, tornano come erano.',
+  'The macOS keychain is not available right now, and I will not write down in plain text a token that opens your rooms. For this session the app works anyway, but next time it opens it will ask you for the code.': 'Il portachiavi di macOS non è disponibile in questo momento, e un token che apre le tue stanze in chiaro non lo scrivo. Per questa sessione l’app funziona lo stesso, ma alla prossima apertura ti chiederà il codice.',
+  'On, you join talking. Off, the microphone is still prepared but stays muted: nothing goes out, and at the first click you talk without waiting for the device to open.': 'Acceso, si entra parlando. Spento, il microfono viene comunque preparato ma resta zittito: fuori non esce niente, e al primo clic si parla senza aspettare che il dispositivo si apra.',
+  'macOS did not give permission to use the microphone or camera. Turn on PulseTalk in System Settings > Privacy & Security, then reopen it.': 'macOS non ha dato il permesso di usare microfono o camera. Attiva PulseTalk in Impostazioni di Sistema > Privacy e sicurezza, poi riaprilo.',
+  'macOS does not let PulseTalk see the screen. Turn it on in System Settings > Privacy & Security > Screen Recording, then quit PulseTalk and reopen it.': 'macOS non lascia vedere lo schermo a PulseTalk. Attivalo in Impostazioni di Sistema > Privacy e sicurezza > Registrazione schermo, poi esci da PulseTalk e riaprilo.',
+  'On Mac the share goes out without sound: only the picture is sent.': 'Su Mac la condivisione parte senza suono: si manda solo l’immagine.',
+  'The Mac app does not update by itself yet. Download {versione} and replace PulseTalk in Applications.': 'L’app per Mac non si aggiorna ancora da sola. Scarica la {versione} e sostituisci PulseTalk in Applicazioni.',
+  'The Mac app does not update by itself yet: download the new version and replace PulseTalk in Applications.': 'L’app per Mac non si aggiorna ancora da sola: scarica la versione nuova e sostituisci PulseTalk in Applicazioni.'
 }
 
 export default it

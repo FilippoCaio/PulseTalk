@@ -1,0 +1,70 @@
+# Compila PulseTalk per Mac: un .dmg per Apple Silicon e uno per Intel.
+#
+# Un workflow a parte e non un pezzo di `rilascio.yml`: la versione per Mac e' in
+# prova, e un suo guasto non deve fermare la release per Windows. Per questo non
+# tocca nessuna release: i .dmg restano fra gli artefatti, da scaricare e provare.
+#
+# Parte a mano, oppure spingendo sul ramo `mac`. Il ramo serve perche' GitHub
+# mostra il pulsante solo per i workflow che stanno gia' sul ramo principale.
+
+name: Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Le dipendenze
+        run: npm ci
+
+      - name: I .dmg
+        run: npm run dist:mac
+
+      - name: La firma ad hoc regge
+        run: |
+          codesign --verify --deep --strict --verbose=2 release/mac-arm64/PulseTalk.app
+          codesign --verify --deep --strict --verbose=2 release/mac/PulseTalk.app
+
+      # Non prova le chiamate: dice solo se l'applicazione parte e resta in piedi.
+      # Il runner e' Apple Silicon, quindi la copia Intel da qui non si prova.
+      - name: L'applicazione si apre
+        run: |
+          release/mac-arm64/PulseTalk.app/Contents/MacOS/PulseTalk > avvio.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat avvio.log
+          if ! kill -0 "$pid"; then
+            echo "PulseTalk si e' chiuso da solo entro venti secondi."
+            exit 1
+          fi
+          kill "$pid"
+          guasti=$(find "$HOME/Library/Application Support" -maxdepth 2 -name guasti.log)
+          if [ -n "$guasti" ]; then
+            cat "$guasti"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulsetalk-mac
+          path: app/release/*.dmg
+          if-no-files-found: error

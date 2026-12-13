@@ -76,9 +76,10 @@ function scriviGettoni(): { ok: boolean; errore?: string } {
   if (!safeStorage.isEncryptionAvailable()) {
     return {
       ok: false,
-      errore: frase(
-        'Windows does not offer encryption right now, and I will not write down in plain text a token that opens your rooms. Try again after signing in again: for this session the app works anyway, but next time it opens it will ask you for the code.'
-      )
+      errore:
+        process.platform === 'darwin'
+          ? frase('The macOS keychain is not available right now, and I will not write down in plain text a token that opens your rooms. For this session the app works anyway, but next time it opens it will ask you for the code.')
+          : frase('Windows does not offer encryption right now, and I will not write down in plain text a token that opens your rooms. Try again after signing in again: for this session the app works anyway, but next time it opens it will ask you for the code.')
     }
   }
   assicuraCartella(percorsoGettoni)

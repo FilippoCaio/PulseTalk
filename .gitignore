@@ -37,6 +37,7 @@ _nas/
 # non ha niente da fare in un repository.
 app/build/icon.ico
 app/build/icona.png
+app/build/icona-mac.png
 
 # Indice locale usato per orientarsi nel progetto; si rigenera dal sorgente.
 /graphify-out/

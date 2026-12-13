@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Impostazioni } from '@shared/tipi'
+import { MAC } from './sistema'
 import { frase, traduciOra } from './usaLingua'
 
 /**
@@ -303,15 +304,16 @@ export function fraseMancanti(mancanti: DispositivoMancante[]): string {
     // Solo il primo tiene la maiuscola: gli altri entrano in mezzo alla frase.
     .map((t, i) => (i === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1)))
 
-  return pezzi.length === 1
-    ? traduciOra(
-        '{nome} does not respond: the Windows default is running in its place. The choice stays saved — plug it back in and it goes back to how it was.',
-        { nome: pezzi[0] }
-      )
-    : traduciOra(
-        '{nomi} do not respond: the Windows defaults are running in their place. The choices stay saved — plug them back in and they go back to how they were.',
-        { nomi: pezzi.join(traduciOra(' and ')) }
-      )
+  if (pezzi.length === 1) {
+    const valori = { nome: pezzi[0] }
+    return MAC
+      ? traduciOra('{nome} does not respond: the system default is running in its place. The choice stays saved — plug it back in and it goes back to how it was.', valori)
+      : traduciOra('{nome} does not respond: the Windows default is running in its place. The choice stays saved — plug it back in and it goes back to how it was.', valori)
+  }
+  const valori = { nomi: pezzi.join(traduciOra(' and ')) }
+  return MAC
+    ? traduciOra('{nomi} do not respond: the system defaults are running in their place. The choices stay saved — plug them back in and they go back to how they were.', valori)
+    : traduciOra('{nomi} do not respond: the Windows defaults are running in their place. The choices stay saved — plug them back in and they go back to how they were.', valori)
 }
 
 /**

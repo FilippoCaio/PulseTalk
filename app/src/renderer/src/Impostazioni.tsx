@@ -73,6 +73,7 @@ import Aspetto from './Aspetto'
 import Accessibilita from './Accessibilita'
 import ScegliLingua from './atrio/ScegliLingua'
 import { modelloCsv } from './lib/modelloLingua'
+import { MAC } from './lib/sistema'
 import { dizionarioAcceso } from './lib/usaLingua'
 import { configuraSuoni, suona } from './lib/suoni'
 
@@ -300,7 +301,7 @@ export default function PannelloImpostazioni({
                       valore={efficaci.microfonoId ?? ''}
                       cambia={(v) => void salva(scegli('microfono', tutti, v))}
                     >
-                      <option value="">{t('Windows default')}</option>
+                      <option value="">{MAC ? t('System default') : t('Windows default')}</option>
                       {vociTendina('microfono', tutti, efficaci).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
@@ -340,7 +341,7 @@ export default function PannelloImpostazioni({
                     acceso={impostazioni.microfonoAllIngresso}
                     cambia={(v) => void salva({ microfonoAllIngresso: v })}
                     titolo={t('Join with the microphone on')}
-                    sotto={t('On, you join talking. Off, the microphone is still prepared but stays muted: nothing goes out, and at the first click you talk without waiting for Windows to open the device.')}
+                    sotto={MAC ? t('On, you join talking. Off, the microphone is still prepared but stays muted: nothing goes out, and at the first click you talk without waiting for the device to open.') : t('On, you join talking. Off, the microphone is still prepared but stays muted: nothing goes out, and at the first click you talk without waiting for Windows to open the device.')}
                   />
 
                   <Interruttore
@@ -369,7 +370,7 @@ export default function PannelloImpostazioni({
                       valore={efficaci.altoparlanteId ?? ''}
                       cambia={(v) => void salva(scegli('altoparlante', tutti, v))}
                     >
-                      <option value="">{t('Windows defaults')}</option>
+                      <option value="">{MAC ? t('System defaults') : t('Windows defaults')}</option>
                       {vociTendina('altoparlante', tutti, efficaci).map((voce) => (
                         <option key={voce.id} value={voce.id} disabled={voce.assente}>
                           {voce.nome}
@@ -867,7 +868,7 @@ export default function PannelloImpostazioni({
                     <Interruttore
                       acceso={impostazioni.avvioAutomatico}
                       cambia={(v) => void salva({ avvioAutomatico: v })}
-                      titolo={t('Start with Windows')}
+                      titolo={MAC ? t('Open at login') : t('Start with Windows')}
                       sotto={t('The window opens on its own at sign-in, instead of leaving just an icon in the tray.'
                       )}
                     />

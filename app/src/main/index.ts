@@ -6,7 +6,8 @@ import {
   ipcMain,
   Notification,
   session,
-  shell
+  shell,
+  systemPreferences
 } from 'electron'
 import { appendFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
@@ -455,6 +456,23 @@ function nostra(indirizzo: string): boolean {
 }
 
 /**
+ * Microfono e camera su macOS, dove a decidere e' il sistema.
+ *
+ * Va chiesto prima di aprire il dispositivo: senza, la prima cattura parte
+ * mentre la domanda e' ancora a schermo e consegna silenzio invece di un
+ * errore. Chi ha gia' risposto non rivede niente.
+ */
+async function permessoDiMacOS(tipi: ('audio' | 'video')[]): Promise<boolean> {
+  for (const tipo of tipi) {
+    const concesso = await systemPreferences.askForMediaAccess(
+      tipo === 'audio' ? 'microphone' : 'camera'
+    )
+    if (!concesso) return false
+  }
+  return true
+}
+
+/**
  * I permessi che la finestra puo' chiedere, e nessun altro.
  *
  * Chromium chiederebbe all'utente; qui l'utente ha gia' risposto installando il
@@ -465,7 +483,12 @@ function nostra(indirizzo: string): boolean {
 function agganciaPermessi(): void {
   const concessi = new Set(['media', 'display-capture', 'audioCapture', 'videoCapture'])
 
-  session.defaultSession.setPermissionRequestHandler((_contenuti, permesso, rispondi) => {
+  session.defaultSession.setPermissionRequestHandler((_contenuti, permesso, rispondi, dettagli) => {
+    if (process.platform === 'darwin' && permesso === 'media') {
+      const tipi = 'mediaTypes' in dettagli ? (dettagli.mediaTypes ?? []) : []
+      void permessoDiMacOS(tipi).then(rispondi, () => rispondi(false))
+      return
+    }
     rispondi(concessi.has(permesso))
   })
   session.defaultSession.setPermissionCheckHandler((_contenuti, permesso) => concessi.has(permesso))

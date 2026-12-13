@@ -62,11 +62,13 @@ publish:
 #
 # Se manca, l'applicazione parte lo stesso e ricade sul loopback di sistema:
 # peggio, ma non rotta. Vedi `main/audioProcesso.ts`.
-extraResources:
-  - from: resources/audioprocesso.exe
-    to: audioprocesso.exe
-
+#
+# Sta sotto `win:` perche' e' un programma per Windows: nel pacchetto per Mac
+# sarebbe un file che nessuno puo' avviare.
 win:
+  extraResources:
+    - from: resources/audioprocesso.exe
+      to: audioprocesso.exe
   icon: build/icon.ico
   target:
     - nsis
@@ -148,3 +150,37 @@ nsis:
 
 portable:
   artifactName: PulseTalk-portable-${version}.exe
+
+# Il pacchetto per Mac: un .dmg per Apple Silicon e uno per Intel.
+#
+# Si costruisce solo su macOS (`npm run dist:mac`, o `.github/workflows/mac.yml`).
+#
+# `identity: '-'` e' la firma "ad hoc", senza certificato Apple. Serve lo stesso:
+# su Apple Silicon un programma senza nessuna firma non parte. Non basta pero' a
+# far tacere Gatekeeper, e al primo avvio l'applicazione va autorizzata a mano in
+# Impostazioni di Sistema > Privacy e sicurezza. E macOS lega i permessi alla
+# firma, quindi una versione nuova puo' doverli richiedere da capo.
+#
+# `hardenedRuntime: false` va insieme alla firma ad hoc: acceso, macOS rifiuta
+# le librerie di Electron perche' non hanno lo stesso firmatario. Con un
+# certificato vero si toglie `identity`, si accende questo, e servono gli
+# entitlement per microfono e camera.
+mac:
+  icon: build/icona-mac.png
+  category: public.app-category.social-networking
+  identity: '-'
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  # Le frasi che macOS mostra quando chiede il permesso. Senza le prime due non
+  # chiede niente: chiude l'applicazione.
+  extendInfo:
+    NSMicrophoneUsageDescription: PulseTalk usa il microfono per farti parlare nelle stanze vocali.
+    NSCameraUsageDescription: PulseTalk usa la camera quando accendi il video in una chiamata.
+    NSLocalNetworkUsageDescription: PulseTalk si collega al tuo server quando sta nella rete di casa.
+
+dmg:
+  artifactName: PulseTalk-${version}-${arch}.dmg

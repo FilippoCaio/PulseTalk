@@ -338,9 +338,15 @@ function senzaFeed(errore: Error): boolean {
  * `isPackaged` esclude `npm run dev`; la variabile PORTABLE_EXECUTABLE_DIR la
  * mette electron-builder solo dentro al portabile, ed e' l'unico modo per
  * riconoscerlo dall'interno.
+ *
+ * Nemmeno la copia per Mac: macOS sostituisce solo applicazioni firmate con un
+ * certificato Apple, e questa non lo e'. Il giorno in cui lo fosse, qui si
+ * toglie la condizione e in electron-builder.yml si aggiunge il formato `zip`.
  */
 function aggiornabile(): boolean {
-  return app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR
+  return (
+    app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR && process.platform !== 'darwin'
+  )
 }
 
 /** Il renderer e' isolato, ma ogni valore IPC resta comunque non fidato. */

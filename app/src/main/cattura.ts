@@ -40,13 +40,18 @@ function pixelVeri(display: Electron.Display): { larghezza: number; altezza: num
 export async function elencaSorgenti(): Promise<Sorgente[]> {
   const schermi = screen.getAllDisplays()
 
-  const grezze = await desktopCapturer.getSources({
+  const richiesta = desktopCapturer.getSources({
     types: ['screen', 'window'],
     // Un'anteprima larga: il selettore la mostra grande, e con 150 pixel non si
     // riconosce quale delle tre finestre di VS Code sia quella giusta.
     thumbnailSize: { width: 480, height: 270 },
     fetchWindowIcons: true
   })
+  // Su macOS, senza il permesso di registrare lo schermo, la richiesta fallisce
+  // invece di tornare vuota. Un elenco vuoto fa comparire la riga che spiega
+  // dove si concede; un errore lascerebbe il selettore a cercare per sempre.
+  const grezze =
+    process.platform === 'darwin' ? await richiesta.catch(() => []) : await richiesta
 
   return grezze
     .filter((s) => !s.thumbnail.isEmpty())

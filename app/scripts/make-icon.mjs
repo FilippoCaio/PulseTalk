@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url'
  * tratto a quella misura, e vale per qualunque faccia; le tre lineette invece
  * si leggono, e sono quelle che dicono di cosa si tratta.
  *
- *    node scripts/make-icon.mjs   ->   build/icon.ico + build/icona.png
+ *    node scripts/make-icon.mjs   ->   build/icon.ico + build/icona.png + build/icona-mac.png
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -285,6 +285,21 @@ writeFileSync(percorsoIco, ico(immagini))
 const percorsoPng = join(cartella, 'icona.png')
 writeFileSync(percorsoPng, png(disegna(256), 256))
 
+// Il Mac vuole un PNG grande, e il disegno non arriva fino ai bordi: nel Dock le
+// icone occupano 824 pixel su 1024, e una a tutto campo sembrerebbe piu' grossa
+// delle vicine.
+const LATO_MAC = 1024
+const DISEGNO_MAC = 824
+const segnoMac = disegna(DISEGNO_MAC)
+const telaMac = Buffer.alloc(LATO_MAC * LATO_MAC * 4)
+const margineMac = (LATO_MAC - DISEGNO_MAC) / 2
+for (let y = 0; y < DISEGNO_MAC; y += 1) {
+  const dove = ((y + margineMac) * LATO_MAC + margineMac) * 4
+  segnoMac.copy(telaMac, dove, y * DISEGNO_MAC * 4, (y + 1) * DISEGNO_MAC * 4)
+}
+const percorsoMac = join(cartella, 'icona-mac.png')
+writeFileSync(percorsoMac, png(telaMac, LATO_MAC))
+
 // Android usa lo stesso segno, senza mantenere una seconda icona disegnata a
 // mano che prima o poi divergerebbe. Il sistema applica da solo la maschera
 // dell'icona prevista dal launcher del telefono.
@@ -295,4 +310,5 @@ writeFileSync(percorsoAndroid, png(disegna(256), 256))
 
 console.log(`icona: ${percorsoIco} (${MISURE.join(', ')} px)`)
 console.log(`png:   ${percorsoPng}`)
+console.log(`mac:   ${percorsoMac}`)
 console.log(`android: ${percorsoAndroid}`)

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { MAC } from './sistema'
 import { frase, traduciOra } from './usaLingua'
 
 /**
@@ -169,8 +170,8 @@ export function nomeTasto(code: string): string {
     ShiftRight: frase('Right Shift'),
     AltLeft: frase('Left Alt'),
     AltRight: frase('Right Alt'),
-    MetaLeft: frase('Left Windows'),
-    MetaRight: frase('Right Windows'),
+    MetaLeft: MAC ? frase('Left Command') : frase('Left Windows'),
+    MetaRight: MAC ? frase('Right Command') : frase('Right Windows'),
     Space: frase('Space bar'),
     Backquote: frase('Backtick (`)'),
     CapsLock: frase('Caps Lock'),

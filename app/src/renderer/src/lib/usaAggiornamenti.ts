@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Api } from './api'
 import type { CompatibilitaClient, StatoAggiornamento } from '@shared/tipi'
 import { ponte } from '../ponte'
+import { MAC } from './sistema'
 import { frase, traduciOra } from './usaLingua'
 
 /**
@@ -120,7 +121,9 @@ export function fraseAggiornamento(stato: StatoAggiornamento): string {
     case 'errore':
       return traduciOra(stato.errore ?? frase('I could not check.'), stato.erroreValori)
     case 'nonSupportato':
-      return traduciOra('This is the portable version: it is updated by replacing the file, which is the whole reason a portable exists.')
+      return MAC
+        ? traduciOra('The Mac app does not update by itself yet: download the new version and replace PulseTalk in Applications.')
+        : traduciOra('This is the portable version: it is updated by replacing the file, which is the whole reason a portable exists.')
     default:
       return traduciOra('You are using version {versione}.', { versione: stato.versione })
   }

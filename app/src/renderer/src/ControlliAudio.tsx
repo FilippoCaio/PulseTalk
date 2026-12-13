@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Impostazioni } from '@shared/tipi'
 import { Ingranaggio } from './icone'
 import { livelloMicrofono } from './lib/microfono'
+import { MAC } from './lib/sistema'
 import { scegli, usaDispositivi, vociTendina } from './lib/usaDispositivi'
 import { usaT } from './lib/usaLingua'
 import { usaSovrapposte } from './lib/usaPulseMixer'
@@ -83,7 +84,7 @@ export default function ControlliAudio({
           valore={efficaci.microfonoId ?? ''}
           cambia={(v) => salva(scegli('microfono', tutti, v))}
         >
-          <option value="">{t('Windows default')}</option>
+          <option value="">{MAC ? t('System default') : t('Windows default')}</option>
           {vociTendina('microfono', tutti, efficaci).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
@@ -109,7 +110,7 @@ export default function ControlliAudio({
           valore={efficaci.altoparlanteId ?? ''}
           cambia={(v) => salva(scegli('altoparlante', tutti, v))}
         >
-          <option value="">{t('Windows default')}</option>
+          <option value="">{MAC ? t('System default') : t('Windows default')}</option>
           {vociTendina('altoparlante', tutti, efficaci).map((voce) => (
             <option key={voce.id} value={voce.id} disabled={voce.assente}>
               {voce.nome}
