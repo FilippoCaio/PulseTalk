@@ -26,7 +26,6 @@ import { ponte } from '../ponte'
 import {
   Catena,
   Chiudi,
-  Fumetto,
   Matita,
   Pausa,
   Play,
@@ -39,7 +38,7 @@ import OverlayChiamata from './OverlayChiamata'
 import BarraRegistrazione, { ChiedePermesso } from './Registrazione'
 import { ChiedePermessoSorgente } from './BrowserSource'
 import type { Sorgenti } from '../lib/usaBrowserSource'
-import { BarraSussurro, InvitoSussurro } from './Sussurro'
+import { BarraSussurro, InvitoSussurro, voceSussurro } from './Sussurro'
 import type { Sussurro } from '../lib/usaSussurro'
 import { sussurrano } from '../lib/sguardo'
 import MenuRiquadro from './MenuRiquadro'
@@ -812,9 +811,7 @@ export default function Sala({
      * **Il sussurro.** Parlare in un orecchio a qualcuno restando in chiamata:
      * si chiede da qui perche' e' una cosa che si fa a *quella persona*, e il
      * posto in cui si fanno le cose a una persona e' il suo riquadro. Sul
-     * proprio non c'e' — non ci si sussurra da soli — e mentre se ne ha gia'
-     * uno aperto le altre voci restano ma spente, cosi' si legge che il posto
-     * e' occupato invece di sembrare che la voce sia sparita.
+     * proprio non c'e': non ci si sussurra da soli.
      *
      * **Il link della browser source**, solo per chi fa dirette: presente e
      * premibile se quella persona ha acconsentito, presente e grigio se non
@@ -826,35 +823,7 @@ export default function Sala({
     if (r.tipo === 'persona') {
       const voci: ReturnType<typeof azioniDi> = []
 
-      if (!r.locale) {
-        if (sussurro.con === r.identita) {
-          voci.push({
-            icona: <Fumetto />,
-            testo: t('Close the whisper'),
-            fai: sussurro.chiudi
-          })
-        } else if (sussurro.con) {
-          voci.push({
-            icona: <Fumetto />,
-            testo: t('You are already whispering with someone else'),
-            spento: true,
-            fai: () => {}
-          })
-        } else if (sussurro.inAttesa) {
-          voci.push({
-            icona: <Fumetto />,
-            testo: t('Waiting for an answer...'),
-            spento: true,
-            fai: () => {}
-          })
-        } else {
-          voci.push({
-            icona: <Fumetto />,
-            testo: t('Whisper to {nome}', { nome: r.nome }),
-            fai: () => sussurro.chiedi(r.identita)
-          })
-        }
-      }
+      if (!r.locale) voci.push(voceSussurro(sussurro, r.identita, r.nome, t))
 
       if (impostazioni.browserSource) {
         const link = sorgentiObs.linkDi(r.identita)

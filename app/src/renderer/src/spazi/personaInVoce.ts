@@ -1,6 +1,7 @@
 import type { Restrizione } from '@shared/tipi'
 import type { VoceModerazione } from '../lib/usaRestrizioni'
 import type { VoceVolume } from '../sala/Volume'
+import type { Sussurro } from '../lib/usaSussurro'
 
 /**
  * Cosa si puo' fare a una persona elencata sotto a un canale vocale.
@@ -30,6 +31,13 @@ export interface PersonaInVoce {
    * arriva non regola niente.
    */
   volumi: (identita: string) => VoceVolume[]
+  /**
+   * Il sussurro della chiamata in corso.
+   *
+   * Vale solo per chi sta nello stesso canale: l'invito passa dalla stanza in
+   * cui si sta parlando, e chi sta in un'altra non lo riceverebbe.
+   */
+  sussurro: Sussurro
   /**
    * I provvedimenti disponibili su questa persona, in questo canale.
    *

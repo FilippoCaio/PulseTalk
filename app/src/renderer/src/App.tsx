@@ -46,6 +46,7 @@ import ChiamataInArrivo, { ChiamataFinita } from './dm/ChiamataInArrivo'
 import Chat from './chat/Chat'
 import Ricerca from './chat/Ricerca'
 import Sala from './sala/Sala'
+import { BarraSussurro, InvitoSussurro } from './sala/Sussurro'
 import AtrioVocale from './spazi/AtrioVocale'
 import EntrataInCorso from './sala/EntrataInCorso'
 import PannelloImpostazioni from './Impostazioni'
@@ -1108,6 +1109,7 @@ export default function App(): React.JSX.Element {
           }
         ]
       },
+      sussurro,
       /**
        * I poteri, presi dalla fonte migliore che c'e' per quel canale.
        *
@@ -1160,7 +1162,7 @@ export default function App(): React.JSX.Element {
         })
       }
     }),
-    [utente?.id, sessione, ingresso, api, restrizioni, diretti, spazi]
+    [utente?.id, sessione, sussurro, ingresso, api, restrizioni, diretti, spazi]
   )
   /**
    * La chat del canale VOCALE, che e' una cosa diversa da quella del canale
@@ -2419,6 +2421,25 @@ export default function App(): React.JSX.Element {
       </div>
 
       {/* -- I pannelli sopra a tutto ------------------------------------- */}
+
+      {/* Il sussurro, quando la sala non c'e'.
+
+          Barra e invito li disegna la sala, che si smonta appena si apre una
+          chat mentre la chiamata continua. Senza questi due, chi ha chiesto
+          dalla colonna dei canali non vedrebbe ne' l'attesa ne' il rifiuto, e
+          chi e' stato invitato non saprebbe niente: all'altro arriverebbe un
+          «nessuna risposta» da qualcuno che la domanda non l'ha mai vista.
+
+          L'invito non prende il fuoco, e deve restare cosi': chi sta scrivendo
+          un messaggio preme Invio per mandarlo, non per aprire il microfono. */}
+      {!(salaInVista && !entrandoQui) && (
+        <>
+          <div className="pointer-events-none fixed inset-x-0 top-14 z-40 mx-auto w-full max-w-sm px-3">
+            <BarraSussurro sussurro={sussurro} />
+          </div>
+          <InvitoSussurro sussurro={sussurro} />
+        </>
+      )}
 
       {mostraRicerca && spazioAperto && (
         <Ricerca

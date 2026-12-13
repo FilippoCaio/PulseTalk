@@ -1,7 +1,47 @@
 import { Conferma } from '../ui'
 import { Pallino } from '../ui'
+import { Fumetto } from '../icone'
 import type { Sussurro } from '../lib/usaSussurro'
 import { usaT } from '../lib/usaLingua'
+
+/**
+ * La voce del sussurro nel menu di una persona.
+ *
+ * Una funzione sola perche' i menu sono due — il riquadro nella sala e la riga
+ * nella colonna dei canali — e la domanda e' la stessa. Mentre se ne ha gia'
+ * uno aperto, o se ne aspetta uno, la voce resta ma spenta: cosi' si legge che
+ * il posto e' occupato invece di sembrare che sia sparita.
+ *
+ * Sulla propria riga non va messa, e a saperlo e' chi apre il menu: non ci si
+ * sussurra da soli.
+ */
+export function voceSussurro(
+  sussurro: Sussurro,
+  identita: string,
+  nome: string,
+  t: ReturnType<typeof usaT>['t']
+): { icona: React.ReactNode; testo: string; fai: () => void; spento?: boolean } {
+  const icona = <Fumetto />
+  if (sussurro.con === identita) {
+    return { icona, testo: t('Close the whisper'), fai: sussurro.chiudi }
+  }
+  if (sussurro.con) {
+    return {
+      icona,
+      testo: t('You are already whispering with someone else'),
+      spento: true,
+      fai: () => {}
+    }
+  }
+  if (sussurro.inAttesa) {
+    return { icona, testo: t('Waiting for an answer...'), spento: true, fai: () => {} }
+  }
+  return {
+    icona,
+    testo: t('Whisper to {nome}', { nome }),
+    fai: () => sussurro.chiedi(identita)
+  }
+}
 
 /**
  * «Ti vorrei dire una cosa»: l'invito a sussurrare.

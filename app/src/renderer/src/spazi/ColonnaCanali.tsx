@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Canale, Presente, Spazio } from '@shared/tipi'
 import MenuRiquadro from '../sala/MenuRiquadro'
+import { voceSussurro } from '../sala/Sussurro'
 import { nomeRestrizione } from '../lib/usaRestrizioni'
 import type { PersonaInVoce } from './personaInVoce'
 import { puo } from '@shared/permessi'
@@ -504,11 +505,9 @@ function RigaCanale({
 
             // Apre e chiude il pannellino di questa persona.
             //
-            // Una funzione sola per i due modi di chiederlo — il tasto destro e
-            // la tastiera — perche' e' la stessa cosa chiesta due volte: il
-            // riquadro nella sala si apre col destro, e una riga che si apriva
-            // col sinistro faceva credere che i due elenchi rispondessero a due
-            // gesti diversi. Il sinistro qui non fa piu' niente.
+            // Col tasto sinistro, o con Invio da tastiera: qui la riga non ha
+            // nient'altro da fare, quindi il clic normale e' libero. Nella sala
+            // invece il sinistro mette in primo piano, e il menu sta sul destro.
             const alterna = (riferimento: HTMLElement): void => {
               // Premuto una seconda volta si richiude. Prima si riapriva e
               // basta: il pannello copre la colonna, e l'unico modo di
@@ -523,7 +522,7 @@ function RigaCanale({
               const misura = riferimento.getBoundingClientRect()
               // Ancorato alla riga e non al puntatore: aperto da tastiera un
               // puntatore non c'e', e il pannello comparirebbe nell'angolo in
-              // alto a sinistra dello schermo. Vale anche col destro — la riga
+              // alto a sinistra dello schermo. Vale anche col mouse — la riga
               // e' alta sei pixel piu' del suo contenuto, e il pannello cade
               // sempre nello stesso posto invece che dove capita il puntatore.
               //
@@ -550,24 +549,15 @@ function RigaCanale({
               aria-haspopup="menu"
               aria-expanded={aperta?.identita === riga.identita}
               disabled={!persona}
-              // Il menu non si chiude per il clic su questa riga: ci pensano i
-              // due gestori qui sotto. Vedi `data-apre-menu` in MenuRiquadro.
-              data-apre-menu
-              onContextMenu={(e) => {
-                // Senza questo esce anche il menu di Chromium.
-                e.preventDefault()
-                if (!persona) return
-                alterna(e.currentTarget)
-              }}
-              onClick={(e) => {
-                // Solo da tastiera. Un Invio su un bottone arriva qui come un
-                // clic con `detail` a zero, e un clic col mouse non ce l'ha mai
-                // a zero: e' l'unico punto in cui i due si distinguono, e serve
-                // a non perdere il menu per chi non usa il mouse ora che il
-                // tasto sinistro non lo apre piu'.
-                if (e.detail !== 0) return
-                alterna(e.currentTarget)
-              }}
+              // Il menu non si chiude da solo per il clic sulla riga che l'ha
+              // aperto: ci pensa `alterna`. Vedi `data-apre-menu` in
+              // MenuRiquadro. Solo su quella riga, pero': ogni canale tiene il
+              // suo menu, e se anche le altre lo fermassero, premere qualcuno
+              // in un altro canale ne lascerebbe aperti due.
+              data-apre-menu={aperta?.identita === riga.identita ? '' : undefined}
+              // Nel browser, senza questo, esce il menu di Chromium.
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={(e) => alterna(e.currentTarget)}
               className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-xs text-testo-2 transition-colors enabled:hover:bg-fondo-3/60 enabled:hover:text-testo disabled:cursor-default">
               {/* L'anello sta DENTRO l'icona, non fuori.
                   
@@ -696,6 +686,10 @@ function RigaCanale({
               mio
                 ? undefined
                 : [
+                    // Solo nel canale in cui si sta parlando, come i volumi.
+                    ...(inQuestoVocale
+                      ? [voceSussurro(persona.sussurro, dentro.identita, dentro.nome, t)]
+                      : []),
                     {
                       icona: <Fumetto />,
                       testo: t('Send a direct message'),
