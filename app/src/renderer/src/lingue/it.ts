@@ -152,8 +152,6 @@ const it: Dizionario = {
   'a confirmed address is needed first': 'prima serve un indirizzo confermato',
   'A folder of music files on the NAS, mounted inside the container. The server reads it: title, artist, album and duration come from the tags written inside the files, not from the name. Nobody touches the files — they are only read.':
     'Una cartella di file musicali sul NAS, montata dentro al container. La legge il server: titolo, artista, album e durata vengono dai tag scritti dentro ai file, non dal nome. I file non li tocca nessuno — si leggono e basta.',
-  'A grid of mouths drawn in advance: one is shown for each sound. It jumps instead of breathing, but you draw them yourself.':
-    'Una griglia di bocche gia’ disegnate: a ogni suono se ne mostra una. Salta invece di respirare, ma le disegni tu.',
   'A grouping in the channel column.': 'Un raggruppamento nella colonna dei canali.',
   'A line or two. Whoever opens an invite sees it, before deciding whether to come in.':
     'Una riga o due. Si vede a chi apre un invito, prima di decidere se entrare.',
@@ -174,8 +172,6 @@ const it: Dizionario = {
   'a removed message cannot be pinned': 'un messaggio rimosso non si fissa',
   'A ring of sound that overwrites itself: no file, no disk, no server, and it vanishes when you leave the room. Ctrl+Shift+R plays it back, even while you are reading a chat. It is still other people’s voice: while it is on, the room says so at the top.':
     'Un anello di suono che si sovrascrive da solo: niente file, niente disco, niente server, e sparisce uscendo dalla stanza. Ctrl+Shift+R lo risuona, anche mentre stai leggendo una chat. Resta pur sempre la voce di altre persone: finche’ e’ acceso, la stanza lo dichiara in alto.',
-  'A shape that widens and rises. It passes through the positions in between, so it breathes instead of spelling out syllables.':
-    'Una forma che si allarga e si alza. Passa per le posizioni in mezzo, quindi respira invece di sillabare.',
   'A share': 'Una condivisione',
   'A shared music queue.': 'Una coda musicale condivisa.',
   'A single key, the server’s own.': 'Una chiave sola, quella del server.',
@@ -339,7 +335,6 @@ const it: Dizionario = {
   'Browser source -- they said no': 'Browser source — ha detto di no',
   'by {chi}': 'da {chi}',
   'by {nome}': 'di {nome}',
-  'By atlas': 'Ad atlante',
   'Calibrated on your voice: {quante} takes per letter.':
     'Tarata sulla tua voce: {quante} prese per lettera.',
   'Calibrated, but with the old system.': 'Tarata, ma con il sistema vecchio.',
@@ -373,13 +368,11 @@ const it: Dizionario = {
   'category not found': 'categoria inesistente',
   'category not found in this space': 'categoria inesistente in questo spazio',
   'Category of {nome}': 'Categoria di {nome}',
-  'Cell {numero}': 'Casella {numero}',
   'change': 'cambia',
   'Change': 'Cambia',
   'Change it': 'Cambialo',
   'Change the address': 'Cambia indirizzo',
   'Change the audio source': 'Cambia sorgente audio',
-  'Change the image': 'Cambia l’immagine',
   'Change the name and emoji': 'Cambia nome ed emoji',
   'Change the password': 'Cambia la password',
   'Change the photo': 'Cambia foto',
@@ -435,7 +428,6 @@ const it: Dizionario = {
   'Colour {colore}': 'Colore {colore}',
   'Colour blindness': 'Daltonismo',
   'Colours and outlines': 'Colori e contorni',
-  'Columns': 'Colonne',
   'coming…': 'arriva…',
   'Compact': 'Compatta',
   'Completely still': 'Fermo del tutto',
@@ -533,8 +525,6 @@ const it: Dizionario = {
   'Downloading {versione}…': 'Scarico la {versione}…',
   'Downloading PulseTalk {versione}…': 'Scarico PulseTalk {versione}…',
   'Downloading…': 'Scarico…',
-  'Drawn': 'Disegnata',
-  'Drop the atlas and go back to the drawn mouth': 'Togli l’atlante e torna alla bocca disegnata',
   'Duration': 'Durata',
   'Duration and number of uses are decided by whoever administers the server:':
     'Durata e numero di usi li decide chi amministra il server:',
@@ -752,7 +742,6 @@ const it: Dizionario = {
   'How other people see you in the rooms.': 'Come ti vedono gli altri nelle stanze.',
   'How other people see you. Optional: without it, your username is used.':
     'Come ti vedono gli altri. Facoltativo: senza, usa il nome utente.',
-  'How the mouth is shaped': 'Com’e’ fatta la bocca',
   'How they come out': 'Come vengono fuori',
   'How to use it in OBS': 'Come si usa in OBS',
   'How writing works here': 'Come si scrive qui',
@@ -886,8 +875,6 @@ const it: Dizionario = {
     'Nasce in fondo alla categoria che scegli.',
   'It appears when you minimise the window while in a voice channel, and goes away as soon as you come back. Drag it wherever you like and it stays there.':
     'Compare quando riduci a icona la finestra e sei in un canale vocale, e sparisce appena torni. Si trascina dove vuoi, e ci resta.',
-  'It applies to all the faces you see, not just yours: the mouth is drawn by the computer showing it, so this atlas is a preference of yours like the tremor curve. To the others your face arrives as it always has, and in the OBS window it stays the drawn one.':
-    'Vale per tutte le facce che vedi, non solo per la tua: la bocca la disegna il computer che la mostra, quindi questo atlante e’ una preferenza tua come la curva del tremore. Agli altri la tua faccia arriva com’e’ sempre stata, e nella finestra per OBS resta quella disegnata.',
   'It applies to everyone together, and multiplies with each person’s volume. It stops at 100%: an audio element does not accept more, and going higher would mean passing every voice through an AudioContext — with Chrome’s echo starting to come back.':
     'Vale per tutti insieme, e si moltiplica con i volumi delle singole persone. Si ferma a 100%: un elemento audio non accetta di piu’, e per alzare oltre bisognerebbe far passare ogni voce dentro a un AudioContext — con l’eco di Chrome che comincia a tornare indietro.',
   'It can also be changed on the fly, every time you share.':
@@ -932,8 +919,6 @@ const it: Dizionario = {
     'Serve perche’ questo indirizzo e’ la strada per rientrare.',
   'It must match character for character the one written in Spotify’s dashboard: they are the ones comparing it.':
     'Deve combaciare carattere per carattere con quello scritto nel cruscotto di Spotify: e’ loro che lo confrontano.',
-  'It needs a single picture with every mouth in it, in a grid — like Unity atlases. Transparent background: the mouths sit on top of the face, and a PNG with the background in it would show up as a rectangle. On the way in it is shrunk to 1024 pixels wide: on screen that mouth is forty wide.':
-    'Serve un’immagine sola con dentro tutte le bocche, in griglia — come gli atlas di Unity. Sfondo trasparente: le bocche si appoggiano sopra alla faccia, e un PNG con lo sfondo dentro si vedrebbe come un rettangolo. Entrando viene rimpicciolita a 1024 pixel di larghezza: a schermo quella bocca e’ larga quaranta.',
   'It only arrives if you are not connected at that moment, and at most one every half hour: it is there to let you know they are around, not to narrate the evening.':
     'Arriva solo se in quel momento non sei collegato, e al massimo una ogni mezz’ora: serve a farti sapere che ci sono, non a raccontarti la serata.',
   'It only changes how you see your webcam on this device. The others always receive the original track.':
@@ -1322,9 +1307,6 @@ const it: Dizionario = {
     'Scegli dei file audio — anche tanti insieme, anche lunghi',
   'Pick the category or channel to write the exceptions on.':
     'Scegli la categoria o il canale su cui scrivere le eccezioni.',
-  'Pick the image': 'Scegli l’immagine',
-  'Pick the sound below, then press its cell in the grid. After each assignment I move on by myself to the next empty one.':
-    'Scegli il suono qui sotto, poi premi la sua casella nella griglia. Dopo ogni assegnazione passo da solo al successivo ancora vuoto.',
   'Picking the line back up': 'Sto riprendendo la linea',
   'picking the line back up...': 'riprendo la linea…',
   'Pin to the top of the channel': 'Fissa in cima al canale',
@@ -1454,7 +1436,6 @@ const it: Dizionario = {
   'Roles': 'Ruoli',
   'Roomy': 'Comoda',
   'route not found': 'rotta inesistente',
-  'Rows': 'Righe',
   'Rules': 'Regole',
   'Saturation': 'Saturazione',
   'Save': 'Salva',
@@ -2123,12 +2104,10 @@ const it: Dizionario = {
   'This app is {versione}, but the server accepts {massima} at most. The server has to be updated before using this client.':
     'Questa app e’ la {versione}, ma il server accetta al massimo la {massima}. Va aggiornato il server prima di usare questo client.',
   'this authorisation has expired: try again': 'questa autorizzazione e’ scaduta: riprova',
-  'this browser cannot resize images': 'questo browser non sa ridimensionare le immagini',
   'this call is no longer there': 'questa chiamata non c’e’ piu’',
   'this does not look like an email address': 'questo non sembra un indirizzo di posta',
   'this entry is not there': 'questa voce non c’e’',
   'this envelope is not encrypted the way I expect': 'questa busta non e’ cifrata come mi aspetto',
-  'this image will not open': 'questa immagine non si apre',
   'this installation has no search index': 'questa installazione non ha l’indice di ricerca',
   'This is a chat line, with a name and a time in it.':
     'Questa e’ una riga di chat, con dentro un nome e un orario.',
@@ -2226,8 +2205,6 @@ const it: Dizionario = {
   'Turn the camera off': 'Spegni la camera',
   'Turn the camera on': 'Accendi la camera',
   'Turn the microphone back on': 'Riaccendi il microfono',
-  'Two systems, the same voice behind them. One draws it and makes it breathe; the other picks a face you drew yourself.':
-    'Due sistemi, la stessa voce dietro. Uno la disegna e la fa respirare; l’altro sceglie una faccia gia’ disegnata da te.',
   'Two weeks': 'Due settimane',
   'Underline the links': 'Sottolinea i link',
   'Unidentified': 'Non identificato',
@@ -2361,7 +2338,6 @@ const it: Dizionario = {
   'Where the tiles go when one of them is in the foreground.':
     'Come si mettono i riquadri quando uno e’ in sovraimpressione.',
   'Where they went': 'Dove sono andate',
-  'Which cell for which sound': 'Che casella per quale suono',
   'Which server are you connecting to?': 'A quale server ti colleghi?',
   'Whisper — close': 'Sussurro — chiudi',
   'Whisper to {nome}': 'Sussurra a {nome}',

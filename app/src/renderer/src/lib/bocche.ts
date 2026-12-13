@@ -86,14 +86,9 @@ export interface Bocca {
   /**
    * Quale suono ha vinto, fra quelli della tabella.
    *
-   * Non serve al disegno vettoriale — quello fonde tutte le bocche e non
-   * sceglie — ma serve all'**atlante**: un'immagine non si puo' fondere con
-   * un'altra, quindi li' bisogna sapere quale casella mostrare, e la risposta
-   * e' il suono piu' vicino a cio' che si sta sentendo.
-   *
-   * Viaggia dentro alla bocca invece che per una strada sua perche' la strada
-   * c'e' gia': la bocca passa dallo spettro allo schermo attraverso quattro
-   * moduli, e una seconda condotta parallela vorrebbe dire tenerle allineate.
+   * Non serve al disegno, che fonde tutte le bocche e non sceglie: serve a
+   * sapere **cosa** e' stato riconosciuto, che e' cio' su cui si misura se il
+   * rilevatore distingue una «o» da una «u».
    *
    * Facoltativa: le tabelle salvate prima che esistesse non ce l'hanno, e li'
    * vale `CHIAVE_ZITTO`.
@@ -211,12 +206,8 @@ export const SUONI_DI_SERIE: SuonoBocca[] = [
   /*
    * La «f» e la «l», arrivate dopo le sette.
    *
-   * Sono le due che una faccia disegnata a mano fa vedere e le altre no, ed e'
-   * il motivo per cui esistono qui: in un atlante di bocche ci sono quasi
-   * sempre i denti sul labbro — la «f» — e la lingua che tocca il palato — la
-   * «l» — perche' sono le due lettere che si **riconoscono guardando** senza
-   * sentire niente. Con le sole sette, quelle due caselle non si sarebbero mai
-   * potute mostrare.
+   * Sono due lettere che si **riconoscono guardando** senza sentire niente: i
+   * denti sul labbro — la «f» — e la lingua che tocca il palato — la «l».
    *
    * La «f» sta fra le vocali e la «s»: e' una fricativa come la «s», ma sorda,
    * diffusa e molto piu' debole — quindi la sibilanza c'e' e non domina. La
@@ -280,9 +271,8 @@ export function tabella(salvati: SuonoBocca[] | null): SuonoBocca[] {
    *
    * E' la differenza fra aggiungere una lettera e non aggiungerla. Chi aveva
    * gia' tarato la voce ha sette righe sul disco; restituendo quelle, la «f» e
-   * la «l» non esisterebbero per lui — non nella taratura, non nella fusione e
-   * nemmeno nell'elenco delle caselle dell'atlante — e l'unico modo di farle
-   * comparire sarebbe buttare via la taratura e rifarla da capo.
+   * la «l» non esisterebbero per lui — non nella taratura e non nella
+   * fusione — e l'unico modo di farle comparire sarebbe buttare via la taratura e rifarla da capo.
    *
    * Cosi' invece una lettera nuova entra con i suoi valori di serie e tutto il
    * resto resta com'era: la taratura di ieri vale ancora, e quella nuova la si
@@ -451,9 +441,8 @@ export function boccaDaRapporti(vivi: Rapporti, suoni: SuonoBocca[]): Bocca {
   let verso = 0
   let occhi = 0
 
-  // Il piu' vicino, tenuto da parte mentre si fonde: al disegno vettoriale non
-  // serve, all'atlante si'. Costa un confronto per suono su una tabella di
-  // sette righe, cioe' niente.
+  // Il piu' vicino, tenuto da parte mentre si fonde: al disegno non serve, ma
+  // dice quale suono e' stato riconosciuto. Costa un confronto per suono.
   let vicino = suoni[0].chiave
   let minimo = Infinity
 

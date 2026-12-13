@@ -364,7 +364,7 @@ export function passoBoccaForma(ora: Bocca, verso: Bocca): Bocca {
     verso: passoForma(ora.verso, verso.verso),
     occhi: passoForma(ora.occhi, verso.occhi),
     // La chiave salta, non si interpola: fra la «a» e la «i» non c'e' nessuna
-    // lettera in mezzo, e una casella di atlante e' un'immagine o un'altra.
+    // lettera in mezzo.
     chiave: verso.chiave
   }
 }

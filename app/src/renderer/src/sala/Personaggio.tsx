@@ -1,6 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import type { AtlanteBocca } from '@shared/tipi'
-import { cellaDi, dovEla } from '../lib/atlante'
+import { useEffect, useId, useRef } from 'react'
 import { coloreDi } from '../lib/avatar'
 import { versoDi, type Verso } from '../lib/sguardo'
 import {
@@ -388,7 +386,6 @@ export default function Personaggio({
   applauso,
   curva,
   curvaOcchi,
-  atlante = null,
   sguardoFermo = false
 }: {
   identita: string
@@ -429,18 +426,6 @@ export default function Personaggio({
    */
   curvaOcchi?: number[]
   /**
-   * L'atlante delle bocche, quando la bocca non e' disegnata ma scelta.
-   *
-   * Presente: al posto della forma vettoriale si mostra una casella
-   * dell'immagine, quella del suono che ha vinto (`Bocca.chiave`). Assente: il
-   * disegno di sempre.
-   *
-   * Il resto della faccia non cambia — occhi, tremore, sguardo, mani —, e non
-   * cambia nemmeno cio' che sta a monte: stessa misura dello spettro, stessa
-   * taratura, stessa tabella dei sette suoni. Cambia solo l'ultimo passo.
-   */
-  atlante?: AtlanteBocca | null
-  /**
    * Le pupille restano dritte: guardano avanti e non verso nessuno.
    *
    * Esiste per le browser source. Lo sguardo si calcola dalla **griglia** — si
@@ -456,43 +441,6 @@ export default function Personaggio({
   sguardoFermo?: boolean
 }): React.JSX.Element {
   const radice = useRef<SVGSVGElement>(null)
-
-  /**
-   * Quanto e' larga una casella rispetto a quanto e' alta.
-   *
-   * Si scopre caricando l'immagine, che e' l'unica che lo sappia: nelle
-   * impostazioni ci sono le colonne e le righe, non i pixel. Finche' non si sa,
-   * vale uno — una casella quadrata — e appena si sa la bocca si riassesta.
-   * Sono i millisecondi in cui il browser decodifica un data URL che ha gia' in
-   * mano, e succede una volta per atlante.
-   */
-  const [proporzione, setProporzione] = useState(1)
-  useEffect(() => {
-    if (!atlante?.immagine) return
-    let vivo = true
-    const img = new Image()
-    img.onload = () => {
-      if (!vivo) return
-      const larga = img.naturalWidth / Math.max(1, atlante.colonne)
-      const alta = img.naturalHeight / Math.max(1, atlante.righe)
-      if (larga > 0 && alta > 0) setProporzione(larga / alta)
-    }
-    img.src = atlante.immagine
-    return () => {
-      vivo = false
-    }
-  }, [atlante?.immagine, atlante?.colonne, atlante?.righe])
-
-  /**
-   * La finestrella in cui si vede una casella sola, in unita' del disegno.
-   *
-   * Larga cinquantadue: quattro piu' della bocca disegnata piu' larga, perche'
-   * una bocca disegnata a mano ha quasi sempre un contorno che sporge e
-   * tagliarlo si vedrebbe. L'altezza esce dalle proporzioni della casella, cosi'
-   * l'immagine non si schiaccia mai.
-   */
-  const cellaLarga = 52
-  const cellaAlta = cellaLarga / Math.max(0.2, proporzione)
 
   /*
    * Gli identificatori dei ritagli devono essere unici nel documento, e qui
@@ -524,10 +472,6 @@ export default function Personaggio({
     // bocca fare, e qui serve l'ellisse su cui disegnarla. Due cose diverse a
     // due righe di distanza.
     const laBocca = svg.querySelector<SVGEllipseElement>('.bocca')
-    // I due pezzi dell'atlante: la scatola che si ingrandisce col volume, e il
-    // foglio che scorre dentro finche' la casella giusta cade in vista.
-    const scatolaAtlante = svg.querySelector<SVGGElement>('.bocca-scatola')
-    const foglioAtlante = svg.querySelector<SVGImageElement>('.bocca-foglio')
     const corpo = svg.querySelector<SVGGElement>('.corpo')
     const mani = svg.querySelector<SVGGElement>('.mani')
     const manoSx = svg.querySelector<SVGGElement>('.mano-sx')
@@ -542,8 +486,6 @@ export default function Personaggio({
     let largaOra = -1
     let altaOra = -1
     let versoOra = -9
-    let cellaOra = -1
-    let scalaOra = -1
     let occhiOra = -1
     let maniOra = -1
     let presenza = 0
@@ -687,38 +629,6 @@ export default function Personaggio({
         laBocca?.setAttribute('cy', (BOCCA_Y + alta * verso).toFixed(1))
       }
 
-      /*
-       * -- L'atlante, quando c'e'.
-       *
-       * Due scritture e nessun conto: la scatola si ingrandisce col volume —
-       * cosi' anche una bocca disegnata a mano cresce quando si alza la voce —
-       * e il foglio si sposta di una casella per volta.
-       *
-       * La casella si riscrive solo quando cambia davvero. E' la differenza fra
-       * toccare il documento sessanta volte al secondo e toccarlo cinque volte
-       * a parola: la casella cambia col **suono**, non col volume, e i suoni in
-       * una frase sono pochi.
-       */
-      if (atlante && foglioAtlante) {
-        // Il rilevatore ha gia' scelto la lettera. Mostrala al prossimo frame:
-        // un'altra attesa qui ritardava il parlato e cancellava i suoni brevi.
-        const cella = cellaDi(atlante, meta.chiave)
-        if (cella !== cellaOra) {
-          cellaOra = cella
-          const { colonna, riga } = dovEla(atlante, cella)
-          foglioAtlante.setAttribute(
-            'transform',
-            `translate(${(-colonna * cellaLarga).toFixed(2)} ${(-riga * cellaAlta).toFixed(2)})`
-          )
-        }
-        // La scatola segue il volume, ma non a ogni fotogramma: sotto ai
-        // cinque millesimi non si vede, e il documento si tocca per niente.
-        if (Math.abs(enfasiBocca - scalaOra) > 0.005) {
-          scalaOra = enfasiBocca
-          scatolaAtlante?.setAttribute('transform', `scale(${enfasiBocca.toFixed(3)})`)
-        }
-      }
-
       // -- Gli occhi: quanto sono aperti, meno il battito che ci passa sopra.
       // Quanto e' calata la palpebra: zero occhio aperto, uno chiuso. Si
       // chiama cosi' e non `chiusura` perche' quella adesso e' la chiusura
@@ -837,13 +747,7 @@ export default function Personaggio({
     curva,
     curvaOcchi,
     sguardoFermo,
-    zittito,
-    // L'atlante e le misure della casella: cambiando immagine o griglia il
-    // ciclo va rifatto, o continuerebbe a spostare il foglio di quanto era
-    // largo quello di prima.
-    atlante,
-    cellaLarga,
-    cellaAlta
+    zittito
   ])
 
   // Lo stesso colore che l'avatar a iniziali usa gia' per questa persona:
@@ -954,57 +858,17 @@ export default function Personaggio({
           </g>
         </g>
 
-        {/* LA BOCCA, in uno dei due modi.
-
-            Disegnata: un'ellisse a cui il ciclo riscrive tre attributi. Fra
-            una lettera e l'altra passa per tutte le forme in mezzo, e quello e'
-            il suo pregio — respira invece di sillabare.
-
-            Ad atlante: una finestrella grande quanto una casella, e dentro
-            l'immagine intera che scorre finche' la casella giusta ci cade
-            dentro. Nessun ritaglio e nessun disegno: due `transform`, che e' la
-            stessa tecnica degli atlas di Unity e degli sprite CSS.
-
-            Il ritaglio e' obbligatorio e non decorativo: senza, si vedrebbe
-            tutta la griglia — dieci bocche in mezzo alla faccia. */}
-        {atlante?.immagine ? (
-          <g transform={`translate(100 ${BOCCA_Y})`}>
-            <g className="bocca-scatola">
-              <clipPath id={`cella-${chiave}`}>
-                <rect
-                  x={-cellaLarga / 2}
-                  y={-cellaAlta / 2}
-                  width={cellaLarga}
-                  height={cellaAlta}
-                />
-              </clipPath>
-              <g clipPath={`url(#cella-${chiave})`}>
-                <image
-                  className="bocca-foglio"
-                  href={atlante.immagine}
-                  x={-cellaLarga / 2}
-                  y={-cellaAlta / 2}
-                  width={cellaLarga * Math.max(1, atlante.colonne)}
-                  height={cellaAlta * Math.max(1, atlante.righe)}
-                  /* `none`: le proporzioni le abbiamo gia' fatte tornare noi
-                     misurando l'immagine, e lasciandogliele aggiustare da solo
-                     il browser centrerebbe la griglia intera dentro alla
-                     finestrella invece di riempirla. */
-                  preserveAspectRatio="none"
-                />
-              </g>
-            </g>
-          </g>
-        ) : (
-          <ellipse
-            className="bocca"
-            cx="100"
-            cy={BOCCA_Y}
-            rx={RX_CHIUSA}
-            ry={RY_CHIUSA}
-            fill="#16213e"
-          />
-        )}
+        {/* La bocca: un'ellisse a cui il ciclo riscrive tre attributi. Fra una
+            lettera e l'altra passa per tutte le forme in mezzo, e quello e' il
+            suo pregio — respira invece di sillabare. */}
+        <ellipse
+          className="bocca"
+          cx="100"
+          cy={BOCCA_Y}
+          rx={RX_CHIUSA}
+          ry={RY_CHIUSA}
+          fill="#16213e"
+        />
 
         {/* Le mani, davanti al petto e non ai lati della faccia.
 

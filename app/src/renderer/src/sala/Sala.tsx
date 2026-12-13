@@ -740,14 +740,6 @@ export default function Sala({
 
   const aggancio: PosizioneStriscia = impostazioni.posizioneStriscia ?? 'sotto'
 
-  /**
-   * L'atlante delle bocche, se e' stato scelto quel modo.
-   *
-   * Nullo quando la bocca e' quella disegnata: `Personaggio` guarda solo questo
-   * per decidere quale dei due sistemi usare, cosi' lo stile e l'immagine non
-   * possono raccontare due cose diverse.
-   */
-  const atlante = impostazioni.boccaStile === 'atlante' ? (impostazioni.atlanteBocca ?? null) : null
   const collegando = sessione.stato === ConnectionState.Reconnecting
 
   // I due posti per le condivisioni altrui. La propria non passa di qui: e'
@@ -1143,7 +1135,6 @@ export default function Sala({
                           boccaVoce={sessione.boccaVoce}
                           curvaTremore={impostazioni.tremoreCorpo}
                           curvaOcchi={impostazioni.aperturaOcchi}
-                          atlanteBocca={atlante}
                           sussurro={statoSussurro(grande)}
                           chiudiSussurro={sussurro.chiudi}
                           dati={grande}
@@ -1206,7 +1197,6 @@ export default function Sala({
                                 boccaVoce={sessione.boccaVoce}
                                 curvaTremore={impostazioni.tremoreCorpo}
                                 curvaOcchi={impostazioni.aperturaOcchi}
-                                atlanteBocca={atlante}
                                 sussurro={statoSussurro(riquadro)}
                                 chiudiSussurro={sussurro.chiudi}
                                 dati={riquadro}
@@ -1350,7 +1340,6 @@ export default function Sala({
                               boccaVoce={sessione.boccaVoce}
                               curvaTremore={impostazioni.tremoreCorpo}
                               curvaOcchi={impostazioni.aperturaOcchi}
-                              atlanteBocca={atlante}
                               sussurro={statoSussurro(riquadro)}
                               chiudiSussurro={sussurro.chiudi}
                               dati={riquadro}

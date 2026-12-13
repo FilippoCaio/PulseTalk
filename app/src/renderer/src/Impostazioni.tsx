@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
-  AtlanteBocca,
   Impostazioni,
   ModoAudioSistema,
   SoppressioneRumore,
@@ -405,9 +404,9 @@ export default function PannelloImpostazioni({
                             : 'border-bordo bg-fondo hover:border-fondo-3'
                         }`}
                       >
-                        <span className="block text-sm font-medium">{nome}</span>
+                        <span className="block text-sm font-medium">{t(nome)}</span>
                         <Didascalia className="mt-1 block leading-snug">
-                          {sotto}
+                          {t(sotto)}
                         </Didascalia>
                       </button>
                     ))}
@@ -451,7 +450,7 @@ export default function PannelloImpostazioni({
                               : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
                           }`}
                         >
-                          {nome}
+                          {t(nome)}
                         </button>
                       ))}
                     </div>
@@ -497,7 +496,7 @@ export default function PannelloImpostazioni({
                               : 'border-bordo bg-fondo text-testo-2 hover:border-fondo-3'
                           }`}
                         >
-                          {nome}
+                          {t(nome)}
                         </button>
                       ))}
                     </div>
@@ -667,11 +666,6 @@ export default function PannelloImpostazioni({
                     <AnteprimaAspetto
                       quale={impostazioni.aspettoSenzaCamera ?? 'immagine'}
                       utente={utente}
-                      atlante={
-                        impostazioni.boccaStile === 'atlante'
-                          ? (impostazioni.atlanteBocca ?? null)
-                          : null
-                      }
                     />
                     <div className="min-w-0 flex-1 space-y-3">
                       <Campo etichetta={t('Instead of the camera')}>
@@ -1104,13 +1098,10 @@ const PAGINE: {
  */
 function AnteprimaAspetto({
   quale,
-  utente,
-  atlante = null
+  utente
 }: {
   quale: 'immagine' | 'personaggio'
   utente: Utente
-  /** L'atlante delle bocche, per vedere qui cosa si e' scelto di la'. */
-  atlante?: AtlanteBocca | null
 }): React.JSX.Element {
   const finta = useRef(0)
   const applausoFinto = useRef(0)
@@ -1159,7 +1150,6 @@ function AnteprimaAspetto({
             livello={leggi}
             bocca={leggiBocca}
             applauso={leggiApplauso}
-            atlante={atlante}
           />
         </div>
       ) : (

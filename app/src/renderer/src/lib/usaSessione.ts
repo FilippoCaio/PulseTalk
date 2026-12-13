@@ -53,6 +53,7 @@ import { idDaAprire } from './usaDispositivi'
 import { creaRilevatoreVoci, impostaSuoni, type RilevatoreVoci } from './vociAttive'
 import { BOCCA_ZITTA, type Bocca } from './bocche'
 import { creaRiascolto, type Riascolto } from './riascolto'
+import { audioCoperti, type AudioInAscolto } from './audioCoperto'
 import { osservaDiagnosticaAudio } from './diagnosticaAudio'
 import { segnalaChiamata } from './banda'
 import { traduciOra } from './usaLingua'
@@ -160,6 +161,17 @@ const ATTRIBUTO_SORDINA = 'sordina'
  * vecchio di questa funzione.
  */
 const ATTRIBUTO_STEREO = 'stereo'
+
+/**
+ * L'attributo con cui si dice quale propria traccia porta l'audio di tutto il
+ * computer. Dentro c'e' il suo trackSid, o niente.
+ *
+ * Serve a chi ascolta per non sentire due volte la finestra condivisa accanto a
+ * uno schermo intero: vedi `audioCoperto.ts`. Il trackSid e non il nome, al
+ * contrario dello stereo: cambiando sorgente il nome resta quello di prima, e
+ * due condivisioni possono chiamarsi uguali.
+ */
+const ATTRIBUTO_AUDIO_SISTEMA = 'audioSistema'
 
 /** Come legge quell'attributo chi guarda: nome della traccia -> disposizione. */
 function stereoDi(partecipante: Participant, nomeTraccia: string): Stereo {
@@ -1070,6 +1082,41 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
    * Una per persona, allora: la seconda parte senza audio, e lo si dice.
    */
   const audioDiSistemaRef = useRef<Set<string>>(new Set())
+
+  /**
+   * Dice agli altri quale propria traccia porta l'audio di tutto il computer.
+   *
+   * Si chiama ogni volta che puo' essere cambiato qualcosa, e scrive solo se e'
+   * cambiato davvero. Il trackSid si cerca fra le pubblicazioni di adesso,
+   * partendo dalla traccia: dopo una riconnessione completa LiveKit ripubblica
+   * tutto, e quello salvato nella condivisione sarebbe di una traccia che non
+   * c'e' piu'. A volume zero non si dichiara niente: un audio che non si sente
+   * non ne copre un altro.
+   *
+   * Il confronto e' con l'ultimo valore chiesto e non con gli attributi, che si
+   * aggiornano solo quando il server risponde: portando un cursore a zero e
+   * subito su, la seconda scrittura sembrerebbe inutile e resterebbe la prima.
+   */
+  const audioDiSistemaDettoRef = useRef('')
+  const annunciaAudioDiSistema = useCallback(() => {
+    const stanza = stanzaRef.current
+    if (!stanza || stanza.state !== ConnectionState.Connected) return
+    let sid = ''
+    for (const id of audioDiSistemaRef.current) {
+      const condiviso = schermiRef.current.get(id)
+      const traccia = condiviso?.audio?.track
+      if (!condiviso || !traccia || condiviso.volume === 0) continue
+      stanza.localParticipant.trackPublications.forEach((p) => {
+        if (p.track === traccia) sid = p.trackSid
+      })
+    }
+    if (audioDiSistemaDettoRef.current === sid) return
+    audioDiSistemaDettoRef.current = sid
+    void stanza.localParticipant.setAttributes({ [ATTRIBUTO_AUDIO_SISTEMA]: sid }).catch(() => {
+      // Senza il permesso di scrivere i propri attributi si torna a com'era
+      // prima: chi segue schermo e finestra insieme la sente doppia.
+    })
+  }, [])
   const [riascoltoAttivo, setRiascoltoAttivo] = useState(false)
   const [riascoltoInCorso, setRiascoltoInCorso] = useState<{ fino: number; durata: number } | null>(
     null
@@ -1144,6 +1191,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         return video?.source === Track.Source.ScreenShare ? (video.trackName ?? null) : null
       })()
 
+      const daSuonare: (AudioInAscolto & { traccia?: RemoteAudioTrack; volume: number })[] = []
       partecipante.trackPublications.forEach((pubblicazione) => {
         if (pubblicazione.source !== Track.Source.ScreenShareAudio) return
         const sua = volumiAudioRemotiRef.current.get(pubblicazione.trackSid)
@@ -1167,16 +1215,31 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // sistema uguali — ma da questa parte non si puo' sapere se due audio
         // sono davvero tutto il sistema o due finestre diverse, e la regola
         // contava anche quelli che non si stavano ascoltando: uno schermo
-        // nuovo, mai aperto, zittiva quello che si stava seguendo. Il doppio
-        // lo toglie chi manda (vedi `audioDiSistemaRef`), che lo sa.
+        // nuovo, mai aperto, zittiva quello che si stava seguendo. Adesso chi
+        // manda lo dichiara, e il conto si fa qui sotto su quelli che si
+        // sentono davvero: vedi `audioCoperti`.
         if (nomeAFuoco !== null) {
           if (suoVideo && pubblicazione.trackName !== nomeAudioDi(nomeAFuoco)) muto = true
         }
 
-        ;(pubblicazione.track as RemoteAudioTrack | undefined)?.setVolume(
-          muto ? 0 : generale * volume
-        )
+        const traccia = pubblicazione.track as RemoteAudioTrack | undefined
+        daSuonare.push({
+          id: pubblicazione.trackSid,
+          traccia,
+          volume: muto ? 0 : volume,
+          siSente:
+            !!traccia &&
+            !muto &&
+            volume > 0 &&
+            !pubblicazione.isMuted &&
+            riproduzioniAudioRef.current.has(pubblicazione.trackSid)
+        })
       })
+
+      const coperti = audioCoperti(daSuonare, partecipante.attributes?.[ATTRIBUTO_AUDIO_SISTEMA])
+      for (const { id, traccia, volume } of daSuonare) {
+        traccia?.setVolume(coperti.has(id) ? 0 : generale * volume)
+      }
     })
   }, [])
 
@@ -1609,12 +1672,26 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
        */
       stanza.on(RoomEvent.ParticipantAttributesChanged, (cambiati, chi) => {
         if (chi.identity === stanza.localParticipant.identity) return
+        if (cambiati[ATTRIBUTO_AUDIO_SISTEMA] !== undefined) applicaAudio()
         if (!cambiati[ATTRIBUTO_APPLAUSO]) return
         const adesso = performance.now()
         if (adesso - ultimoSentito.current < APPLAUSO_SENTITO_MS) return
         ultimoSentito.current = adesso
         suona('applauso')
       })
+
+      // Un audio di condivisione zittito o riacceso da chi lo manda cambia se
+      // l'audio del suo computer ne sta coprendo un altro.
+      const audioCondivisoCambiato = (pubblicazione: TrackPublication): void => {
+        if (pubblicazione.source === Track.Source.ScreenShareAudio) applicaAudio()
+      }
+      stanza.on(RoomEvent.TrackMuted, audioCondivisoCambiato)
+      stanza.on(RoomEvent.TrackUnmuted, audioCondivisoCambiato)
+
+      // Le proprie: pubblicate di nuovo dopo una riconnessione, o finite perche'
+      // la cattura e' morta da sola.
+      stanza.on(RoomEvent.LocalTrackPublished, annunciaAudioDiSistema)
+      stanza.on(RoomEvent.LocalTrackUnpublished, annunciaAudioDiSistema)
 
       // Chi entra adesso non sa niente di come lo avevamo regolato prima.
       stanza.on(RoomEvent.ParticipantConnected, () => {
@@ -1652,7 +1729,12 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         // e senza questo si tornerebbe dentro scaricando tutti gli schermi
         // della stanza — proprio nel momento in cui la linea ha gia' dato
         // segno di non farcela.
-        if (nuovo === ConnectionState.Connected) potaCondivisioni(stanza)
+        if (nuovo === ConnectionState.Connected) {
+          potaCondivisioni(stanza)
+          // Di la' siamo un partecipante nuovo, e gli attributi sono vuoti.
+          audioDiSistemaDettoRef.current = ''
+          annunciaAudioDiSistema()
+        }
         ridisegna()
       })
 
@@ -2832,6 +2914,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         } else {
           audioDiSistemaRef.current.delete(idTraccia)
         }
+        annunciaAudioDiSistema()
         presetSchermiRef.current.set(idTraccia, preset.id)
         if (pubblicato.tipo === 'video') {
           schermiSuMonitorRef.current.set(
@@ -2848,7 +2931,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         setErrore(traduciOra('I could not switch source: {errore}', { errore: errore.message }))
       }
     },
-    [impostazioni.audioSistema, impostazioni.presetSchermo, pubblicaStereo, ridisegna]
+    [annunciaAudioDiSistema, impostazioni.audioSistema, impostazioni.presetSchermo, pubblicaStereo, ridisegna]
   )
 
   /** Il riquadro in primo piano, per l'audio: lo aggiorna `applicaQualita`. */
@@ -2994,9 +3077,10 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       // Come per i cursori delle persone: muoverne uno significa voler
       // sentire/inviare la traccia, quindi la si riaccende se era muta.
       if (volume > 0 && pubblicato.muto) pubblicato.impostaMuto(false)
+      annunciaAudioDiSistema()
       ridisegna()
     },
-    [ridisegna]
+    [annunciaAudioDiSistema, ridisegna]
   )
 
   const alternaMutoAudioCondiviso = useCallback(
@@ -3131,6 +3215,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
           // esattamente la stessa cosa.
           schermiRef.current.delete(idTraccia)
           audioDiSistemaRef.current.delete(idTraccia)
+          annunciaAudioDiSistema()
           schermiSuMonitorRef.current.delete(idTraccia)
           presetSchermiRef.current.delete(idTraccia)
           senzaInterazioneRef.current.delete(idTraccia)
@@ -3162,6 +3247,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         if (pubblicato.audio && !tolto && portaAudioDiSistema(sorgente, stream)) {
           audioDiSistemaRef.current.add(pubblicato.id)
         }
+        annunciaAudioDiSistema()
         // Serve a sapere quale voce e' spuntata nel menu, e a non riapplicare
         // una qualita' che c'e' gia'.
         presetSchermiRef.current.set(pubblicato.id, preset.id)
@@ -3190,7 +3276,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         setErrore(traduciOra('The share did not start: {errore}', { errore: errore.message }))
       }
     },
-    [impostazioni.audioSistema, ridisegna]
+    [annunciaAudioDiSistema, impostazioni.audioSistema, ridisegna]
   )
 
   const smettiDiCondividere = useCallback(
@@ -3219,6 +3305,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
         audioDiSistemaRef.current.clear()
         schermiSuMonitorRef.current.clear()
       }
+      annunciaAudioDiSistema()
 
       let toccata = false
       for (const nome of nomiChiusi) {
@@ -3229,7 +3316,7 @@ export function usaSessione(impostazioni: Impostazioni): Sessione {
       if (daChiudere.length > 0) suona('condivisioneFinita')
       ridisegna()
     },
-    [pubblicaStereo, ridisegna]
+    [annunciaAudioDiSistema, pubblicaStereo, ridisegna]
   )
 
   const manda = useCallback((testo: string) => {

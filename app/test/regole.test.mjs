@@ -22,6 +22,7 @@ const compilato = await build({
       export * from './src/shared/versione';
       export { leggiBozza, scriviBozza } from './src/renderer/src/lib/bozze';
       export { modelloCsv, leggiCsv } from './src/renderer/src/lib/modelloLingua';
+      export { audioCoperti } from './src/renderer/src/lib/audioCoperto';
       export { FRASI } from './src/shared/frasi';`,
     resolveDir: fileURLToPath(new URL('..', import.meta.url))
   },
@@ -363,5 +364,30 @@ describe('il modello di traduzione', () => {
   test('l intestazione non diventa una traduzione', () => {
     const riletto = leggiCsv(modelloCsv('es'))
     assert.equal(riletto['Frase originale (non toccare)'], undefined)
+  })
+})
+
+describe('schermo intero e finestra condivisi insieme', () => {
+  const { audioCoperti } = modulo
+  const schermo = { id: 'schermo', siSente: true }
+  const finestra = { id: 'finestra', siSente: true }
+
+  test('chi sente il computer intero non risente la finestra', () => {
+    assert.deepEqual([...audioCoperti([schermo, finestra], 'schermo')], ['finestra'])
+    // Conta la dichiarazione, non chi e' partito prima.
+    assert.deepEqual([...audioCoperti([finestra, schermo], 'schermo')], ['finestra'])
+  })
+
+  test('chi segue solo la finestra la sente', () => {
+    const chiuso = { ...schermo, siSente: false }
+    assert.equal(audioCoperti([chiuso, finestra], 'schermo').size, 0)
+    assert.equal(audioCoperti([finestra], 'schermo').size, 0)
+  })
+
+  test('due finestre diverse suonano tutte e due', () => {
+    const altra = { id: 'altra', siSente: true }
+    assert.equal(audioCoperti([finestra, altra], '').size, 0)
+    // Chi condivide con una versione di prima non dichiara niente.
+    assert.equal(audioCoperti([schermo, finestra], undefined).size, 0)
   })
 })

@@ -15,7 +15,6 @@ import {
 import { MINIMO_FOTOGRAMMI, preparaPresa, taraSuono, verificaTaratura } from './lib/taraturaVoce'
 import { SUONI, suona, type Suono } from './lib/suoni'
 import { Avviso, Bottone, Didascalia, Etichetta, Numero, Sezione } from './ui'
-import AtlanteBocche from './AtlanteBocche'
 import { frase, usaT } from './lib/usaLingua'
 
 /**
@@ -282,9 +281,7 @@ export default function BancoDiProva({
    * microfono dal vivo ridisegnerebbe l'intera pagina delle impostazioni.
    */
   const vivi = useRef({ voce: 0.8, bocca: BOCCA_ZITTA as Bocca })
-  // La chiave viaggia insieme alla bocca: senza, l'atlante mostrerebbe sempre
-  // la stessa casella mentre si passa da una lettera all'altra qui accanto.
-  if (!dalVivo) vivi.current = { voce, bocca: { ...suono.bocca, chiave: suono.chiave } }
+  if (!dalVivo) vivi.current = { voce, bocca: suono.bocca }
 
   const battuta = useRef(0)
   const leggiVoce = useCallback(() => vivi.current.voce, [])
@@ -512,11 +509,6 @@ export default function BancoDiProva({
                 applauso={leggiApplauso}
                 curva={impostazioni.tremoreCorpo}
                 curvaOcchi={impostazioni.aperturaOcchi}
-                atlante={
-                  impostazioni.boccaStile === 'atlante'
-                    ? (impostazioni.atlanteBocca ?? null)
-                    : null
-                }
               />
             </div>
           </div>
@@ -618,12 +610,6 @@ export default function BancoDiProva({
           </p>
         )}
       </Sezione>
-
-      {/* L'atlante sta **dopo** la bocca disegnata e prima della taratura, ed
-          e' l'ordine in cui si lavora: prima si guarda come viene, poi si
-          decide con che cosa disegnarla, e alla fine si tara la voce — che e'
-          l'unico passo che vale per tutti e due i sistemi. */}
-      <AtlanteBocche impostazioni={impostazioni} salva={salva} />
 
       <Sezione
         titolo={t('The calibration')}

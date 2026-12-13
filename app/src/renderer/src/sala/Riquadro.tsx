@@ -3,7 +3,6 @@ import { bitrateLeggibile } from '@shared/qualita'
 import { coloreDi, inizialiDi } from '../lib/avatar'
 import { osserva, type Statistiche } from '../lib/statistiche'
 import { diceCheParla, registraRiquadro } from '../lib/sguardo'
-import type { AtlanteBocca } from '@shared/tipi'
 import type { Bocca } from '../lib/bocche'
 import Personaggio from './Personaggio'
 import type { Puntatore, Riquadro as Dati } from '../lib/usaSessione'
@@ -83,7 +82,6 @@ export default function Riquadro({
   boccaVoce,
   curvaTremore,
   curvaOcchi,
-  atlanteBocca = null,
   sussurro,
   chiudiSussurro
 }: {
@@ -104,15 +102,6 @@ export default function Riquadro({
   curvaTremore?: number[]
   /** E quella degli occhi: quanto si aprono a ogni volume. Anche lei di chi guarda. */
   curvaOcchi?: number[]
-  /**
-   * L'atlante delle bocche, quando se n'e' scelto uno.
-   *
-   * Preferenza di **chi guarda**, come le due curve qui sopra: la bocca la
-   * disegna il computer che la mostra, quindi l'atlante scelto qui vale per
-   * tutte le facce che si vedono. Non viaggia agli altri — per quello
-   * l'immagine dovrebbe stare sul server, che e' un altro mestiere.
-   */
-  atlanteBocca?: AtlanteBocca | null
   /**
    * Come sta questo riquadro rispetto al sussurro in corso.
    *
@@ -669,7 +658,6 @@ export default function Riquadro({
           boccaVoce={boccaVoce}
           curvaTremore={curvaTremore}
           curvaOcchi={curvaOcchi}
-          atlanteBocca={atlanteBocca}
         />
       )}
 
@@ -1014,8 +1002,7 @@ function Avatar({
   applausoVoce,
   boccaVoce,
   curvaTremore,
-  curvaOcchi,
-  atlanteBocca = null
+  curvaOcchi
 }: {
   dati: Dati
   foto?: string | null
@@ -1025,7 +1012,6 @@ function Avatar({
   boccaVoce?: (identita: string) => Bocca
   curvaTremore?: number[]
   curvaOcchi?: number[]
-  atlanteBocca?: AtlanteBocca | null
 }): React.JSX.Element {
   const colore = coloreDi(dati.identita)
 
@@ -1050,7 +1036,6 @@ function Avatar({
             applauso={applausoVoce}
             curva={curvaTremore}
             curvaOcchi={curvaOcchi}
-            atlante={atlanteBocca}
           />
         </div>
       </div>

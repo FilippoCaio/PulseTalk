@@ -173,6 +173,11 @@ export function leggiImpostazioni(): Impostazioni {
     // e il primo salvataggio lo riscrive sano.
   }
 
+  // La bocca ad atlante non esiste piu', e la sua immagine era un data URL da
+  // centinaia di kilobyte: lasciata li' verrebbe riscritta a ogni salvataggio.
+  delete (salvate as Record<string, unknown>).boccaStile
+  delete (salvate as Record<string, unknown>).atlanteBocca
+
   // Si semina solo se sul disco l'elenco non c'era proprio: e' il segno di
   // un'installazione che viene da prima che i server fossero piu' d'uno.
   cache = riallinea(

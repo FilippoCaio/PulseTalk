@@ -386,6 +386,10 @@ function ponteBrowser(): Ponte {
     ) {
       salvate.cancellazioneEco = 'auto'
     }
+    // La bocca ad atlante non esiste piu', e la sua immagine era un data URL da
+    // centinaia di kilobyte: lasciata li' verrebbe riscritta a ogni salvataggio.
+    delete (salvate as Record<string, unknown>).boccaStile
+    delete (salvate as Record<string, unknown>).atlanteBocca
     return riallinea(
       {
         ...IMPOSTAZIONI_INIZIALI,

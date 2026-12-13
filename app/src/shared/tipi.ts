@@ -561,28 +561,6 @@ export interface Impostazioni {
   aspettoSenzaCamera: 'immagine' | 'personaggio'
 
   /**
-   * Come e' fatta la bocca del personaggio: disegnata, o presa da un atlante.
-   *
-   * `disegnata` e' quella di sempre: una forma vettoriale che si allarga e si
-   * alza, e che fra una lettera e l'altra **passa per le posizioni in mezzo**.
-   * Respira, non ha fotogrammi, e non chiede niente a nessuno.
-   *
-   * `atlante` e' l'altro modo, quello dei cartoni: una griglia di bocche gia'
-   * disegnate, e a ogni istante se ne mostra **una**. Non respira — salta da
-   * una casella all'altra — ma le bocche le disegna chi vuole, e possono essere
-   * qualunque cosa: labbra, becchi, un muso.
-   *
-   * I due sistemi condividono tutto il resto: la stessa misura dello spettro,
-   * la stessa taratura sulla voce, la stessa tabella dei sette suoni. Cambia
-   * solo cosa si fa del risultato — una forma da interpolare, o una casella da
-   * scegliere.
-   */
-  boccaStile: 'disegnata' | 'atlante'
-
-  /** L'atlante, quando `boccaStile` e' `atlante`. Nullo: non ne e' stato dato uno. */
-  atlanteBocca: AtlanteBocca | null
-
-  /**
    * Quanto trema il personaggio, a cinque volumi diversi.
    *
    * Cinque numeri, uno ogni quarto di scala — volume 0, 0.25, 0.5, 0.75, 1 —
@@ -893,8 +871,6 @@ export const IMPOSTAZIONI_INIZIALI: Impostazioni = {
   // La foto ferma resta quella di serie: il personaggio e' una cosa che si
   // sceglie, non una che ti trovi addosso al primo avvio.
   aspettoSenzaCamera: 'immagine',
-  boccaStile: 'disegnata',
-  atlanteBocca: null,
   // La curva di serie e' quella che c'era prima scritta come formula: il
   // volume al quadrato, per uno e mezzo. Chi non tocca niente non vede
   // cambiare niente.
@@ -1089,47 +1065,6 @@ export interface CartellaSpazi {
   /** Gli spazi dentro, nell'ordine in cui si vedono. */
   spazi: number[]
   aperta: boolean
-}
-
-/**
- * Una griglia di bocche gia' disegnate, come quelle degli sprite dei giochi.
- *
- * ## Perche' una griglia e non tante immagini
- *
- * Perche' e' una cosa sola da scegliere, da salvare e da mostrare. Dieci file
- * separati vorrebbero dire dieci scelte nel selettore, dieci data URL nelle
- * impostazioni e dieci immagini da tenere allineate fra loro; una griglia e'
- * un'immagine, e la casella si ritaglia spostando l'immagine dentro a una
- * finestrella — la stessa tecnica degli atlas di Unity, e nel browser costa
- * due attributi.
- *
- * ## Cosa serve sapere di un'immagine per ritagliarla
- *
- * Quante colonne e quante righe. Nient'altro: le caselle si assumono tutte
- * della stessa misura, che e' come sono fatti gli atlanti, e le proporzioni
- * della singola casella si ricavano dividendo.
- */
-export interface AtlanteBocca {
-  /**
-   * L'immagine intera, come data URL.
-   *
-   * Dentro alle impostazioni e non su disco: le impostazioni sono l'unica cosa
-   * che segue l'applicazione ovunque — nell'app installata, nel browser e
-   * nella finestra per OBS — e un percorso a un file lo capirebbe solo la
-   * prima. Viene rimpicciolita all'importazione: vedi `lib/atlante.ts`.
-   */
-  immagine: string
-  colonne: number
-  righe: number
-  /**
-   * Quale casella per quale suono: `{ a: 3, i: 7, zitto: 9 }`.
-   *
-   * Le chiavi sono quelle della tabella dei suoni piu' `zitto`, e le caselle
-   * si contano da zero, per righe. Cio' che manca ricade su `zitto`: un
-   * atlante assegnato a meta' fa una bocca chiusa dove non e' stato deciso
-   * niente, che si vede ed e' cio' che serve per accorgersene.
-   */
-  celle: Record<string, number>
 }
 
 export interface AvvisoDiretto {
